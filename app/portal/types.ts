@@ -1,0 +1,38 @@
+export type Actor = { id: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
+export type Organization = { bureau: string; divisions: string[] };
+export type Lookup = {
+  lookupId: string; applicationNumber: string; title: string; publicationNumber: string;
+  publicationDate: string; applicationDate: string; cpc: string[]; history: { date: string; title: string }[];
+  priorities?: { country: string; number: string; date: string }[];
+  claimSets: { claimSetId: string; source: string; sourceDate: string; versionLabel: string; claims: { number: number; text: string }[] }[];
+  warnings: string[]; expiresAt: string;
+};
+export type RequestRow = {
+  requestId: string; applicationNumber: string; title: string; requestedAt: string; claimSetId: string;
+  bureau: string; division: string; searchReferenceDate: string; searchNotes: string;
+  targetClaimNumbers: number[]; state: string; jobs: Job[]; canCancel: boolean;
+  cpc?: string[]; versionLabel?: string; evaluationState?: 'waiting' | 'pending' | 'partial' | 'complete';
+};
+export type Job = Omit<RequestRow, 'jobs' | 'canCancel' | 'evaluationState'> & {
+  jobId: string; model: string; mine: boolean; leaseId?: string; expiresAt?: string;
+  resultId?: string; evaluated: boolean; version?: number; failureReason?: string; maxCitations: number;
+};
+export type Citation = {
+  citationId?: string; rank: number; kind: 'patent' | 'npl'; title: string; documentNumber?: string;
+  bibliography?: string; url?: string; publicationDate?: string; relatedClaims?: number[]; reportMd: string;
+};
+export type Payload = {
+  model: string; modelVersion: string; methodVersion: string; searchedAt: string; claimSetId: string;
+  overallReportMd: string; citations: Citation[]; shortfallReason?: string;
+};
+export type Result = {
+  resultId: string; jobId: string; version: number; resultVersionId: string;
+  deliveredAt: string; canEdit: boolean; canEvaluate: boolean; payload: Payload;
+};
+export type Rating = { citationId: string; rank: number; cited: boolean | null; score: number };
+export type Evaluation = { resultVersionId: string; ratings: Rating[]; comment: string };
+export type View =
+  | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'admin' | 'keys' | 'profile' }
+  | { page: 'read'; resultId: string; from: 'requests' | 'jobs'; title: string; job: Job }
+  | { page: 'deliver'; job: Job; result?: Result };
+export type Go = (view: View) => void;

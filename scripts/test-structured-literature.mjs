@@ -270,6 +270,7 @@ try {
   assert.equal(afterStale.revision, draftSaved.revision);
   assert.deepEqual(rules.literatureDetailsFor(rules.resultFor(afterStale.state, privacyCase.id, 'chatgpt'), 'draft'), updatedPrivacyDocuments, 'A stale write must not corrupt a newer private draft.');
   const api = await loadModule('../app/api/evaluation/route.ts', {
+    '@/app/lib/portal/legacy': { legacyEvaluationIdentity: async () => actor => actor },
     'next/server': { NextResponse: { json: (data, options = {}) => new Response(JSON.stringify(data), { ...options, headers: { ...options.headers, 'Content-Type': 'application/json' } }) } },
     '@/app/lib/evaluation': rules, '@/app/lib/bureaus': bureauRules, '@/app/lib/evaluation-store': store,
   });

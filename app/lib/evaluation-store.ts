@@ -1,7 +1,7 @@
 import { appDatabase } from '@/app/lib/db';
-import { applyAction, createInitialState, normalizeEvaluationState, withDefaultOperationMonths, EvaluationError, type EvaluationAction, type EvaluationActor, type EvaluationState, type LiteratureDocument } from '@/app/lib/evaluation';
+import { applyAction, createDemoState, createInitialState, normalizeEvaluationState, withDefaultOperationMonths, EvaluationError, type EvaluationAction, type EvaluationActor, type EvaluationState, type LiteratureDocument } from '@/app/lib/evaluation';
 import { parseBureau, SAMPLE_BUREAU, type Bureau } from '@/app/lib/bureaus';
-import { demoForBureau, migrateEvaluationBureau } from '@/app/lib/evaluation-bureau';
+import { demoForBureau } from '@/app/lib/evaluation-bureau';
 
 let ready: Promise<void> | null = null;
 
@@ -106,6 +106,8 @@ async function hydrateReports(db: D1Database, id: string, state: EvaluationState
 // This fixed generation implements the requested one-time bureau reset. Old
 // rows and immutable reports remain available for recovery, never for re-seeding.
 export function evaluationWorkspaceId(bureau?: Bureau) {
+  // The original sample could inherit production data. Keep that row private.
+  if (bureau === SAMPLE_BUREAU) return 'bureau:training-v1:샘플';
   if (bureau !== undefined && !parseBureau(bureau)) throw new EvaluationError('심사국을 확인해 주세요.');
   return bureau ? `bureau:2026-10-31:${bureau}` : 'main';
 }
@@ -120,15 +122,10 @@ export async function readEvaluationState(bureau?: Bureau) {
   let row = await db.prepare('SELECT revision, payload_json FROM evaluation_workspace WHERE id = ?')
     .bind(id).first<{ revision: number; payload_json: string }>();
   if (!row && bureau) {
-    const legacyId = `bureau:${bureau === SAMPLE_BUREAU ? '기획국' : bureau}`;
-    const legacy = await db.prepare('SELECT revision, payload_json FROM evaluation_workspace WHERE id = ?')
-      .bind(legacyId).first<{ revision: number; payload_json: string }>();
-    // Only /샘플 inherits the planning bureau. All operational workspaces
-    // start clean, even when the older shared main row still contains records.
+    const legacy = bureau === SAMPLE_BUREAU ? null : await db.prepare('SELECT revision FROM evaluation_workspace WHERE id = ?')
+      .bind('bureau:' + bureau).first<{ revision: number }>();
     const state = bureau === SAMPLE_BUREAU
-      ? demoForBureau(legacy
-        ? await hydrateReports(db, legacyId, JSON.parse(legacy.payload_json) as EvaluationState)
-        : migrateEvaluationBureau((await readEvaluationState()).state, '기획국'), SAMPLE_BUREAU)
+      ? demoForBureau(createDemoState(), SAMPLE_BUREAU)
       : createInitialState();
     const encoded = await encodeReports(state);
     // Advance beyond the old revision to reject saves from screens opened

@@ -27,13 +27,13 @@ assert.equal(rules.applyAction(original, { admin: true }, { ...action, text: 'x'
 async function loadModule(file, dependencies) {
   const source = await readFile(new URL(file, import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  const module = { exports: {} };
+  const loaded = { exports: {} };
   vm.runInThisContext(`(function(require,module,exports){${compiled}\n})`)(id => {
     if (id in dependencies) return dependencies[id];
     if (id.endsWith('.css')) return {};
     throw new Error(`Unexpected dependency: ${id}`);
-  }, module, module.exports);
-  return module.exports;
+  }, loaded, loaded.exports);
+  return loaded.exports;
 }
 
 // The editor retains unsuccessful input, guards duplicate submissions, and
@@ -95,7 +95,8 @@ try {
   assert.equal(prompts.standardSearchPromptText(persisted.state), text);
   await assert.rejects(() => store.mutateEvaluationState(before.revision, { admin: true }, action, '기획국'), error => error.status === 409);
   await assert.rejects(() => store.mutateEvaluationState(persisted.revision, {}, action, '기획국'), error => error.status === 403);
-  const api = await loadModule('../app/api/evaluation/route.ts', { 'next/server': { NextResponse: { json: (payload, init) => new Response(JSON.stringify(payload), init) } }, '@/app/lib/evaluation': rules, '@/app/lib/bureaus': bureaus, '@/app/lib/evaluation-store': store });
+  const api = await loadModule('../app/api/evaluation/route.ts', {
+    '@/app/lib/portal/legacy': { legacyEvaluationIdentity: async () => actor => actor }, 'next/server': { NextResponse: { json: (payload, init) => new Response(JSON.stringify(payload), init) } }, '@/app/lib/evaluation': rules, '@/app/lib/bureaus': bureaus, '@/app/lib/evaluation-store': store });
   const request = (query, body) => ({ nextUrl: new URL(`http://localhost/api/evaluation${query}`), text: async () => JSON.stringify(body) });
   const visible = await api.GET(request('?bureau=기획국'));
   assert.equal((await visible.json()).state.standardSearchPrompt.text, text);

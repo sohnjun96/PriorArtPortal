@@ -1,4 +1,12 @@
-# AI 선행기술 검색 포털 · AI 검색 결과 평가
+# AI 선행기술조사 포털
+
+홈에서 심사국을 선택하면 새 조사 포털로 이동합니다. [샘플 체험](https://priorartportal.pages.dev/샘플/portal)에서 가상 출원으로 의뢰, 모델별 Markdown 납품, 문헌 평가, 통계를 순서대로 확인하세요.
+
+운영 서비스는 Cloudflare Pages와 기존 D1을 사용합니다. [초기 관리자 설정과 API 안내](docs/PORTAL_V1.md), [KIPRIS 공개공보 검증 기록](docs/PORTAL_CLAIMS.md), [프론티어 PC 연결 방법](frontier/README.md)을 참고하세요.
+
+## 기존 월별 평가와 특허 조회
+
+아래 내용은 홈의 **기존 월별 평가 업무**와 기존 특허 도구에 대한 안내입니다. 운영 데이터는 포털 로그인과 권한 검사를 거쳐 접근합니다. 샘플은 별도의 가상 자료를 사용합니다.
 
 UI·UX는 공식 `krds-uiux@1.1.0` 컴포넌트·토큰과 Pretendard GOV를 적용했습니다. PDF 중복·해외 혼합 처리, 오류 복구, 역할별 진입, 작업 위치 복원과 키보드 조작을 보완했습니다. 요청한 Toss UX 라이팅 점검안도 모두 반영했습니다. 최신 문구·동작·검증 결과는 [UX 라이팅 적용 결과](docs/UX_WRITING_APPLIED.md), 앞선 디자인 변경은 [KRDS UI·UX 수정 결과](docs/KRDS_UI_UX_IMPLEMENTATION.md)에 있습니다. 이전 [UI·UX 점검 기록](docs/UI_UX_REVIEW.md)은 수정 전 상태를 기록한 문서입니다.
 

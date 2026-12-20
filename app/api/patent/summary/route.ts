@@ -1,3 +1,4 @@
+import { patentGuard } from '@/app/lib/portal/legacy';
 import { NextResponse } from 'next/server';
 import {
   appDatabase,
@@ -173,6 +174,8 @@ async function caseAndSource(userId: string, applicationNumber: string) {
 }
 
 export async function GET(request: Request) {
+  const blocked = await patentGuard(request);
+  if (blocked) return blocked;
   try {
     const applicationNumber = applicationNumberFrom(request);
     const { sourceHash } = await caseAndSource(
@@ -194,6 +197,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const blocked = await patentGuard(request);
+  if (blocked) return blocked;
   try {
     if (summaryRateLimited(request)) {
       throw new HttpError(

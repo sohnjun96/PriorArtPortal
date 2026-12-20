@@ -1,3 +1,4 @@
+import { patentGuard } from '@/app/lib/portal/legacy';
 import { NextRequest, NextResponse } from 'next/server';
 import { createPatentDocumentService, parseDocumentRequest, PatentDocumentError } from '@/app/lib/patent-document';
 import { getKiprisKey } from '@/app/lib/secrets';
@@ -8,6 +9,8 @@ import { envValue } from '@/app/lib/runtime-env';
 import { patentDocumentCache } from '@/app/lib/patent-document-cache';
 
 export async function GET(request: NextRequest) {
+  const blocked = await patentGuard(request);
+  if (blocked) return blocked;
   let phase = 'request';
   try {
     const documentRequest = parseDocumentRequest(request.nextUrl.searchParams);

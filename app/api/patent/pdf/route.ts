@@ -1,3 +1,4 @@
+import { patentGuard } from '@/app/lib/portal/legacy';
 import { NextRequest, NextResponse } from 'next/server';
 import { XMLParser } from 'fast-xml-parser';
 import { recordKiprisApiCall } from '@/app/lib/kipris-usage';
@@ -123,6 +124,8 @@ async function fetchPdfMetadata(
 }
 
 export async function GET(request: NextRequest) {
+  const blocked = await patentGuard(request);
+  if (blocked) return blocked;
   const applicationNumber = (
     request.nextUrl.searchParams.get('applicationNumber') ?? ''
   ).replace(/\D/g, '');

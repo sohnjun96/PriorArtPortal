@@ -1,3 +1,4 @@
+import { patentGuard } from '@/app/lib/portal/legacy';
 import { NextRequest, NextResponse } from 'next/server';
 import { XMLParser } from 'fast-xml-parser';
 import { recordKiprisApiCall } from '@/app/lib/kipris-usage';
@@ -253,6 +254,8 @@ function normalizeDrawing(payload: unknown) {
 }
 
 export async function GET(request: NextRequest) {
+  const blocked = await patentGuard(request);
+  if (blocked) return blocked;
   try {
     if (rateLimited(request)) {
       return NextResponse.json(

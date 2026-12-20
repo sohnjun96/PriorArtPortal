@@ -9,13 +9,13 @@ import * as bureauRules from '../app/lib/bureaus.ts';
 async function loadApplicationModule(path, dependencies) {
   const source = await readFile(new URL(path, import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const module = { exports: {} };
+  const loaded = { exports: {} };
   const load = vm.runInThisContext(`(function(require, module, exports) { ${compiled}\n})`);
   load((id) => {
     if (id in dependencies) return dependencies[id];
     throw new Error(`Unexpected dependency: ${id}`);
-  }, module, module.exports);
-  return module.exports;
+  }, loaded, loaded.exports);
+  return loaded.exports;
 }
 
 // Exercise the real storage module against an isolated, non-persistent D1.
@@ -168,6 +168,7 @@ try {
   assert.deepEqual(independentWrites.map((write) => write.revision), [4, 2]);
 
   const api = await loadApplicationModule('../app/api/evaluation/route.ts', {
+    '@/app/lib/portal/legacy': { legacyEvaluationIdentity: async () => actor => actor },
     'next/server': { NextResponse: { json: (data, options = {}) => new Response(JSON.stringify(data), { ...options, headers: { ...options.headers, 'Content-Type': 'application/json' } }) } },
     '@/app/lib/evaluation': rules,
     '@/app/lib/bureaus': bureauRules,

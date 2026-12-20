@@ -12,6 +12,11 @@ export type PdfKind = 'publication' | 'registration';
 export type PdfDownloadStatus = 'loading' | 'saved' | 'requested' | 'error' | 'cancelled';
 export function pdfUrl(number: string, kind: PdfKind = 'publication', numberType: PdfNumberType = 'application', refresh = false) {
   const query = new URLSearchParams({ kind, numberType, download: '1' });
+  if (typeof window !== 'undefined' && window.location) {
+    const page = new URL(window.location.href);
+    const first = decodeURIComponent(page.pathname.split('/')[1]);
+    if (first === '샘플' || page.searchParams.get('bureau') === '샘플') query.set('bureau', '샘플');
+  }
   if (numberType === 'application') query.set('applicationNumber', number);
   else { query.set('documentNumber', number); query.set('numberType', numberType); }
   if (refresh) query.set('refresh', '1');

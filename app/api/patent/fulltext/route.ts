@@ -1,3 +1,4 @@
+import { patentGuard } from '@/app/lib/portal/legacy';
 import { NextRequest, NextResponse } from 'next/server';
 import { XMLParser } from 'fast-xml-parser';
 import demoFullText from '@/app/data/demo-fulltext.json';
@@ -263,6 +264,8 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  const blocked = await patentGuard(request);
+  if (blocked) return blocked;
   let accessKey: string;
   try {
     accessKey = getKiprisKey();

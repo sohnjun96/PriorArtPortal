@@ -1,0 +1,78 @@
+# AI 선행기술조사 포털 v1 운영 안내
+
+Cloudflare Pages에서 화면과 `/api/v1`을 함께 제공한다. 운영 D1은 `prior-art-portal-db`이며 바인딩 이름은 `DB`다. 의뢰 원문과 Markdown을 D1에 저장한다. 입력용 공개공보 PDF는 작업별 권한을 확인한 뒤 KIPRIS Plus에서 받아 전달한다. 이 포털에는 별도 Workers 프로젝트나 R2 버킷이 필요 없다.
+
+## 샘플로 한 건 처리하기
+
+[샘플 포털](https://priorartportal.pages.dev/샘플/portal)은 공용 연습 공간이다. 참가자가 같은 내용을 볼 수 있으므로 가상 자료만 사용한다. 예시 출원, 문헌, PDF는 가상이며 KIPRIS와 외부 AI를 호출하지 않는다.
+
+1. **심사관**으로 들어가 **새 조사 의뢰 → 출원 조회**를 누른다. 예시 번호가 이미 접수됐다면 **다른 연습 번호**를 사용한다. 청구항과 기준일을 확인하고 접수한다.
+2. **역할 변경 → AI 프론티어**에서 해당 번호의 모델 하나를 골라 **조사 착수 → 결과 납품 → 연습용 보고서 채우기**를 누른다. 내용을 확인하고 납품한다.
+3. 다시 **심사관**으로 전환해 **보고서 평가하기**를 누른다. 전체 보고서와 문헌별 근거를 읽고 인용 여부와 점수를 저장한다. 다른 모델의 납품을 기다리지 않고 평가할 수 있다.
+4. **총괄 관리자**의 **통계**에서 의뢰, 모델별 납품, 평가가 각각 어떻게 집계되는지 확인한다. **운영 관리**에서 정한 모델, 한도, 담당 시간은 이후 의뢰에 적용된다.
+
+## 운영 서비스 시작하기
+
+- Pages의 Production 환경에서 `DB` 바인딩과 `KIPRIS_API_KEY` Secret을 확인한다. 별도의 서지·PDF용 키를 쓰는 경우에만 `KIPRIS_SERVICE_KEY`를 지정한다. `OPENAI_API_KEY`는 기존 특허 요약 기능에서 사용한다.
+- 최초 총괄 관리자용으로 32~256자의 충분히 긴 무작위 문자열을 Pages Production의 **암호화된 Secret** `PORTAL_ADMIN_CODE`로 등록하고 배포한다. 미설정 시 최초 관리자 로그인이 차단된다. 공개 저장소, 브라우저 코드, 작업 로그에 키를 남기지 않는다.
+- 홈에서 심사국을 선택해 해당 코드로 로그인한다. **운영 관리 → 새 사용자 등록**에서 심사국·심사과를 정해 개인 접속코드를 발급한다. 사용자 번호와 코드는 본인에게 안전한 경로로 전달한다. **사용자 권한**에서 프론티어의 담당 심사국을 별도 지정한다.
+- 사용자의 **내 정보**에서 소속을 변경해도 프론티어 담당 범위는 유지된다. 이전 심사국의 본인 자료는 해당 공간에 접근할 권한이 있을 때만 열 수 있다. 인사 이동 시 담당 범위와 미평가 건을 먼저 검토한다.
+- 브라우저 세션은 8시간이다. 사용자 코드와 자동화 키의 원문은 발급 시 한 번만 표시한다. D1에는 검증용 해시를 저장한다. 담당에서 제외하면 해당 심사국의 자동화 키도 폐기된다. 사용자 비활성화 시 기존 세션과 키가 모두 만료된다. 관리자 Secret 변경 후 재배포하면 기존 관리자 세션과 관리자 발급 자동화 키도 무효가 된다.
+- 기존 월별 평가 자료는 자동 이관하지 않는다. 기존 평가 화면에서 운영 계정을 선택하려면 같은 심사국의 일치하는 포털 사용자 ID 또는 관리자 세션이 필요하다. 구형 샘플 행은 보존하고 새로운 연습 공간에는 가상 자료만 넣는다. 기존 특허 조회·요약도 운영 로그인 후 사용한다.
+
+## 조사와 평가 기준
+
+- [공개공보 검증 기록](PORTAL_CLAIMS.md)에 따라 국내 특허 출원의 공개번호, 공개일, 공보 원문을 확인한다. 보정 이력만 확인된 경우 공보 기준임을 명시한다. 우선권은 별도로 검토해 검색 기준일을 입력한다.
+- 조회 유효시간은 15분이다. 접수 시 서버가 원문과 정책을 고정하고 모델별 작업을 한꺼번에 생성한다. 같은 사람이 동일 출원·청구범위를 중복 접수할 수 없다. 기본 한도는 시범 운영 기간 1인당 총 4건이다. 한 모델이라도 착수하기 전까지 취소하면 한도가 복구된다.
+- 기본 모델은 `chatgpt`와 `claude`, 기본 담당 시간은 60분이다. 담당권을 가져간 뒤 연장, 반납 또는 실패 등록이 가능하다. 시간 만료 시 다시 배정할 수 있다. 실패는 관리자가 재배정한다.
+- 모델당 기본 문헌 수는 최대 5건이다. 0건을 포함해 기준보다 적으면 사유를 남긴다. 전체 보고서와 각 문헌 보고서는 Markdown으로 작성한다. 납품본 수정 시 새 버전을 만들고 최초 평가 후에는 수정 납품을 차단한다. 평가 자체는 의뢰인이 수정할 수 있다.
+- 보고서 열람 시 HTML과 원격 이미지를 차단한다. 개별 MD, 통합 MD, MD 파일을 묶은 ZIP을 내려받을 수 있다. 다운로드한 파일을 다른 뷰어에서 열 때도 외부 콘텐츠 자동 로드를 제한한다.
+- 통계는 한국 시간 신청월 기준이며 취소 건은 제외한다. 납품 완료와 평가 완료를 구분한다. 문헌 인용률은 전체 평가 문헌 기준과 인용 여부 확정분 기준을 함께 표시한다. 모델 쌍 비교에서는 두 모델이 모두 평가된 의뢰만 사용한다. 평가한 검색 결과가 0건이면 문헌별 점수와 인용률은 집계하지 않는다.
+
+## API 사용
+
+모든 경로 앞에 `/api/v1`을 붙이고 `?bureau=샘플`처럼 업무 공간을 지정한다. JSON은 UTF-8이며 날짜는 ISO 8601을 사용한다. 브라우저는 세션 쿠키, 자동화 프로그램은 `Authorization: Bearer <키>`로 인증한다. PC 키는 한 심사국의 작업 처리와 본인의 수정 납품에만 쓸 수 있다. [Python 도구 사용법](../frontier/README.md)과 [샘플 프로그램](../frontier/sample_agent.py)에 실행 예제가 있다.
+
+| 작업 | 메서드와 경로 |
+|---|---|
+| 로그인 및 로그아웃 | `POST /auth/login`, `POST /auth/logout` |
+| 소속과 권한 | `GET /organizations`, `GET /me`, `PUT /me/profile` |
+| 개인별 자동화 키 | `GET·POST /me/api-keys`, `DELETE /me/api-keys/{id}` |
+| 출원 확인과 의뢰 | `POST /applications/lookup`, `GET·POST /requests`, `GET /requests/{id}`, `POST /requests/{id}/cancel` |
+| 작업 목록 및 상세 | `GET /jobs`, `GET /jobs/{id}` |
+| 담당권 | `POST /jobs/{id}/claim`, `renew`, `release`, `failure` |
+| 입력 자료 | `GET /jobs/{id}/publication`, `GET /jobs/{id}/claims` |
+| 납품과 열람 | `POST /jobs/{id}/results`, `GET·PUT /results/{id}` |
+| 보고서와 평가 | `GET /results/{id}/download`, `GET·PUT /results/{id}/evaluation` |
+| 참여 관리 | `GET·POST /admin/users`, `DELETE /admin/users/{id}`, `PUT·DELETE /admin/users/{id}/frontier` |
+| 운영 기준 및 재배정 | `GET·PUT /admin/bureaus/{bureau}/policy`, `POST /admin/jobs/{id}/retry` |
+| 통계 | `GET /stats/monthly`. 필터는 `month`, `division`, `model`, `cpc`, 전체 관리자는 `all=1` |
+
+목록의 `nextCursor`를 다음 요청의 `cursor`로 보낸다. 최초 의뢰, 착수, 납품 및 수정 납품에는 `Idempotency-Key`가 필요하다. 같은 계정, 심사국, 경로와 키로 동일 본문을 재전송하면 최초 응답을 돌려준다. 재시도 중에는 JSON 속성 순서까지 그대로 유지한다. 본문이 달라지면 409를 반환한다. 작업별 `resultId`는 `jobId`와 같으며 `resultVersionId`는 매번 새로 발급된다.
+
+- 첫 납품 본문은 `{leaseId, payload}`, 수정은 `{version, payload}`다. `payload`의 예시는 샘플 프로그램을 참고한다. 전체 보고서는 최대 120,000자, 각 문헌 보고서는 최대 30,000자다. 서버는 UTF-16 코드 단위로 길이를 확인하고 전체 요청은 UTF-8 1,750,000바이트까지 허용한다.
+- 보고서 내려받기는 `format=md|zip`과 `part=overall|citation|combined`를 사용한다. 개별 문헌에는 `rank`가 필요하며 이전 납품본은 `version`을 지정한다.
+- 평가는 `{resultVersionId, ratings, comment}`로 보낸다. 각 평가 대상은 `citationId`, `rank`, `score`(1~5), `cited`(true, false 또는 null)를 사용한다.
+- 오류 응답은 `error`, `code`, `requestId`를 포함한다. 401이면 인증, 403이면 권한, 409이면 담당권·버전과 재전송 키, 410이면 조회 유효시간을 확인한다. 422이면 공개 여부나 원문을 확인할 수 없어 접수를 보류한다.
+
+## 배포와 검증
+
+신규 테이블과 인덱스는 API가 처음 실행될 때 필요한 범위부터 생성한다. [초기 D1 마이그레이션](../migrations/0005_portal.sql)은 같은 SQL을 담고 있다. 기존 테이블을 삭제하거나 덮어쓰지 않는다. 운영 보존 기간과 PC 자료 삭제 절차는 기관에서 정한다. 실제 자료를 AI에 전송하기 전에 공개 여부와 이용 조건을 확인한다.
+
+아래 명령은 Node.js 22.13 이상과 Python 3.10 이상에서 실행한다. 로컬 검증 DB는 운영과 분리한다.
+
+```powershell
+node scripts/portal-schema.mjs
+node scripts/test-portal-auth.mjs
+node scripts/test-portal-kipris.mjs
+python -X utf8 -B -m unittest discover -s frontier -v
+npm.cmd run build:pages
+npx.cmd wrangler pages dev dist/pages --d1 DB --ip 127.0.0.1 --port 8796 --persist-to .wrangler/v1-pages-local
+```
+
+별도 터미널에서 아래 명령을 실행한다. 담당권 만료를 재현할 때만 해당 로컬 D1의 SQLite 파일 경로를 `PORTAL_TEST_D1`에 지정한다. 테스트는 자신이 만든 연습 작업 한 건의 만료 시각만 조정한다.
+
+```powershell
+$env:PORTAL_TEST_URL = 'http://127.0.0.1:8796'
+node scripts/test-portal-flow.mjs
+```

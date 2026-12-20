@@ -67,6 +67,10 @@
 .bureau-home-link svg { flex-shrink: 0; color: #256ef4; }
 .bureau-home-link:hover { border-color: #256ef4; background: #f3f7ff; }
 .bureau-home-link:focus-visible { outline: 3px solid #256ef4; outline-offset: 4px; }
+.bureau-legacy { margin-top: 24px; border-top: 1px solid #dfe3e8; padding-top: 20px; font-size: 16px; color: #47566e; }
+.bureau-legacy summary { cursor: pointer; width: fit-content; }
+.bureau-legacy nav { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 16px; }
+.bureau-legacy a { color: #0b50d0; text-decoration: underline; }
 
 .bureau-home-sample { display:flex; align-items:center; justify-content:space-between; gap:12px; width:fit-content; min-height:44px; margin-top:24px; padding:8px 0; color:#0b50d0; font-size:18px; font-weight:700; }
 .bureau-home-sample:focus-visible { outline:3px solid #256ef4; outline-offset:4px; }

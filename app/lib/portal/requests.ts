@@ -1,0 +1,145 @@
+import { conflict, day, id, integer, iso, PortalError, required, value } from './common';
+import { lookupApplication } from './kipris';
+import { jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow, type Policy } from './store';
+
+type Snapshot = Awaited<ReturnType<typeof lookupApplication>>;
+type RequestRow = {
+  id:string; number:string; title:string; created:string; claim_id:string; bureau:string; division:string;
+  cpc:string; version_label:string;
+  reference_date:string; notes:string; targets:string; cancelled:string|null;
+};
+function sample(number:string): Snapshot {
+  const applicationNumber = number.slice(0,2)+'-'+number.slice(2,6)+'-'+number.slice(6);
+  return {
+    applicationNumber, title:'센서 정보를 이용한 조명 제어 장치', publicationNumber:'DEMO-'+number,
+    publicationDate:'2025-07-01',applicationDate:'2024-01-02',cpc:['H05B 47/10'],
+    history:[{date:'2025-07-01',title:'공개공보 발행 (연습용)'}],
+    claimSets:[{claimSetId:'demo-'+number,source:'publication',sourceDate:'2025-07-01',versionLabel:'공개공보 기준 · 연습용',
+      claims:[{number:1,text:'조도 센서와, 센서값에 따라 조명 출력을 제어하는 제어부를 포함하는 조명 장치.'},
+        {number:2,text:'제1항에 있어서, 상기 제어부가 재실 센서의 신호를 함께 이용하는 조명 장치.'}]}],
+    warnings:['가상 출원입니다. 실제 특허 자료와 외부 서비스는 사용하지 않습니다.'],
+  };
+}
+
+export async function lookup(c:Ctx) {
+  c.allow(c.actor.bureau === c.bureau || c.admin);
+  const parts = /^(?:(10)-?)?(\d{4})-?(\d{1,7})$/.exec(value(c.body.applicationNumber,30).replace(/\s/g,''));
+  required(parts,'출원번호를 10-2024-0000001 형식으로 입력해 주세요.');
+  const number = (parts[1] || '10') + parts[2] + parts[3].padStart(7,'0');
+  const snapshot = c.bureau === '샘플' ? sample(number) : await lookupApplication(number);
+  required(snapshot.publicationNumber && snapshot.publicationDate && snapshot.claimSets.length,'공개 여부 및 청구범위를 확인할 수 없습니다.');
+  const lookupId = id(), expiresAt = iso(900_000), data = JSON.stringify(snapshot);
+  required(new TextEncoder().encode(data).length < 1_800_000,'조회 자료가 너무 큽니다. 관리 담당자에게 문의해 주세요.');
+  await c.commit([
+    c.sql('DELETE FROM portal_lookups WHERE expires <= ?',iso()),
+    c.sql('INSERT INTO portal_lookups VALUES(?,?,?,?,?)',lookupId,c.actor.id,c.bureau,data,expiresAt),
+  ]);
+  return {...snapshot,lookupId,expiresAt,publicationStatus:'published'};
+}
+
+function withJobs(row: RequestRow, jobs: ReturnType<typeof jobView>[]) {
+  const delivered = jobs.filter(job => job.state === 'delivered').length;
+  const evaluated = jobs.filter(job => job.evaluated).length;
+  const state = row.cancelled ? 'cancelled' : delivered === jobs.length ? 'complete' : delivered ? 'partial'
+    : jobs.some(job => job.state === 'in_progress') ? 'in_progress' : jobs.some(job => job.state === 'failed') ? 'failed' : 'pending';
+  return { requestId:row.id,applicationNumber:row.number,title:row.title,requestedAt:row.created,
+    cpc:JSON.parse(row.cpc) as string[],versionLabel:row.version_label,
+    claimSetId:row.claim_id,bureau:row.bureau,division:row.division,searchReferenceDate:row.reference_date,
+    searchNotes:row.notes,targetClaimNumbers:JSON.parse(row.targets),state,jobs,
+    canCancel:state==='pending' && jobs.every(job=>job.untouched),
+    evaluationState:evaluated === jobs.length ? 'complete' : evaluated ? 'partial' : delivered ? 'pending' : 'waiting' };
+}
+
+export async function createRequest(c:Ctx) {
+  c.allow(c.actor.bureau === c.bureau || c.admin);
+  return c.once(async () => {
+    const lookupId = value(c.body.lookupId);
+    const record = await c.first<{snapshot:string}>(
+      'SELECT snapshot FROM portal_lookups WHERE id=? AND owner=? AND bureau=? AND expires>?',lookupId,c.actor.id,c.bureau,iso());
+    if (!record) throw new PortalError(410,'조회가 만료됐습니다. 출원번호를 다시 조회해 주세요.','LOOKUP_EXPIRED');
+    const info: Snapshot = JSON.parse(record.snapshot);
+    const selected = info.claimSets.find(set => set.claimSetId === c.body.claimSetId);
+    required(selected,'조회에서 확인한 청구범위를 선택해 주세요.');
+    const targets = c.body.targetClaimNumbers ?? [];
+    required(Array.isArray(targets) && new Set(targets).size === targets.length &&
+      targets.every(number => selected.claims.some(claim => claim.number === number)), '조사 대상 청구항을 확인해 주세요.');
+    const policy = await c.policy();
+    const row = {id:id(),number:info.applicationNumber,title:info.title,created:iso(),claim_id:selected.claimSetId,
+      cpc:JSON.stringify(info.cpc),version_label:selected.versionLabel,
+      bureau:c.bureau,division:c.actor.division, reference_date:day(c.body.searchReferenceDate || info.applicationDate),
+      notes:value(c.body.searchNotes,2000,true),targets:JSON.stringify(targets),cancelled:null};
+    const statements = [
+      c.sql(`INSERT INTO portal_requests(id,owner,bureau,division,number,title,cpc,claim_id,claims,reference_date,notes,targets,policy,created)
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?
+        WHERE (SELECT COUNT(*) FROM portal_requests WHERE owner=? AND cancelled IS NULL) < ?
+        AND coalesce((SELECT version FROM portal_policies WHERE bureau=?),0)=?
+        AND EXISTS(SELECT 1 FROM portal_lookups WHERE id=? AND expires>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
+        row.id,c.actor.id,c.bureau,row.division,row.number,row.title,row.cpc,row.claim_id,
+        JSON.stringify({...selected,applicationNumber:info.applicationNumber,publicationNumber:info.publicationNumber,
+          publicationDate:info.publicationDate,applicationDate:info.applicationDate}),row.reference_date,row.notes,row.targets,
+        JSON.stringify(policy),row.created,c.actor.id,policy.limit,c.bureau,policy.version,lookupId),
+      c.guard(), c.event(row.id),
+    ];
+    const jobs = policy.models.map(model => {
+      const jobId = id();
+      statements.push(c.sql("INSERT INTO portal_jobs(id,request_id,model,state) VALUES(?,?,?,'queued')",jobId,row.id,model));
+      return {jobId,requestId:row.id,model,claimSetId:row.claim_id,title:row.title,applicationNumber:row.number,
+        cpc:info.cpc,versionLabel:row.version_label,
+        requestedAt:row.created,division:row.division,bureau:row.bureau,searchReferenceDate:row.reference_date,searchNotes:row.notes,
+        targetClaimNumbers:targets, maxCitations:policy.maxCitations,state:'queued',mine:false,evaluated:false,untouched:true,
+        leaseId:undefined,expiresAt:undefined,resultId:undefined,version:undefined,failureReason:undefined};
+    });
+    return {statements,response:withJobs(row,jobs)};
+  }).catch(error => {
+    if (error instanceof PortalError && error.status === 409 && error.message.startsWith('작업 상태')) {
+      throw conflict('이미 의뢰한 청구범위이거나 신청 한도·운영 설정이 변경됐습니다. 목록과 잔여 건수를 확인해 주세요.');
+    }
+    throw error;
+  });
+}
+
+export async function requests(c:Ctx, requestId?:string) {
+  const size = pageSize(c), cursor = c.query.get('cursor') || '';
+  const rows = await c.all<RequestRow>(`SELECT id,number,title,created,claim_id,bureau,division,reference_date,notes,targets,cancelled,
+    cpc,json_extract(claims,'$.versionLabel') AS version_label
+    FROM portal_requests WHERE owner=? AND bureau=? AND (?='' OR id=?) AND (?='' OR created||id < ?)
+    ORDER BY created DESC,id DESC LIMIT ?`,c.actor.id,c.bureau,requestId||'',requestId||'',cursor,cursor,size+1);
+  if (requestId && !rows.length) throw notFound();
+  const page = rows.slice(0,size);
+  const jobs = page.length ? await c.all<JobRow>(jobSelect + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
+    JSON.stringify(page.map(row => row.id))) : [];
+  const items = page.map(row => withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor))));
+  if (requestId) return items[0];
+  const total = await c.first<{used:number}>('SELECT COUNT(*) AS used FROM portal_requests WHERE owner=? AND cancelled IS NULL',c.actor.id);
+  return {items,limit:(await c.policy()).limit,used:total?.used ?? 0,
+    nextCursor:rows.length>size ? page[size-1].created + page[size-1].id : undefined};
+}
+
+export async function cancelRequest(c:Ctx, requestId:string) {
+  await c.commit([
+    c.sql(`UPDATE portal_requests SET cancelled=? WHERE id=? AND bureau=? AND owner=? AND cancelled IS NULL
+      AND NOT EXISTS (SELECT 1 FROM portal_jobs WHERE request_id=? AND (state<>'queued' OR revision<>0))`,
+      iso(),requestId,c.bureau,c.actor.id,requestId), c.guard(),
+    c.sql("UPDATE portal_jobs SET state='cancelled',revision=revision+1 WHERE request_id=?",requestId),c.event(requestId),
+  ]);
+  return {requestId,state:'cancelled'};
+}
+
+export async function policyEndpoint(c:Ctx) {
+  c.allow(c.admin);
+  const current = await c.policy();
+  if (c.method === 'GET') return current;
+  const {models,limit,maxCitations,leaseMinutes,version} = c.body;
+  required(Array.isArray(models) && models.length>0 && models.length<=8 &&
+    models.every(m => typeof m==='string' && /^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,39}$/u.test(m) && m===m.trim()) &&
+    new Set(models.map(m=>m.toLowerCase())).size===models.length,'서로 다른 모델 이름을 1~8개 지정해 주세요.');
+  if (version !== current.version) throw conflict();
+  const next: Policy = {models,limit:integer(limit,1,10000),maxCitations:integer(maxCitations,1,10),
+    leaseMinutes:integer(leaseMinutes,1,1440),version:current.version+1};
+  await c.commit([
+    c.sql(`INSERT INTO portal_policies VALUES(?,?,?) ON CONFLICT(bureau) DO UPDATE SET
+      policy=excluded.policy,version=excluded.version WHERE portal_policies.version=?`,c.bureau,next.version,JSON.stringify(next),current.version),
+    c.guard(),c.event(c.bureau,JSON.stringify(next)),
+  ]);
+  return next;
+}

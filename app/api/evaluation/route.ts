@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { EvaluationError, visibleState, type EvaluationActor, type EvaluationAction } from '@/app/lib/evaluation';
 import { assertBureauActor, readEvaluationState, mutateEvaluationState } from '@/app/lib/evaluation-store';
 import { parseBureau } from '@/app/lib/bureaus';
+import { legacyEvaluationIdentity } from '@/app/lib/portal/legacy';
 
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 
@@ -27,7 +28,8 @@ function failure(error: unknown, operation: 'load' | 'save') {
 export async function GET(request: NextRequest) {
   try {
     const bureau = requestedBureau(request);
-    const actor: EvaluationActor = { admin: request.nextUrl.searchParams.get('admin') === '1', userId: request.nextUrl.searchParams.get('userId') ?? undefined };
+    const identify = await legacyEvaluationIdentity(request, bureau);
+    const actor: EvaluationActor = identify({ admin: request.nextUrl.searchParams.get('admin') === '1', userId: request.nextUrl.searchParams.get('userId') ?? undefined });
     const current = await readEvaluationState(bureau);
     assertBureauActor(current.state, actor, bureau);
     return NextResponse.json({ revision: current.revision, state: visibleState(current.state, actor) }, { headers });
@@ -37,13 +39,14 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const bureau = requestedBureau(request);
+    const identify = await legacyEvaluationIdentity(request, bureau);
     // One action publishes a whole selection, result bundle or evaluation in a
     // single compare-and-swap update, so interrupted requests cannot publish rows.
     const raw = await request.text();
     if (raw.length > 2_000_000) throw new EvaluationError('요청이 너무 큽니다.', 413);
     const body = JSON.parse(raw);
     if (!body || !Number.isSafeInteger(body.revision) || body.revision < 0 || !body.action || typeof body.action.type !== 'string') throw new EvaluationError('요청 형식을 확인해 주세요.');
-    const actor: EvaluationActor = { admin: body.actor?.admin === true, userId: typeof body.actor?.userId === 'string' ? body.actor.userId : undefined };
+    const actor: EvaluationActor = identify({ admin: body.actor?.admin === true, userId: typeof body.actor?.userId === 'string' ? body.actor.userId : undefined });
     const action = body.action as EvaluationAction;
     const current = await mutateEvaluationState(body.revision, actor, action, bureau);
     const updatedCase = action.type === 'adminUpdateCase' ? current.state.cases.find((item) => item.id === action.caseId) : undefined;

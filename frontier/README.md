@@ -1,0 +1,55 @@
+# 프론티어 PC 도구
+
+Python 3.10 이상에서 표준 라이브러리만 사용합니다. 아래 PowerShell 명령은 저장소 루트에서 실행합니다.
+
+## 샘플 실습
+
+1. `/샘플/portal`에서 심사관 역할로 연습 의뢰를 만듭니다.
+2. 프론티어 역할로 전환한 뒤 PC용 API 키를 발급합니다. 키가 한 번만 표시됩니다.
+3. 아래 주소를 확인하고 발급한 키를 입력합니다. 원격 포털에는 HTTPS를 사용하고 로컬 개발 서버에는 HTTP도 허용합니다. 주소가 변경되는 응답은 중단합니다.
+
+```powershell
+$env:PRIOR_ART_URL = 'http://localhost:8790'
+$env:PRIOR_ART_BUREAU = '샘플'
+$key = Read-Host '포털 API 키' -AsSecureString
+$env:PRIOR_ART_API_KEY = [System.Net.NetworkCredential]::new('', $key).Password
+Remove-Variable key
+python -X utf8 -B frontier/client.py list
+$job = Read-Host '방금 만든 의뢰의 대기 중인 jobId'
+python -X utf8 -B frontier/client.py demo --job $job
+```
+
+`demo`는 해당 작업을 맡고, 공개공보와 청구항을 내려받아 가상의 문헌 한 건과 Markdown 보고서를 즉시 납품합니다. 샘플 전용이며 외부 AI를 호출하지 않습니다. `list --model chatgpt`로 모델을 한정하거나 `list --cursor 값`으로 다음 페이지를 조회합니다.
+
+## 직접 납품
+
+아직 착수하지 않은 작업의 `jobId`를 사용합니다. 내려받는 위치는 사용자 홈의 `PriorArtPortal` 아래입니다. 저장 위치를 바꾸려면 모든 명령에서 하위 명령 앞에 `--out 경로`를 붙입니다.
+
+```powershell
+$job = Read-Host '작업 jobId'
+python -X utf8 -B frontier/client.py claim $job
+python -X utf8 -B frontier/client.py renew $job
+python -X utf8 -B frontier/client.py validate $job
+python -X utf8 -B frontier/client.py submit $job
+```
+
+- `claim`이 출력한 폴더의 `job.json`, `claims.json`, `publication.pdf`를 검토하고 같은 폴더에 `result.json`을 UTF-8로 저장한 뒤 검증합니다. 별도 파일을 사용할 때는 검증과 납품 모두 `--file 경로`를 지정합니다.
+- `sample_agent.py`의 `payload`가 결과 형식 예시입니다. 작업의 모델과 청구범위 ID를 유지하고 검색 일시에는 시간대를 포함합니다. 특허는 `kind=patent`와 `documentNumber`를, 비특허는 `kind=npl`과 `bibliography`를 기재합니다. 순위는 1부터 연속으로 매기고 문헌 수가 `maxCitations`보다 적으면 `shortfallReason`을 적습니다.
+- 다운로드가 끊기면 `download $job`으로 복구합니다. 납품 응답이 끊기면 같은 파일로 `submit`을 재실행합니다. 동일한 담당권과 내용에 같은 요청 키를 사용하고 납품 응답은 `receipt.json`에 저장합니다.
+- `renew $job`으로 만료 전에 담당권을 연장합니다. 다른 담당자에게 돌려줄 때는 `release $job`을 실행합니다. 처리 실패를 기록할 때는 `failure $job --reason '공보 판독 실패'`처럼 민감한 정보가 없는 사유를 사용합니다.
+
+## 로컬 Python 프로그램 연동
+
+```powershell
+python -X utf8 -B frontier/client.py run --job $job --program frontier/sample_agent.py
+```
+
+`run`은 새 작업에 착수해 신뢰하는 Python 프로그램을 실행합니다. 프로그램은 첫 인자로 받은 작업 폴더에서 입력 파일을 읽고 `result.json`을 만든 뒤 종료 코드 0을 반환해야 합니다. 남은 시간이 45초 미만이면 먼저 담당권을 갱신합니다. 실행 중에는 25초마다 갱신하고 실패하면 프로그램을 중단합니다. 포털 키를 자식 프로세스 환경에서 제거합니다. 다른 환경변수와 로컬 파일에는 접근할 수 있으므로 승인된 프로그램만 사용하세요.
+
+기본 동작은 결과 검증 후 검토할 경로를 출력하는 것입니다. 검토 후 `submit`으로 납품합니다. 자동 납품이 승인되면 `--submit`을 추가합니다. `--job 작업ID` 대신 `--model chatgpt --submit --poll 300`을 주면 해당 모델을 순차 처리하고 대기 작업이 없으면 300초 후 재조회합니다. 오류나 중단 시 담당권 상태를 확인하세요.
+
+작업 파일은 PC에 남습니다. 접근이 제한된 폴더를 사용하고 보존 기간에 따라 정리하세요. 세션을 마치면 `Remove-Item Env:PRIOR_ART_API_KEY`를 실행하고 실습용 키는 포털에서 폐기합니다.
+
+## 검증
+
+`python -X utf8 -B -m unittest discover -s frontier -v`로 오프라인 테스트를 실행합니다. 분리된 로컬 Pages 서버가 `http://localhost:8790`에서 실행 중일 때만 `$env:FRONTIER_LOCAL_TEST = '1'`을 설정해 같은 명령으로 통합 테스트를 포함할 수 있습니다. 통합 테스트는 샘플에서 새 의뢰 한 건을 생성해 그 작업만 납품하고 임시 키를 폐기합니다.

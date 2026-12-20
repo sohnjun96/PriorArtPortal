@@ -8,12 +8,12 @@ import * as documents from '../app/lib/patent-document.ts';
 async function load(path, dependencies) {
   const source = await readFile(new URL(path, import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const module = { exports: {} };
+  const loaded = { exports: {} };
   vm.runInThisContext(`(function(require,module,exports){${compiled}\n})`)(id => {
     if (id in dependencies) return dependencies[id];
     throw new Error('Unexpected dependency: ' + id);
-  }, module, module.exports);
-  return module.exports;
+  }, loaded, loaded.exports);
+  return loaded.exports;
 }
 
 const mf = new Miniflare({ modules: true, script: 'export default { fetch() { return new Response("test") } }', compatibilityDate: '2026-05-01', d1Databases: { DB: 'pdf-cache-test' }, d1Persist: false });
@@ -34,6 +34,7 @@ try {
   class HttpError extends Error {}
   async function routeFor(patentDocumentCache = cache) {
     return load('../app/api/patent/document/route.ts', {
+    '@/app/lib/portal/legacy': { patentGuard: async () => null },
       'next/server': { NextResponse: { json: (data, options = {}) => new Response(JSON.stringify(data), { ...options, headers: { ...options.headers, 'Content-Type': 'application/json' } }) } },
       '@/app/lib/patent-document': { ...documents, createPatentDocumentService: options => documents.createPatentDocumentService({ ...options, fetcher: upstream }) },
       '@/app/lib/patent-document-cache': { patentDocumentCache },

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.env
+lease.json
+job.json
+claims.json
+publication.pdf
+result.json
+receipt.json

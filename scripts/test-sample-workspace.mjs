@@ -9,12 +9,12 @@ import * as bureaus from '../app/lib/bureaus.ts';
 async function loadModule(file, dependencies) {
   const source = await readFile(new URL(file, import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const module = { exports: {} };
+  const loaded = { exports: {} };
   vm.runInThisContext(`(function(require,module,exports){${compiled}\n})`)(id => {
     if (id in dependencies) return dependencies[id];
     throw new Error(`Unexpected dependency: ${id}`);
-  }, module, module.exports);
-  return module.exports;
+  }, loaded, loaded.exports);
+  return loaded.exports;
 }
 const migration = await loadModule('../app/lib/evaluation-bureau.ts', { '@/app/lib/evaluation': rules });
 const mf = new Miniflare({ modules: true, script: 'export default { fetch(){return new Response("test")} }', compatibilityDate: '2026-05-01', d1Databases: { DB: 'sample-workspace-test' }, d1Persist: false });
@@ -55,6 +55,8 @@ try {
   }
   // A failed insert rolls back externalized report copies and leaves the archive intact.
   const sampleId = store.evaluationWorkspaceId(bureaus.SAMPLE_BUREAU);
+  const archivedSample = 'bureau:2026-10-31:샘플';
+  await db.prepare('INSERT INTO evaluation_workspace (id, revision, payload_json) VALUES (?, ?, ?)').bind(archivedSample, 99, JSON.stringify(planning.state)).run();
   await db.exec(`CREATE TRIGGER sample_insert_failure BEFORE INSERT ON evaluation_workspace WHEN NEW.id = '${sampleId}' BEGIN SELECT RAISE(ABORT, 'test failure'); END`);
   await assert.rejects(() => store.readEvaluationState(bureaus.SAMPLE_BUREAU));
   assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM evaluation_literature_reports WHERE workspace_id = ?').bind(sampleId).first()).count, 0);
@@ -62,14 +64,12 @@ try {
   const secondStore = await loadModule('../app/lib/evaluation-store.ts', dependencies);
   const [sample, simultaneousSample] = await Promise.all([store.readEvaluationState(bureaus.SAMPLE_BUREAU), secondStore.readEvaluationState(bureaus.SAMPLE_BUREAU)]);
   assert.deepEqual(sample, simultaneousSample);
-  const expected = migration.demoForBureau(structuredClone(planning.state), bureaus.SAMPLE_BUREAU);
-  const result = expected.results[0];
-  for (const entry of [result.draftDocumentDetails[0], result.publishedDocumentDetails[0], result.draftEditorState.documents[0]]) { delete entry.reportRef; entry.reportMarkdown = markdown; }
-  delete result.draftEditorState.bulkInputRef;
-  result.draftEditorState.bulkInput = markdown;
-  assert.deepEqual(sample.state, rules.withDefaultOperationMonths(rules.normalizeEvaluationState(expected)));
-  assert.equal(sample.revision, planning.revision + 1);
-  assert.equal((await db.prepare('SELECT markdown FROM evaluation_literature_reports WHERE workspace_id = ? AND report_hash = ?').bind(sampleId, hash).first()).markdown, markdown);
+  assert.equal(sample.revision, 0);
+  assert.ok(sample.state.isDemo && sample.state.users.length && sample.state.cases.length);
+  assert.ok(sample.state.users.every(u => u.bureau === bureaus.SAMPLE_BUREAU));
+  assert.ok(!JSON.stringify(sample.state).includes('기획국'));
+  assert.equal(await db.prepare('SELECT markdown FROM evaluation_literature_reports WHERE workspace_id = ? AND report_hash = ?').bind(sampleId, hash).first(), null);
+  assert.equal((await db.prepare('SELECT revision FROM evaluation_workspace WHERE id=?').bind(archivedSample).first()).revision, 99);
   assert.equal((await db.prepare('SELECT markdown FROM evaluation_literature_reports WHERE workspace_id = ? AND report_hash = ?').bind('bureau:기획국', hash).first()).markdown, markdown);
   const editedSample = await store.mutateEvaluationState(sample.revision, { admin: true }, { type: 'saveNotice', markdown: '샘플에서만 수정' }, bureaus.SAMPLE_BUREAU);
   const newPlanning = await store.mutateEvaluationState(reset[0].revision, { admin: true }, { type: 'saveUser', user: { name: '새 심사관', bureau: '기획국', division: '새 심사과', active: true, roles: ['examiner'] } }, '기획국');

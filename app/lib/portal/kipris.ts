@@ -1,0 +1,201 @@
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { recordApiUsage, WORKSPACE_USER_ID } from '@/app/lib/db';
+import { recordKiprisApiCall } from '@/app/lib/kipris-usage';
+import { createPatentDocumentService, validatedDocumentUrl } from '@/app/lib/patent-document';
+import { normalizeApplicationNumber } from '@/app/lib/patent-number';
+import { envValue } from '@/app/lib/runtime-env';
+import { digest, iso, PortalError } from './common';
+
+const base = 'https://plus.kipris.or.kr';
+const paths = {
+  bibliography: '/kipo-api/kipi/patUtiModInfoSearchSevice/getBibliographyDetailInfoSearch',
+  document: '/openapi/rest/patUtiModInfoSearchSevice/patentFullTextFileInfo',
+  amendments: '/openapi/rest/ClaimsChangeHistoryService/amendmentHistoryInfo',
+};
+const labels = { bibliography: '서지상세', document: '공개공보 XML', amendments: '보정이력순서' };
+const parser = new XMLParser({ parseTagValue: false, trimValues: true, ignoreAttributes: false });
+type Row = Record<string, unknown>;
+export type PortalLookup = {
+  applicationNumber: string;
+  title: string;
+  publicationNumber: string;
+  publicationDate: string;
+  applicationDate: string;
+  publicationStatus?: 'published';
+  priorities?: { country: string; number: string; date: string }[];
+  cpc: string[];
+  history: { date: string; title: string; status?: string }[];
+  warnings: string[];
+  claimSets: {
+    claimSetId: string; source: string; sourceDocumentId?: string; sourceDate: string;
+    versionLabel: string; verifiedAt?: string; claims: { number: number; text: string }[];
+  }[];
+};
+const row = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
+const list = (v: unknown): unknown[] => Array.isArray(v) ? v : v == null ? [] : [v];
+const text = (v: unknown) => typeof v === 'string' ? v.trim() : '';
+const compact = (v: unknown) => text(v).replace(/[\s-]/g, '');
+const fail = () => new PortalError(502, 'KIPRIS Plus에서 출원 정보를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.', 'KIPRIS_UNAVAILABLE');
+const unverified = () => new PortalError(422, '공개공보의 청구범위를 확인할 수 없어 의뢰할 수 없습니다.', 'UNVERIFIED_CLAIMS');
+
+function asDate(value: unknown) {
+  const digits = text(value).replace(/[./년월일\s-]/g, '');
+  if (!/^\d{8}$/.test(digits)) return '';
+  const date = digits.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+  return Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date ? date : '';
+}
+
+function connection(input: string) {
+  const number = normalizeApplicationNumber(input);
+  if (!number || !number.startsWith('10')) throw new PortalError(400, '국내 특허 출원번호를 확인해 주세요.');
+  const accessKey = envValue('KIPRIS_API_KEY');
+  if (!accessKey || /^your_/i.test(accessKey)) throw new PortalError(503, '관리자에게 KIPRIS Plus 연결을 요청해 주세요.', 'KIPRIS_UNCONFIGURED');
+  return { number, accessKey, serviceKey: envValue('KIPRIS_SERVICE_KEY') || accessKey };
+}
+
+async function onCall(operation: string) {
+  recordKiprisApiCall(operation);
+  // A lookup can concern an unpublished application. Shared usage counters only need the operation.
+  await recordApiUsage(WORKSPACE_USER_ID, 'kipris', [operation]);
+}
+
+// The XML file uses EUC-KR on some applications. Reject undecodable or truncated
+// content rather than manufacturing an apparently valid claim set.
+async function xml(url: URL, maxBytes: number) {
+  const response = await fetch(url, { cache: 'no-store', redirect: 'manual',
+    signal: AbortSignal.timeout(20_000), headers: { Accept: 'application/xml, text/xml;q=0.9' } });
+  if (!response.ok || !response.body || Number(response.headers.get('content-length')) > maxBytes) throw fail();
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > maxBytes) { await reader.cancel(); throw fail(); }
+      parts.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) { bytes.set(part, offset); offset += part.byteLength; }
+  const header = new TextDecoder().decode(bytes.subarray(0, 220));
+  const charset = /encoding\s*=\s*["'](?:euc[-_]?kr|ks_c_5601|ksx1001)/i.test(header) ? 'euc-kr' : 'utf-8';
+  const source = new TextDecoder(charset, { fatal: true }).decode(bytes);
+  if (/<!DOCTYPE|<!ENTITY/i.test(source) || XMLValidator.validate(source) !== true) throw fail();
+  return source;
+}
+
+async function metadata(conn: ReturnType<typeof connection>, endpoint: keyof typeof paths) {
+  const url = new URL(paths[endpoint], base);
+  url.searchParams.set('applicationNumber', conn.number);
+  if (endpoint === 'bibliography') url.searchParams.set('ServiceKey', conn.serviceKey);
+  else url.searchParams.set('accessKey', conn.accessKey);
+  await onCall(labels[endpoint]);
+  const root = row(parser.parse(await xml(url, 2 * 1024 * 1024)).response);
+  if (text(row(root.header).resultCode) !== '00') throw fail();
+  const body = row(root.body);
+  return row(body.items ?? body);
+}
+
+function readPublication(source: string, number: string, open: string, date: string) {
+  // Replacing the line break tags before parsing keeps mixed text in its original order.
+  const publication = row(parser.parse(source.replace(/<br\s*\/\s*>|<br>\s*<\/br>/gi, '\n')).KR_OpenPatent);
+  const info = row(publication.KR_Bibliographic);
+  const application = row(info.KR_ApplicationInformation);
+  if (compact(application.KR_ApplicationNumber) !== number || compact(info.KR_OpenNumber) !== open ||
+      asDate(info.KR_OpenDate) !== date) throw unverified();
+  const claims = list(row(row(publication.PatentCAFDOC).claims).claim).map((v) => {
+    const claim = row(v);
+    const index = Number(claim['@_num']);
+    const blocks = list(claim['claim-text']);
+    // Unsupported figures, formulas and mixed markup must never be silently omitted.
+    if (!Number.isSafeInteger(index) || index < 1 || blocks.length === 0 || blocks.some(part => !text(part))) throw unverified();
+    return { number: index, text: blocks.map(text).join('\n') };
+  });
+  const expected = Number(row(info.KR_RequestInformation).KR_ClaimCount);
+  if (!claims.length || expected !== claims.length || new Set(claims.map(c => c.number)).size !== claims.length) throw unverified();
+  const codes = Object.values(row(info.KR_CPCInformation)).flatMap(list)
+    .map(v => text(row(v)['#text'] ?? v).replace(/\s*\([\d.]+\)$/, '').trim()).filter(Boolean);
+  return { claims, cpc: [...new Set(codes)] };
+}
+
+/** Only the publication XML supplies claims. Amendment events do not establish which text is in force. */
+export async function lookupApplication(applicationNumber: string): Promise<PortalLookup> {
+  const conn = connection(applicationNumber);
+  try {
+    const data = await metadata(conn, 'bibliography');
+    const item = row(list(data.item ?? data)[0]);
+    const summary = row(list(row(item.biblioSummaryInfoArray).biblioSummaryInfo ?? item.biblioSummaryInfo)[0]);
+    const publicationNumber = compact(summary.openNumber);
+    const publicationDate = asDate(summary.openDate);
+    const applicationDate = asDate(summary.applicationDate);
+    const title = text(summary.inventionTitle);
+    if (compact(summary.applicationNumber) !== conn.number || !applicationDate || !title) throw fail();
+    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    if (!/^10\d{11}$/.test(publicationNumber) || !publicationDate || publicationDate > today || publicationDate < applicationDate) {
+      throw new PortalError(422, '공개번호와 공개일을 확인할 수 없어 의뢰할 수 없습니다.', 'PUBLICATION_UNCONFIRMED');
+    }
+    const [files, amendments] = await Promise.all([
+      metadata(conn, 'document'), metadata(conn, 'amendments').catch(() => null),
+    ]);
+    const file = list(files.fullTextFileInfo ?? files.filePathInfo).map(row)
+      .find(f => /\.xml$/i.test(text(f.docName)) && text(f.path));
+    if (!file) throw unverified();
+    const source = await xml(new URL(validatedDocumentUrl(file.path)), 8 * 1024 * 1024);
+    const { claims, cpc } = readPublication(source, conn.number, publicationNumber, publicationDate);
+    const checksum = await digest(JSON.stringify([conn.number, publicationNumber, publicationDate, claims]));
+    const history = list(row(item.legalStatusInfoArray).legalStatusInfo ?? item.legalStatusInfo)
+      .map(row).map(h => ({ date: asDate(h.receiptDate), title: text(h.documentName), status: text(h.commonCodeName) }))
+      .filter(h => h.title && h.date);
+    const warnings: string[] = [];
+    const events = list(amendments?.amendmentHistoryInfo).map(row);
+    if (!amendments || events.some(h => compact(h.applicationNumber) !== conn.number)) {
+      warnings.push('청구항 변동 이력 서비스를 확인하지 못했습니다. 보정 여부를 별도로 확인해 주세요.');
+    } else {
+      for (const event of events) {
+        const date = asDate(event.receiptSendDate);
+        const name = text(event.receiptSendDocumentName);
+        if (date && name && !history.some(h => h.date === date && h.title === name)) {
+          history.push({ date, title: name, status: '' });
+        }
+      }
+    }
+    history.sort((a, b) => b.date.localeCompare(a.date));
+    if (history.some(h => h.title.includes('보정'))) {
+      warnings.push('보정 이력이 있습니다. 보정 후 유효한 전체 청구범위를 확인하지 못해 공개공보 기준으로만 의뢰할 수 있습니다.');
+    } else {
+      warnings.push('공개공보 원문 기준입니다. 보정 이력 반영이 늦을 수 있으니 의뢰 전에 확인해 주세요.');
+    }
+    const priorities = list(row(item.priorityInfoArray).priorityInfo ?? item.priorityInfo).map(row)
+      .map(p => ({ country: text(p.priorityApplicationCountry), number: text(p.priorityApplicationNumber), date: asDate(p.priorityApplicationDate) }))
+      .filter(p => p.date || p.number);
+    return {
+      applicationNumber: conn.number, title, applicationDate, publicationNumber, publicationDate,
+      publicationStatus: 'published' as const, priorities, cpc, history, warnings,
+      claimSets: [{
+        claimSetId: 'cs_' + checksum, source: 'publication' as const, sourceDocumentId: publicationNumber,
+        sourceDate: publicationDate, versionLabel: '공개공보 기준', claims, verifiedAt: iso(),
+      }],
+    };
+  } catch (error) {
+    if (error instanceof PortalError) throw error;
+    throw fail(); // Network and parser exceptions can include private request URLs.
+  }
+}
+
+/** Called after the job's bureau and access rights have been checked by the portal. */
+export async function publicationPdf(applicationNumber: string): Promise<Response> {
+  const { number, ...keys } = connection(applicationNumber);
+  try {
+    const service = createPatentDocumentService({ ...keys, onCall });
+    const { bytes, fileName } = await service.download({ number, numberType: 'application', kind: 'publication' });
+    return new Response(bytes as BodyInit, { headers: {
+      'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="' + fileName + '"',
+      'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    } });
+  } catch {
+    throw new PortalError(502, 'KIPRIS Plus에서 공개공보 PDF를 불러오지 못했습니다.', 'PUBLICATION_DOWNLOAD_FAILED');
+  }
+}
