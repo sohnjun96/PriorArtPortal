@@ -5,6 +5,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "env": {
     "production": {
+      "vars": { "NEXT_PUBLIC_SITE_URL": "https://priorartportal.pages.dev" },
       "d1_databases": [{
         "binding": "DB",
         "database_name": "prior-art-portal-db",

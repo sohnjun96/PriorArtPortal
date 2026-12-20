@@ -141,7 +141,7 @@ Cloudflare Pages 프로젝트 `priorartportal`은 `sohnjun96/PriorArtPortal` 저
 - Secret: `KIPRIS_SERVICE_KEY` (별도 키가 있을 때만)
 - Secret: `OPENAI_API_KEY`
 - Variable: `OPENAI_MODEL` (선택, 기본값 `gpt-5-mini`)
-- 빌드 변수 `NEXT_PUBLIC_SITE_URL`에 실제 공개 주소를 지정합니다.
+- 공개 주소를 변경하면 `wrangler.jsonc`의 `env.production.vars.NEXT_PUBLIC_SITE_URL`도 함께 수정합니다.
 
 `wrangler.jsonc`의 `env.production`에서 전용 D1 `prior-art-portal-db`를 `DB`에 연결합니다. 새 DB를 준비할 때는 `migrations`의 SQL 파일을 번호순으로 적용합니다. 미리보기 배포에는 운영 DB를 연결하지 않으므로 DB 기능을 시험하려면 별도의 미리보기 D1이 필요합니다.
 
