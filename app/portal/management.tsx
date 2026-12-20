@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import AppIcon from '@/app/components/app-icon';
 import { call, Data, Empty, Heading, modelText, timeText, usePortal } from './common';
 import type { Actor, Organization } from './types';
 
@@ -164,7 +165,7 @@ export function Administration() {
     <PolicyEditor />
     <Data<Orgs> path="/organizations">{({ items }) => <section className="pp-card pp-stack">
       <div className="pp-head"><h2>사용자 권한</h2>
-        <button type="button" className="pp-small" disabled={busy} onClick={refresh}>새로고침</button></div>
+        <button type="button" className="pp-small" disabled={busy} onClick={refresh}><AppIcon name="refresh" size={18} />새로고침</button></div>
       <Data<{items: Actor[]}> path="/admin/users">{data => data.items.map(user => <Permissions key={user.id} user={user} orgs={items} />)}</Data>
     </section>}</Data>
   </>;

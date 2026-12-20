@@ -1,0 +1,27 @@
+.pp .pp-number-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
+.pp .pp-number-form fieldset { width: min(100%, 272px); border: 0; padding: 0; }
+.pp .pp-number-form legend { margin-bottom: 8px !important; padding: 0 !important; }
+.pp .pp-number-parts {
+  display: grid;
+  grid-template-columns: 52fr auto 78fr auto 104fr;
+  align-items: center;
+  gap: 6px;
+  color: var(--pp-muted);
+}
+.pp .pp-number-parts > span { display: contents; }
+.pp .pp-number-parts .krds-input {
+  width: 100%;
+  min-width: 0;
+  height: var(--krds-size-height-8, 56px);
+  padding-inline: 6px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pp .pp-number-parts [aria-invalid="true"] { border-color: var(--krds-danger-60); }
+.pp .pp-number-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.pp .pp-number-actions button { min-height: var(--krds-size-height-8, 56px); }
+@container (max-width: 620px) {
+  .pp .pp-number-actions { width: 100%; }
+  .pp .pp-number-actions button { flex: 1 1 auto; min-height: 48px; padding-inline: 10px; }
+  .pp .pp-number-parts .krds-input { font-size: 16px; }
+}

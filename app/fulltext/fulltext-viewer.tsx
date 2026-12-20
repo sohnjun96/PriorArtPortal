@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import PdfDownloadButton from '../components/pdf-download';
+import { useLocalSamples } from '../components/use-local-samples';
 import { applicationNumberLabel, normalizeApplicationNumber, SAMPLE_APPLICATION_NUMBER } from '../lib/patent-number';
 import { patentFeedback } from '../lib/patent-feedback';
 
@@ -68,6 +69,7 @@ export default function FullTextViewer({
   initialApplicationNumber: string;
   explicitDemo?: boolean;
 }) {
+  const localSamples = useLocalSamples();
   const applicationNumber = normalizeApplicationNumber(initialApplicationNumber);
   const [payload, setPayload] = useState<FullTextPayload | null>(null);
   const [error, setError] = useState('');
@@ -79,7 +81,6 @@ export default function FullTextViewer({
     if (!applicationNumber) return;
     const requestedNumber = applicationNumber;
     const controller = new AbortController();
-    setError(''); setPayload(null);
     async function load() {
       try {
         const response = await fetch(
@@ -157,7 +158,7 @@ export default function FullTextViewer({
             <h1>{initialApplicationNumber ? '출원번호를 확인해 주세요.' : '출원번호로 전문을 조회하세요.'}</h1>
             {initialApplicationNumber && <p>입력한 번호: <strong>{initialApplicationNumber}</strong></p>}
             <p>특허·실용신안 출원번호 13자리를 입력하면 명세서와 청구항을 볼 수 있습니다.</p>
-            <div className="fulltext-actions"><Link className="krds-button primary" href={caseUrl}>출원번호 다시 조회</Link>{!initialApplicationNumber && <Link className="krds-button secondary" href={`/fulltext?applicationNumber=${SAMPLE_APPLICATION_NUMBER}&demo=1`}>샘플 전문 보기</Link>}</div>
+            <div className="fulltext-actions"><Link className="krds-button primary" href={caseUrl}>출원번호 다시 조회</Link>{localSamples && !initialApplicationNumber && <Link className="krds-button secondary" href={`/fulltext?applicationNumber=${SAMPLE_APPLICATION_NUMBER}&demo=1`}>샘플 전문 보기</Link>}</div>
           </section>
         ) : error ? (
           <section className="fulltext-error" role="alert">
@@ -165,7 +166,7 @@ export default function FullTextViewer({
             <h1>전문을 불러오지 못했습니다.</h1>
             <p>{error}</p>
             <p>잠시 후 다시 불러오거나 사건 조회에서 출원번호를 확인해 주세요.</p>
-            <div className="fulltext-actions"><button className="krds-button primary" type="button" onClick={() => setRetry(value => value + 1)}>전문 다시 불러오기</button><Link className="krds-button secondary" href={caseUrl}>출원번호 다시 조회</Link></div>
+            <div className="fulltext-actions"><button className="krds-button primary" type="button" onClick={() => { setError(''); setRetry(value => value + 1); }}>전문 다시 불러오기</button><Link className="krds-button secondary" href={caseUrl}>출원번호 다시 조회</Link></div>
           </section>
         ) : !payload ? (
           <section className="fulltext-loading" role="status" aria-live="polite">

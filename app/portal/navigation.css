@@ -1,5 +1,5 @@
 /* Match the monthly evaluation workspace's KRDS navigation. */
-.pp {
+.pp-workspace {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
 }
@@ -27,7 +27,7 @@
 .pp .pp-brand small { font-size: 13px; }
 .pp .pp-nav { display: grid; gap: 6px; margin: 40px 0 24px; }
 .pp .pp-side-label { margin: 0 12px 6px; color: var(--krds-gray-60); font-size: 14px; font-weight: 700; }
-.pp .pp-nav-item, .pp .pp-legacy summary {
+.pp .pp-nav-item {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -44,20 +44,14 @@
   text-align: left;
   text-decoration: none;
 }
-.pp .pp-nav-item .app-icon, .pp .pp-legacy .app-icon { color: var(--krds-gray-60); }
-.pp .pp-nav .pp-nav-item:hover:not(:disabled), .pp .pp-nav-item[aria-current], .pp .pp-legacy :is(a,summary):hover {
+.pp .pp-nav-item .app-icon { color: var(--krds-gray-60); }
+.pp .pp-nav .pp-nav-item:hover:not(:disabled), .pp .pp-nav-item[aria-current] {
   color: var(--krds-primary-70);
   background: var(--krds-primary-5);
 }
 .pp .pp-nav-item[aria-current] { font-weight: 700; }
 .pp .pp-nav-item:is([aria-current],:hover) .app-icon { color: var(--krds-primary-60); }
 .pp .pp-side-tools { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--krds-gray-20); display: grid; gap: 16px; }
-.pp .pp-legacy summary { font-size: 15px; list-style: none; }
-.pp .pp-legacy summary::-webkit-details-marker { display: none; }
-.pp .pp-legacy summary .app-icon:last-child { margin-left: auto; }
-.pp .pp-legacy[open] summary .app-icon:last-child { transform: rotate(90deg); }
-.pp .pp-legacy nav { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px; padding-inline: 4px; }
-.pp .pp-legacy a { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 44px; padding-inline: 10px; font-size: 15px; border-radius: 8px; }
 .pp .pp-side-account {
   display: grid;
   gap: 12px;
@@ -72,11 +66,11 @@
 .pp .pp-mobile-header, .pp .pp-drawer:not([open]) { display: none; }
 
 @media (max-width: 1280px) {
-  .pp { grid-template-columns: 288px minmax(0, 1fr); }
+  .pp-workspace { grid-template-columns: 288px minmax(0, 1fr); }
   .pp .pp-sidebar { padding: 28px 16px 20px; }
 }
 @media (max-width: 1023px) {
-  .pp { display: block; }
+  .pp-workspace { display: block; }
   .pp > .pp-sidebar { display: none; }
   .pp .pp-mobile-header {
     position: sticky;

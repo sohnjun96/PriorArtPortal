@@ -2,7 +2,7 @@
 
 공식 [Reicon 아이콘 목록](https://reicon.dev/icons/)의 Outline SVG를 사용합니다.
 문자 기호 아이콘과 기존 홈 이동 SVG를 공통 `AppIcon`으로 교체했습니다.
-서비스 이름의 AI, 계정 이니셜, 단계 번호와 PDF·ZIP 형식 표시는 그대로 유지합니다.
+포털의 로그인과 업무 화면에서 같은 문서 검색 아이콘을 사용합니다. 계정 이니셜과 단계 번호, PDF·ZIP 형식은 텍스트로 표시합니다.
 
 - 원본: https://github.com/dqev/reicon/blob/a4b274828f1e6e09b137b7b613c77c5ccfa6206e/data/icon-data.json
 - 고정 원본 커밋: `a4b274828f1e6e09b137b7b613c77c5ccfa6206e`
@@ -34,3 +34,16 @@
 | clock-circle | time |
 | hierarchy | newicons |
 | folder | folders |
+| user-circle | users |
+| user | users |
+| key | security |
+| eye | security |
+| eye-off | security |
+| shield-user | security |
+| logout | arrows-action |
+| arrow-swap-horizontal | newicons |
+| menu | ui |
+| refresh | arrows |
+| plus | ui |
+| home | ui |
+| receipt-search | newicons |

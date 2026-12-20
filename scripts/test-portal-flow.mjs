@@ -21,6 +21,14 @@ async function verifyPageStyles() {
   const page = await fetch(url, { redirect: 'error' });
   assert.equal(page.status, 200);
   const html = await page.text();
+  // The browser resolves the session after hydration. Never flash workspace navigation first.
+  assert.match(html, /<main\b[^>]*\sid=["']pp-main["']/i, 'Missing portal main region');
+  const classes = new Set(Array.from(html.matchAll(/\sclass=["']([^"']*)["']/gi), m => m[1].split(/\s+/)).flat());
+  assert.ok(classes.has('pp-guest'), 'Expected guest layout before session resolution');
+  const navigation = ['pp-sidebar', 'pp-mobile-header', 'pp-drawer'];
+  for (const name of navigation) {
+    assert.ok(!classes.has(name), 'Unexpected signed-in navigation in initial HTML: ' + name);
+  }
   const links = Array.from(html.matchAll(/<link\b[^>]*>/gi), m => m[0])
     .filter(tag => /\brel=["']stylesheet["']/i.test(tag))
     .map(tag => new URL(/\bhref=["']([^"']+)["']/i.exec(tag)[1], url));
@@ -32,8 +40,8 @@ async function verifyPageStyles() {
     assert.match(result.headers.get('Content-Type'), /^text\/css/i);
     return result.text();
   }));
-  for (const rule of ['.pp-sidebar', '.pp-drawer', '.pp-welcome', '.pp-role', '.notice-markdown']) {
-    assert.ok(css.some(text => text.includes(rule)), 'Missing portal stylesheet rule ' + rule);
+  for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown']) {
+    assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
   }
   console.log('Passed initial Pages document and portal stylesheet checks.');
 }

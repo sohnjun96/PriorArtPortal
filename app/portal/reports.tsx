@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import AppIcon from '@/app/components/app-icon';
 import NoticeMarkdown from '@/app/components/notice-markdown';
 import { call, Data, Download, Heading, modelText, numberText, timeText, usePortal } from './common';
 import type { Citation, Evaluation, Go, Payload, Rating, Result, View } from './types';
@@ -105,7 +106,7 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   }, result ? '수정본을 납품했습니다.' : '검색 결과를 납품했습니다.');
   return <>
     <Heading title={result ? '수정 납품' : '검색 결과 납품'} info={numberText(job.applicationNumber) + ' · ' + modelText(job.model)}>
-      <button disabled={busy} onClick={() => go({ page: 'jobs' })}>목록으로</button>
+      <button disabled={busy} onClick={() => go({ page: 'jobs' })}><AppIcon name="arrow-left" />목록으로</button>
     </Heading>
     <form onChange={() => setDirty(true)} onSubmit={e => { e.preventDefault(); submit(); }}>
       <section className="pp-card pp-stack">
@@ -195,7 +196,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   const path = '/results/' + view.resultId;
   return <>
     <Heading title="조사 보고서" info={numberText(view.job.applicationNumber) + ' · ' + view.title}>
-      <button disabled={busy} onClick={() => go({ page: view.from })}>목록으로</button>
+      <button disabled={busy} onClick={() => go({ page: view.from })}><AppIcon name="arrow-left" />목록으로</button>
     </Heading>
     <Data<Result> path={path + (version ? '?version=' + version : '')}>{result => {
       const { payload } = result;

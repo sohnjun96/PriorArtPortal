@@ -6,6 +6,8 @@ import './krds-foundation.css';
 // Pages must include these styles on the first response, before client hydration.
 import './components/notice-markdown.css';
 import './portal/portal.css';
+import './portal/sign-in.css';
+import './portal/application-number.css';
 import './portal/navigation.css';
 
 export const metadata: Metadata = {

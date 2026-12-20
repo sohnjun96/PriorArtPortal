@@ -2,9 +2,12 @@
 /* eslint-disable @next/next/no-img-element */
 
 import AppIcon, { type AppIconName } from '../components/app-icon';
+import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import PdfDownloadButton from '../components/pdf-download';
 import AccessibleDialog from '../components/accessible-dialog';
+import { useLocalSamples } from '../components/use-local-samples';
+import { isLocalSampleHost } from '../lib/bureaus';
 import { normalizeApplicationNumber } from '../lib/patent-number';
 import { patentFeedback } from '../lib/patent-feedback';
 
@@ -314,6 +317,7 @@ function mapLiveCase(payload: LivePayload): PatentCase {
 
 export default function Home() {
   const [activeView, setActiveView] = useState<ViewName>('overview');
+  const localSamples = useLocalSamples();
   const [caseData, setCaseData] = useState<PatentCase>(demoCase);
   const [searchValue, setSearchValue] = useState('');
   const [caseVisible, setCaseVisible] = useState(false);
@@ -350,13 +354,9 @@ export default function Home() {
   useEffect(() => {
     const parameters = new URLSearchParams(window.location.search);
     const requested = parameters.get('applicationNumber');
-    if (requested !== null) {
-      setSearchValue(requested);
-      void loadCase(requested, parameters.get('demo') === '1');
-    } else if (parameters.get('demo') === '1') {
-      setSearchValue(demoCase.applicationNumber);
-      void loadCase(demoCase.applicationNumber, true);
-    }
+    const demo = parameters.get('demo') === '1';
+    if (demo && !isLocalSampleHost(window.location.hostname)) return;
+    if (requested !== null || demo) void loadCase(requested ?? demoCase.applicationNumber, demo);
     // This is the initial URL selection; later searches use the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -393,6 +393,7 @@ export default function Home() {
   }
 
   async function loadCase(requested: string, useDemo = false) {
+    setSearchValue(requested);
     const requestId = ++queryGeneration.current;
     const normalized = normalizeApplicationNumber(requested);
     setQueryError(''); setCaseVisible(false); setSummaryPayload(null); setSummaryError('');
@@ -603,14 +604,14 @@ export default function Home() {
       </div>
       <main className="app-shell">
       <aside className="sidebar">
-        <a className="brand brand-button" href="/" aria-label="AI 선행기술 검색 포털 AI 평가 업무">
-          <span className="brand-mark" aria-hidden="true">AI</span>
-          <span><strong>AI 선행기술 검색 포털</strong><small>특허 사건 검토 지원</small></span>
-        </a>
+        <Link className="brand brand-button" href="/" prefetch={false}>
+          <span className="brand-mark"><AppIcon name="receipt-search" size={26} /></span>
+          <span><strong>AI 선행기술조사 포털</strong><small>특허 사건 검토 지원</small></span>
+        </Link>
 
         <nav className="side-nav" aria-label="사건 메뉴">
-          <a className="nav-item" href="/"><AppIcon name="arrow-left" size={24} /> AI 평가 업무</a>
-          <a className="nav-item" href="/documents"><AppIcon name="document-download" size={24} /> 전문 PDF 모으기</a>
+          <Link className="nav-item" href="/" prefetch={false}><AppIcon name="home" size={24} /> 포털 홈</Link>
+          <Link className="nav-item" href="/documents" prefetch={false}><AppIcon name="document-download" size={24} /> 전문 PDF 모으기</Link>
           <p className="nav-label">사건 검토</p>
           {navigation.map((item) => (
             <button
@@ -668,7 +669,12 @@ export default function Home() {
 
         <div className="content" id="main-content" tabIndex={-1}>
           {queryError && <section className="panel detail-panel" id="patent-query-error" role="alert" style={{ marginBottom: 24, borderColor: 'var(--krds-color-light-danger-50, #de3412)' }}><h2>사건 정보를 불러오지 못했습니다.</h2><p>{queryError}</p><button type="button" className="krds-button secondary" onClick={() => void loadCase(searchValue)} disabled={loading}>같은 번호로 다시 조회</button><button type="button" className="krds-button secondary" onClick={() => document.getElementById('application-search')?.focus()} style={{ marginLeft: 8 }}>출원번호 수정</button></section>}
-          {!caseVisible && !loading && !queryError && <section className="panel detail-panel"><h1>출원번호로 사건을 조회하세요.</h1><p>서지정보·명세서·행정처리 이력을 확인하고 공보 원문 PDF를 내려받을 수 있습니다.</p><p>출원번호는 숫자 13자리입니다. 예: 10-2020-0093844</p><button type="button" className="krds-button secondary" onClick={() => { setSearchValue(demoCase.applicationNumber); void loadCase(demoCase.applicationNumber, true); }}>샘플 사건 보기</button></section>}
+          {!caseVisible && !loading && !queryError && <section className="panel detail-panel">
+            <h1>출원번호로 사건을 조회하세요.</h1>
+            <p>서지정보·명세서·행정처리 이력을 확인하고 공보 원문 PDF를 내려받을 수 있습니다.</p>
+            <p>출원번호는 숫자 13자리입니다. 예: 10-2020-0093844</p>
+            {localSamples && <button type="button" className="krds-button secondary" onClick={() => void loadCase(demoCase.applicationNumber, true)}>샘플 사건 보기</button>}
+          </section>}
           {caseVisible && activeView === 'overview' && (
             <>
               <div className="breadcrumb">심사 사건 <span>/</span> 국내 특허 <span>/</span> 개요</div>
@@ -921,7 +927,7 @@ export default function Home() {
             ['history', '행정처리 이력', `${caseData.history.length}건 CSV`],
             ['family', '패밀리 정보', `${caseData.family.length}개 문헌 JSON`],
             ['documentLinks', '원문파일 목록', '전문·도면·PDF 조회정보 JSON'],
-          ] as const).map(([key, title, description]) => <label key={key}><input type="checkbox" checked={packageOptions[key]} onChange={(event) => setPackageOptions((current) => ({ ...current, [key]: event.target.checked }))} /><span><strong>{title}</strong><small>{description}</small></span></label>)}</div><aside><span className="package-icon">ZIP</span><strong>검토자료 ZIP</strong><p>선택한 정보와 원문 파일 목록을 저장합니다. 공보 원문 PDF는 ‘전문 PDF 모으기’에서 따로 내려받으세요.</p><a href="/documents">전문 PDF 모으기</a></aside></div><footer><button className="text-button" type="button" onClick={() => setPackageOpen(false)}>취소</button><button className="export-button" type="button" onClick={buildPackage} disabled={packageBusy || !Object.values(packageOptions).some(Boolean)}>{packageBusy ? '검토자료 ZIP을 만드는 중…' : '선택한 자료 ZIP 내려받기'}</button></footer></AccessibleDialog>
+          ] as const).map(([key, title, description]) => <label key={key}><input type="checkbox" checked={packageOptions[key]} onChange={(event) => setPackageOptions((current) => ({ ...current, [key]: event.target.checked }))} /><span><strong>{title}</strong><small>{description}</small></span></label>)}</div><aside><span className="package-icon">ZIP</span><strong>검토자료 ZIP</strong><p>선택한 정보와 원문 파일 목록을 저장합니다. 공보 원문 PDF는 ‘전문 PDF 모으기’에서 따로 내려받으세요.</p><Link href="/documents" prefetch={false}>전문 PDF 모으기</Link></aside></div><footer><button className="text-button" type="button" onClick={() => setPackageOpen(false)}>취소</button><button className="export-button" type="button" onClick={buildPackage} disabled={packageBusy || !Object.values(packageOptions).some(Boolean)}>{packageBusy ? '검토자료 ZIP을 만드는 중…' : '선택한 자료 ZIP 내려받기'}</button></footer></AccessibleDialog>
       )}
       </main>
     </>
@@ -957,7 +963,6 @@ function NoticePdfViewer({ url, title, fileName, onLoaded }: { url: string; titl
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl = '';
-    setSource(''); setError('');
     void (async () => {
       try {
         const response = await fetch(url, { signal: controller.signal });
@@ -976,7 +981,7 @@ function NoticePdfViewer({ url, title, fileName, onLoaded }: { url: string; titl
     })();
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [url, attempt]);
-  if (error) return <div className="pdf-placeholder" role="alert"><div className="integration-note"><h3>의견제출통지서를 불러오지 못했습니다.</h3><p>{error}</p><p>잠시 후 다시 불러오세요. 문제가 계속되면 관리자에게 출원번호와 발송번호를 알려주세요.</p><button className="krds-button secondary" type="button" onClick={() => setAttempt(value => value + 1)}>통지서 다시 불러오기</button></div></div>;
+  if (error) return <div className="pdf-placeholder" role="alert"><div className="integration-note"><h3>의견제출통지서를 불러오지 못했습니다.</h3><p>{error}</p><p>잠시 후 다시 불러오세요. 문제가 계속되면 관리자에게 출원번호와 발송번호를 알려주세요.</p><button className="krds-button secondary" type="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}>통지서 다시 불러오기</button></div></div>;
   if (!source) return <div className="pdf-placeholder" role="status" aria-live="polite"><div className="integration-note"><h3>의견제출통지서를 불러오는 중입니다.</h3><p>PDF가 준비되면 이 창에 표시됩니다.</p></div></div>;
   return <><iframe src={source} title={title} /><footer><span>{fileName}</span><a href={source} download={fileName}>통지서 PDF 내려받기</a><a href={source} target="_blank" rel="noreferrer">새 창에서 열기</a></footer></>;
 }

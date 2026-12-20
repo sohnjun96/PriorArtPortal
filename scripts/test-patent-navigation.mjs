@@ -33,6 +33,7 @@ assert.equal(patentFeedback(new Error('출원번호를 확인해 주세요.'), '
 let source = await readFile(new URL('../app/fulltext/fulltext-viewer.tsx', import.meta.url), 'utf8');
 source = source.replace("import Link from 'next/link';", "import { createElement } from 'react'; const Link = ({ href, children, ...props }) => createElement('a', { href, ...props }, children);");
 source = source.replace("import PdfDownloadButton from '../components/pdf-download';", 'const PdfDownloadButton = () => null;');
+source = source.replace("import { useLocalSamples } from '../components/use-local-samples';", 'const useLocalSamples = () => false;');
 source = source.replace("from '../lib/patent-number'", `from ${JSON.stringify(new URL('../app/lib/patent-number.ts', import.meta.url).href)}`);
 source = source.replace("from '../lib/patent-feedback'", `from ${JSON.stringify(new URL('../app/lib/patent-feedback.ts', import.meta.url).href)}`);
 let compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX } }).outputText;
@@ -46,7 +47,7 @@ assert(!invalid.includes(SAMPLE_APPLICATION_NUMBER), 'invalid input must not lin
 assert(!invalid.includes('샘플 사건'));
 const empty = renderToStaticMarkup(React.createElement(FullTextViewer, { initialApplicationNumber: '' }));
 assert(empty.includes('출원번호로 전문을 조회하세요.'));
-assert(empty.includes('샘플 전문 보기'), 'sample requires an explicit user action');
+assert(!empty.includes('샘플 전문 보기'), 'remote users must not see a sample link');
 const requested = renderToStaticMarkup(React.createElement(FullTextViewer, { initialApplicationNumber: '10-2020-0093844' }));
 assert(requested.includes('10-2020-0093844'));
 assert(requested.includes('명세서와 청구항을 불러오는 중입니다.'));

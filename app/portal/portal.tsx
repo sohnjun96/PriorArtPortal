@@ -120,9 +120,9 @@ export default function Portal({ bureau }: { bureau: string }) {
     }
   }
   return <PortalContext.Provider value={{ bureau, run, busy, revision, refresh, setDirty, discard }}>
-    <div className="pp">
+    <div className={actor ? 'pp pp-workspace' : 'pp pp-guest'}>
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
-      <Navigation actor={actor} view={view} go={go} signOut={signOut} />
+      {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
         {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin'].includes(view.page) &&
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}

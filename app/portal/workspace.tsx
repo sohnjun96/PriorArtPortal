@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import ApplicationNumberForm from './application-number';
 import { call, Data, Download, Empty, Heading, modelText, numberText, Status, timeText, usePortal } from './common';
 import type { Actor, Go, Job, Lookup, RequestRow } from './types';
 
-const example = '10-2024-0000001';
-
 export function NewRequest({ go }: { go: Go }) {
   const { bureau, run, busy } = usePortal();
-  const [num, setNum] = useState(bureau === '샘플' ? example : '10-');
   const [lookup, setLookup] = useState<Lookup>();
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<number[]>([]);
@@ -15,26 +13,12 @@ export function NewRequest({ go }: { go: Go }) {
   const [token, resetToken] = useState('');
   return <>
     <Heading title="조사 의뢰">
-      <button disabled={busy} onClick={() => go({ page: 'requests' })}>목록으로</button>
+      <button disabled={busy} onClick={() => go({ page: 'requests' })}><AppIcon name="arrow-left" />목록으로</button>
     </Heading>
-    <section className="pp-card pp-stack">
-      <form className="pp-tools" onSubmit={e => {
-        e.preventDefault();
-        run(async () => {
-          setLookup(undefined);
-          const data = await call<Lookup>(bureau, '/applications/lookup', 'POST', { applicationNumber: num.trim() });
-          setLookup(data); setIndex(0); setSelected([]); resetToken(crypto.randomUUID());
-        });
-      }}>
-        <label>출원번호<input required value={num} inputMode="numeric" maxLength={15} placeholder={example} onChange={e => { setNum(e.target.value); setLookup(undefined); }} disabled={busy} /></label>
-        <button disabled={busy} className="pp-primary"><AppIcon name="search" />출원 조회</button>
-        {bureau === '샘플' && <button type="button" disabled={busy} onClick={() => {
-          setLookup(undefined);
-          setNum('10-2024-' + String(Math.floor(Math.random() * 9999999) + 1).padStart(7, '0'));
-        }}>다른 연습 번호</button>}
-      </form>
-      {bureau !== '샘플' && <small>공개된 출원만 의뢰할 수 있습니다.</small>}
-    </section>
+    <ApplicationNumberForm onEdit={() => setLookup(undefined)} onLookup={applicationNumber => run(async () => {
+      const data = await call<Lookup>(bureau, '/applications/lookup', 'POST', { applicationNumber });
+      setLookup(data); setIndex(0); setSelected([]); resetToken(crypto.randomUUID());
+    })} />
     {lookup && <form className="pp-card pp-stack" onSubmit={e => {
       e.preventDefault();
       const fields = new FormData(e.currentTarget);
@@ -109,7 +93,12 @@ export function Requests({ go, canRequest }: { go: Go; canRequest: boolean }) {
   const [stack, update] = useState<string[]>([]);
   return <>
     <Heading title="내 조사 의뢰">
-      <div className="pp-row"><button onClick={refresh} disabled={busy}>새로고침</button>{canRequest && <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'lookup' })}>새 조사 의뢰<AppIcon name="arrow-right" /></button>}</div>
+      <div className="pp-row">
+        <button onClick={refresh} disabled={busy}><AppIcon name="refresh" />새로고침</button>
+        {canRequest && <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
+          <AppIcon name="plus" />새 조사 의뢰
+        </button>}
+      </div>
     </Heading>
     <Data<{ items: RequestRow[]; used: number; limit: number; nextCursor?: string }> path={'/requests' + (stack.length ? '?cursor=' + encodeURIComponent(stack.at(-1)!) : '')}>
       {data => <>
