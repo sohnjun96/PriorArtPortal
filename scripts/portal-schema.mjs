@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import ts from 'typescript';
 
 function statements(name, file) {
@@ -13,12 +13,16 @@ function statements(name, file) {
   });
 }
 
-const sql = [
+function verify(filename, title, sql) {
+  const migration = '-- ' + title + '\n' + sql.join(';\n\n') + ';\n';
+  if (process.argv.includes('--write') && !existsSync(filename)) writeFileSync(filename, migration, { flag: 'wx' });
+  if (readFileSync(filename, 'utf8').replaceAll('\r\n','\n') !== migration) throw Error('Schema drift in ' + filename);
+  console.log('Verified ' + filename + ' (' + sql.length + ' statements)');
+}
+
+verify('migrations/0005_portal.sql', 'Portal v1 initial schema. Add new migrations for subsequent changes.', [
   ...statements('AUTH_SCHEMA', 'app/lib/portal/auth.ts'),
   ...statements('PORTAL_SCHEMA', 'app/lib/portal/schema.ts'),
-];
-const filename = 'migrations/0005_portal.sql';
-const migration = '-- Portal v1 initial schema. Add new migrations for subsequent changes.\n' + sql.join(';\n\n') + ';\n';
-if (process.argv.includes('--write')) writeFileSync(filename, migration, { flag: 'wx' });
-if (readFileSync(filename, 'utf8').replaceAll('\r\n','\n') !== migration) throw Error('Portal migration and runtime schema differ');
-console.log('Verified portal schema (' + sql.length + ' statements)');
+]);
+verify('migrations/0006_shared_login.sql', 'Portal login names and shared access codes. No credentials are seeded.',
+  statements('LOGIN_SCHEMA', 'app/lib/portal/auth.ts'));

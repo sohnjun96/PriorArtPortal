@@ -2,6 +2,7 @@ import { env as cloudflareEnv } from 'cloudflare:workers';
 
 export type AppBindings = {
   DB?: D1Database;
+  PORTAL_SHARED_CODE?: string;
   PORTAL_ADMIN_CODE?: string;
   KIPRIS_API_KEY?: string;
   KIPRIS_SERVICE_KEY?: string;

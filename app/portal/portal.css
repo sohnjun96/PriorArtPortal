@@ -99,11 +99,22 @@
 .pp .pp-login { padding: clamp(32px,4vw,52px); justify-content: center; gap: 14px; }
 .pp .pp-login h2 { font-size: 25px; }
 .pp .pp-login > p { margin: -4px 0 10px; }
-.pp button.pp-role { width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 15px; padding: 17px 18px; text-align: left; border-color: var(--pp-line); border-radius: 12px; }
-.pp .pp-role > span:first-child { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--pp-light); color: var(--pp-blue); }
-.pp .pp-role:nth-of-type(2) > span:first-child { color: #006853; background: #e0f7f0; }
-.pp .pp-role:nth-of-type(3) > span:first-child { color: #404ca5; background: #eceffd; }
-.pp .pp-role strong { font-size: 18px; }
+.pp .pp-login .pp-head { gap: 8px; }
+.pp .pp-login .pp-text { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; }
+.pp .pp-login .pp-stack { gap: 17px; }
+.pp .pp-login h2:focus { outline: none; }
+.pp .pp-code { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
+.pp .pp-code input { grid-column: 1 / -1; }
+.pp .pp-code code { padding: 2px 6px; border-radius: 5px; background: var(--pp-light); color: var(--pp-blue); font-weight: 700; }
+.pp .pp-auth-buttons { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.pp .pp-account { display: flex; align-items: baseline; gap: 16px; padding: 12px 16px; background: var(--pp-light); border-radius: 8px; }
+.pp .pp-account span { flex-shrink: 0; color: var(--pp-muted); font-size: 15px; }
+.pp .pp-account strong { color: #134d95; }
+.pp .pp-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; padding-top: 20px; border-top: 1px solid var(--pp-line); }
+.pp button.pp-role { flex: 1 1 auto; padding: 10px; font-size: 15px; gap: 6px; border-color: var(--pp-line); }
+.pp button.pp-role svg { color: var(--pp-blue); }
+.pp button.pp-role:nth-child(2) svg { color: var(--pp-teal); }
+.pp button.pp-role:nth-child(3) svg { color: #404ca5; }
 .pp .pp-sample { width: fit-content; font-size: 14px; gap: 6px; color: #006751; margin-bottom: 14px; flex-wrap: nowrap; }
 .pp .pp-head { justify-content: space-between; gap: 12px 24px; }
 .pp main > .pp-head { margin-bottom: 24px; }
@@ -212,9 +223,7 @@
   .pp nav button svg { display: none; }
   .pp .pp-intro, .pp .pp-login { padding: 24px 19px; }
   .pp .pp-login h2, .pp h2 { font-size: 20px; }
-  .pp button.pp-role { gap: 9px; padding: 13px 12px; }
-  .pp .pp-role > span:first-child { width: 35px; height: 35px; }
-  .pp .pp-role strong { font-size: 16px; }
+  .pp button.pp-role { flex-direction: column; font-size: 14px; padding-inline: 6px; min-width: 78px; }
   .pp .pp-card, .pp .pp-quota, .pp .pp-metrics { padding: 18px 16px; border-radius: 12px; }
   .pp .pp-stack { gap: 16px; }
   .pp .pp-row, .pp .pp-line { gap: 9px; }

@@ -26,7 +26,8 @@ async function verifyPageStyles() {
     .map(tag => new URL(/\bhref=["']([^"']+)["']/i.exec(tag)[1], url));
   if (html.includes('/@vite/client')) return;
   const css = await Promise.all(links.filter(link => link.origin === base.origin).map(async link => {
-    const result = await fetch(link, { redirect: 'error' });
+    // Ask Vite for the stylesheet itself, not its JavaScript module wrapper.
+    const result = await fetch(link, { redirect: 'error', headers: { Accept: 'text/css,*/*;q=0.1' } });
     assert.equal(result.status, 200);
     assert.match(result.headers.get('Content-Type'), /^text\/css/i);
     return result.text();
@@ -54,6 +55,9 @@ function client(key) {
     const type = res.headers.get('content-type') ?? '';
     const data = type.includes('application/json') ? await res.json() : null;
     assert.ok([expected].flat().includes(res.status), method + ' ' + path + ' returned ' + res.status + ' ' + (data?.code ?? ''));
+    if (data?.needsRegistration || !res.ok) {
+      assert.equal(res.headers.has('set-cookie'), false, 'Rejected or incomplete registration must not create a session');
+    }
     if (res.headers.has('set-cookie')) {
       const value = res.headers.get('set-cookie');
       assert.ok(value.includes('HttpOnly') && value.includes('SameSite=Strict'), 'Session cookie flags missing');
@@ -67,12 +71,55 @@ function client(key) {
 const admin = client(), examiner = client(), frontier = client(), other = client();
 const users = [];
 async function createUser(api) {
-  const { user, code } = await admin('/admin/users', 'POST', { bureau, division });
+  const loginId = '연습-' + randomUUID().slice(0, 18);
+  const credentials = { sharedCode: 'sample', loginId };
+  const firstVisit = await api('/auth/login', 'POST', credentials);
+  assert.equal(firstVisit.needsRegistration, true);
+  assert.deepEqual(firstVisit.organizations.map(org => org.bureau), [bureau]);
+  assert.ok(firstVisit.organizations[0].divisions.includes(division));
+  await api('/me', 'GET', undefined, 401);
+
+  const signup = { ...credentials, bureau, division, role: 'admin', frontierBureaus: [bureau] };
+  const user = await api('/auth/register', 'POST', signup);
   users.push(user.id);
-  const actor = await api('/auth/login', 'POST', { code });
+  assert.equal(user.loginId, loginId);
+  assert.equal(user.role, 'examiner');
+  assert.deepEqual(user.frontierBureaus, []);
+  assert.equal((await api('/me')).id, user.id);
+  await api('/auth/logout', 'POST', {});
+  const actor = await api('/auth/login', 'POST', { ...credentials, loginId: loginId.toUpperCase() });
   assert.equal(actor.id, user.id);
+  assert.equal(actor.loginId, loginId);
+  assert.equal(actor.bureau, bureau);
+  assert.equal(actor.division, division);
   assert.equal(actor.role, 'examiner');
   return actor.id;
+}
+async function checkRegistration() {
+  const loginId = 'qa-' + randomUUID().slice(0, 18);
+  const form = { loginId, sharedCode: 'sample', bureau, division };
+  const wrong = { ...form, sharedCode: 'wrong' };
+  const probe = client();
+  await probe('/auth/login', 'POST', wrong, 401);
+  await probe('/auth/register', 'POST', wrong, 401);
+  await probe('/auth/register', 'POST', { ...form, division: '미지정' }, 400);
+  const count = async () => (await admin('/admin/users')).items.length;
+  const initial = await count();
+  const attempts = await Promise.all([loginId, loginId.toUpperCase()].map(name =>
+    client()('/auth/register', 'POST', { ...form, loginId: name }, [...success, 409])));
+  const created = attempts.filter(row => row.id);
+  users.push(...created.map(row => row.id));
+  assert.equal(created.length, 1);
+  assert.equal(attempts.filter(row => row.status === 409).length, 1);
+  assert.equal(await count(), initial + 1, 'Concurrent signup left an orphaned account');
+  await probe('/auth/login', 'POST', wrong, 401);
+  await probe('/me', 'GET', undefined, 401);
+  await admin('/admin/users/' + created[0].id, 'DELETE');
+  users.pop();
+  await probe('/auth/login', 'POST', { loginId, sharedCode: 'sample' }, 401);
+  await probe('/auth/register', 'POST', form, 409);
+  assert.equal(await count(), initial);
+  console.log('Passed first login, concurrent signup, shared-code validation and disabled ID checks.');
 }
 const randomNumber = () => '10-2024-' + String(randomInt(1_000_000, 10_000_000));
 async function lookup() {
@@ -142,6 +189,7 @@ function payload(job) {
 try {
   await examiner('/requests', 'GET', undefined, 401);
   await admin('/auth/login', 'POST', { sampleRole: 'admin' });
+  await checkRegistration();
   const policy = await admin(policyPath);
   const before = await admin('/stats/monthly');
   assert.ok(policy.models.length >= 2 && policy.limit >= 2 && policy.limit <= 10, 'Use an isolated D1 with the default sample policy');

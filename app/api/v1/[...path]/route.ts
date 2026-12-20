@@ -43,6 +43,9 @@ async function route(request:Request) {
   required(bureau && url.searchParams.getAll('bureau').length===1, '업무 공간을 지정해 주세요.');
   const path = url.pathname.slice('/api/v1'.length).replace(/\/$/,'');
   const method = request.method;
+  // The unscoped start page cannot serve any bureau's data.
+  if (bureau === 'portal' && !['GET /me','POST /auth/login','POST /auth/register','POST /auth/logout'].includes(method + ' ' + path))
+    throw notFound();
   const db = database();
   const body = await parse(request,url);
   const actor = await authenticate(request,db,bureau);

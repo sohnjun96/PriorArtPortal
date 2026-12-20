@@ -59,11 +59,11 @@ export function Accounts() {
   </>;
 }
 
-function OrganizationForm({ orgs, actor, label, save, disabled }: {
-  orgs: Organization[]; actor?: Actor; label: string; save: (org: {bureau: string; division: string}) => void; disabled?: boolean;
+function OrganizationForm({ orgs, actor, save }: {
+  orgs: Organization[]; actor: Actor; save: (org: {bureau: string; division: string}) => void;
 }) {
-  const { bureau, busy } = usePortal();
-  const [name, setName] = useState(actor?.bureau || bureau);
+  const { busy } = usePortal();
+  const [name, setName] = useState(actor.bureau);
   const divisions = orgs.find(org => org.bureau === name)?.divisions || [];
   return <form className="pp-tools" onSubmit={e => {
     e.preventDefault();
@@ -72,22 +72,22 @@ function OrganizationForm({ orgs, actor, label, save, disabled }: {
     <label>소속 심사국<select value={name} onChange={e => setName(e.target.value)}>
       {orgs.map(org => <option key={org.bureau}>{org.bureau}</option>)}
     </select></label>
-    <label>심사과<select required name="division" key={name} defaultValue={actor && divisions.includes(actor.division) ? actor.division : ''}>
+    <label>심사과<select required name="division" key={name} defaultValue={divisions.includes(actor.division) ? actor.division : ''}>
       <option value="">심사과 선택</option>
       {divisions.map(division => <option key={division}>{division}</option>)}
     </select></label>
-    <button disabled={busy || disabled} className="pp-primary">{label}</button>
+    <button disabled={busy} className="pp-primary">소속 저장</button>
   </form>;
 }
 
 export function Profile({ actor, reload }: { actor: Actor; reload: () => void }) {
   const { run, bureau } = usePortal();
   return <>
-    <Heading title="내 정보" info={'사용자 번호 · ' + actor.id} />
+    <Heading title="내 정보" info={actor.loginId ? '아이디 · ' + actor.loginId : '사용자 번호 · ' + actor.id} />
     <Data<Orgs> path="/organizations">{({ items }) => <section className="pp-card pp-stack">
       <h2>{actor.bureau} · {actor.division}</h2>
       {actor.role === 'frontier' && <small>소속을 변경해도 담당 심사국은 유지됩니다.</small>}
-      <OrganizationForm orgs={items} actor={actor} label="소속 저장" save={org => run(async () => {
+      <OrganizationForm orgs={items} actor={actor} save={org => run(async () => {
         await call(bureau, '/me/profile', 'PUT', org);
         if (org.bureau !== bureau) window.location.assign('/' + encodeURIComponent(org.bureau) + '/portal');
         else reload();
@@ -130,7 +130,7 @@ function Permissions({ user, orgs }: { user: Actor; orgs: Organization[] }) {
   const { run, bureau, refresh, busy } = usePortal();
   const path = '/admin/users/' + user.id;
   return <details className="pp-permission">
-    <summary>{user.bureau} · {user.division} · {user.role === 'admin' ? '관리자' : user.role === 'frontier' ? '프론티어' : '심사관'} <small>{user.id}</small></summary>
+    <summary>{user.loginId || user.id} <small>{user.bureau} · {user.division} · {user.role === 'admin' ? '관리자' : user.role === 'frontier' ? '프론티어' : '심사관'}</small></summary>
     {user.role === 'admin' || user.id.startsWith('sample-') ? <p>기본 계정의 권한은 이곳에서 변경할 수 없습니다.</p> :
       <form className="pp-stack" onSubmit={e => {
         e.preventDefault();
@@ -147,7 +147,7 @@ function Permissions({ user, orgs }: { user: Actor; orgs: Organization[] }) {
         <div className="pp-row">
           <button disabled={busy} className="pp-small">권한 저장</button>
           <button disabled={busy} type="button" className="pp-danger pp-small" onClick={() => {
-            if (confirm('이 사용자의 접속코드와 모든 API 키를 폐기하고 사용을 중지할까요?')) run(async () => {
+            if (confirm('이 아이디를 중지하고 모든 세션과 API 키를 폐기할까요?')) run(async () => {
               await call(bureau, path, 'DELETE'); refresh();
             }, '사용자 접근 권한을 회수했습니다.');
           }}>사용자 중지</button>
@@ -157,19 +157,14 @@ function Permissions({ user, orgs }: { user: Actor; orgs: Organization[] }) {
 }
 
 export function Administration() {
-  const { run, bureau, refresh } = usePortal();
-  const [issued, setIssued] = useState<{ user: Actor; code: string }>();
+  const { refresh, busy } = usePortal();
   return <>
     <Heading title="운영 관리" />
     <Data<Stats> path="/stats/monthly">{stats => <Metrics stats={stats} />}</Data>
     <PolicyEditor />
     <Data<Orgs> path="/organizations">{({ items }) => <section className="pp-card pp-stack">
-      <h2>새 사용자 등록</h2>
-      <OrganizationForm orgs={items} label="접속코드 발급" disabled={!!issued} save={org => run(async () => {
-        setIssued(await call<{ user: Actor; code: string }>(bureau, '/admin/users', 'POST', org)); refresh();
-      })} />
-      {issued && <Credential label={'사용자 ' + issued.user.id + '의 개인 접속코드'} secret={issued.code} close={() => setIssued(undefined)} />}
-      <h2>사용자 권한</h2>
+      <div className="pp-head"><h2>사용자 권한</h2>
+        <button type="button" className="pp-small" disabled={busy} onClick={refresh}>새로고침</button></div>
       <Data<{items: Actor[]}> path="/admin/users">{data => data.items.map(user => <Permissions key={user.id} user={user} orgs={items} />)}</Data>
     </section>}</Data>
   </>;

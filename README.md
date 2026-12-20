@@ -1,6 +1,6 @@
 # AI 선행기술조사 포털
 
-홈에서 심사국을 선택하면 새 조사 포털로 이동합니다. [샘플 체험](https://priorartportal.pages.dev/샘플/portal)에서 가상 출원으로 의뢰, 모델별 Markdown 납품, 문헌 평가, 통계를 순서대로 확인하세요.
+홈에서 공유코드와 아이디로 로그인합니다. 처음 등록할 때만 심사국과 심사과를 선택합니다. [샘플 체험](https://priorartportal.pages.dev/샘플/portal)에서는 연습용 공유코드 `sample`과 가상의 아이디로 등록하거나 역할별 버튼을 사용할 수 있습니다.
 
 운영 서비스는 Cloudflare Pages와 기존 D1을 사용합니다. [초기 관리자 설정과 API 안내](docs/PORTAL_V1.md), [KIPRIS 공개공보 검증 기록](docs/PORTAL_CLAIMS.md), [프론티어 PC 연결 방법](frontier/README.md)을 참고하세요.
 

@@ -1,4 +1,4 @@
-export type Actor = { id: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
+export type Actor = { id: string; loginId?: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
 export type Organization = { bureau: string; divisions: string[] };
 export type Lookup = {
   lookupId: string; applicationNumber: string; title: string; publicationNumber: string;
