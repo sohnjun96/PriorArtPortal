@@ -1,5 +1,5 @@
-import { conflict, id, iso, value } from './common';
-import { getJob, jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow, type Policy } from './store';
+import { conflict, id, value } from './common';
+import { getJob, jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow } from './store';
 import { publicationPdf } from './kipris';
 
 export async function listJobs(c:Ctx) {
@@ -7,53 +7,53 @@ export async function listJobs(c:Ctx) {
   const state = c.query.get('state') || '', model = c.query.get('model') || '';
   const cursor = c.query.get('cursor') || '', size = pageSize(c);
   const rows = await c.all<JobRow>(jobSelect + ` WHERE r.bureau=? AND (?='' OR j.model=?)
-    AND (?='' OR (CASE WHEN j.state='in_progress' AND j.expires<=? THEN 'queued' ELSE j.state END)=?)
+    AND (?='' OR j.state=?)
     AND (?='' OR r.created||j.id>?) ORDER BY r.created,j.id LIMIT ?`,
-    c.bureau,model,model,state,iso(),state,cursor,cursor,size+1);
+    c.bureau,model,model,state,state,cursor,cursor,size+1);
   return {items:rows.slice(0,size).map(row=>jobView(row,c.actor)),nextCursor:rows.length>size ? rows[size-1].created+rows[size-1].id : undefined};
 }
 
 export function activeLease(c:Ctx, row:JobRow) {
-  if (row.assignee !== c.actor.id || row.lease !== c.body.leaseId || row.state !== 'in_progress' || !row.expires || row.expires <= iso())
-    throw conflict('담당권이 만료되었거나 다른 담당자에게 배정됐습니다. 작업 목록을 확인해 주세요.');
+  if (row.assignee !== c.actor.id || !row.lease || row.lease !== c.body.leaseId || row.state !== 'in_progress')
+    throw conflict('현재 담당 중인 작업인지 확인해 주세요.');
 }
 
 export async function claim(c:Ctx, jobId:string) {
   c.allow(c.staff);
   return c.once(async () => {
     const row = await getJob(c,jobId);
-    const leaseId = id(), expiresAt = iso((JSON.parse(row.policy) as Policy).leaseMinutes*60000);
+    const leaseId = id();
     return { statements:[
-      c.sql(`UPDATE portal_jobs SET state='in_progress',assignee=?,lease=?,expires=?,failure=NULL,revision=revision+1
-        WHERE id=? AND revision=? AND (state='queued' OR (state='in_progress' AND expires<=strftime('%Y-%m-%dT%H:%M:%fZ','now')))`,
-        c.actor.id,leaseId,expiresAt,row.id,row.revision),
+      c.sql(`UPDATE portal_jobs SET state='in_progress',assignee=?,lease=?,expires=NULL,failure=NULL,revision=revision+1
+        WHERE id=? AND revision=? AND state='queued'`,c.actor.id,leaseId,row.id,row.revision),
       c.guard(), c.event(jobId),
-    ],response:{jobId,leaseId,expiresAt} };
+    ],response:{jobId,leaseId} };
   });
 }
 
 export async function changeJob(c:Ctx, jobId:string, action:string) {
-  c.allow(action === 'retry' ? c.admin : c.staff);
+  const recall = action === 'recall';
+  c.allow(action === 'retry' || recall ? c.admin : c.staff);
   const row = await getJob(c, jobId);
-  if (action === 'retry') {
+  if (action === 'retry' || recall) {
+    // Never recall a new assignment from a stale list.
+    if (recall && c.body.assignmentRevision !== row.revision) throw conflict();
     await c.commit([
-      c.sql(`UPDATE portal_jobs SET state='queued',assignee=NULL,lease=NULL,expires=NULL,revision=revision+1
-        WHERE id=? AND revision=? AND state='failed'`,jobId,row.revision), c.guard(),c.event(jobId),
+      c.sql(`UPDATE portal_jobs SET state='queued',assignee=NULL,lease=NULL,expires=NULL,failure=NULL,revision=revision+1
+        WHERE id=? AND revision=? AND state=?`,jobId,row.revision,recall ? 'in_progress' : 'failed'), c.guard(),c.event(jobId),
     ]);
     return {jobId,state:'queued'};
   }
   activeLease(c,row);
-  const renew = action === 'renew';
-  const expiresAt = renew ? iso((JSON.parse(row.policy) as Policy).leaseMinutes*60000) : null;
-  const state = renew ? 'in_progress' : action==='failure' ? 'failed' : 'queued';
+  const state = action==='failure' ? 'failed' : 'queued';
   const reason = action==='failure' ? value(c.body.reason,500) : null;
   await c.commit([
-    c.sql(`UPDATE portal_jobs SET state=?,assignee=?,lease=?,expires=?,failure=?,revision=revision+1
-      WHERE id=? AND revision=? AND state='in_progress' AND lease=? AND expires>strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-      state,renew ? c.actor.id : null,renew ? row.lease : null,expiresAt,reason,jobId,row.revision,row.lease),
+    c.sql(`UPDATE portal_jobs SET state=?,assignee=NULL,lease=NULL,expires=NULL,failure=?,revision=revision+1
+      WHERE id=? AND revision=? AND state='in_progress' AND lease=?`,
+      state,reason,jobId,row.revision,row.lease),
     c.guard(),c.event(jobId,reason || ''),
   ]);
-  return {jobId,state,expiresAt,leaseId:renew ? row.lease : undefined};
+  return {jobId,state};
 }
 
 // A self-contained, visibly synthetic PDF for exercising external clients without sending sample data upstream.
@@ -87,6 +87,6 @@ export async function jobDetails(c:Ctx,jobId:string,part?:string) {
 export async function jobRoute(c:Ctx,jobId:string,part?:string) {
   if (c.method==='GET' && (!part || part==='publication' || part==='claims')) return jobDetails(c,jobId,part);
   if (c.method==='POST' && part==='claim') return claim(c, jobId);
-  if (c.method==='POST' && part && ['renew','release','failure'].includes(part)) return changeJob(c,jobId,part);
+  if (c.method==='POST' && part && ['release','failure'].includes(part)) return changeJob(c,jobId,part);
   throw notFound();
 }

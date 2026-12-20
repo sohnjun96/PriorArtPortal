@@ -7,7 +7,9 @@ import { bureauPath, parseBureau, SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import SignIn from './sign-in';
 import { ApiError, call, PortalContext, problem, useData } from './common';
 import type { Actor, View } from './types';
-import { Administration, Accounts, Profile, Statistics } from './management';
+import { Accounts, Profile } from './management';
+import { Administration } from './administration';
+import { Statistics } from './statistics';
 import { Jobs, NewRequest, Requests } from './workspace';
 import { Deliver, Read } from './reports';
 
@@ -113,7 +115,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'read': page = <Read view={view} go={go} />; break;
       case 'deliver': page = <Deliver view={view} go={go} />; break;
       case 'stats': page = <Statistics actor={actor} />; break;
-      case 'admin': page = <Administration />; break;
+      case 'admin': page = <Administration go={go} />; break;
       case 'keys': page = <Accounts />; break;
       case 'profile': page = <Profile actor={actor} reload={reload} />; break;
       default: page = <Requests go={go} canRequest={actor.bureau === bureau || actor.role === 'admin'} />;

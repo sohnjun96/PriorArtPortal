@@ -34,7 +34,7 @@ def signin(role):
 class LocalTest(unittest.TestCase):
     def test_demo(self):
         examiner, pc = signin('examiner'), signin('frontier')
-        token = pc('/me/api-keys', {'label': 'Python local test'})
+        token = pc('/me/api-keys', {})
         try:
             lookup = examiner('/applications/lookup', {'applicationNumber': f'10-2024-{1000000 + secrets.randbelow(9000000)}'})
             claims = lookup['claimSets'][0]
@@ -62,8 +62,10 @@ class LocalTest(unittest.TestCase):
                         program = str(Path(__file__).with_name('sample_agent.py'))
                         review = cli('run', '--job', job_id, '--program', program)
                         self.assertTrue(Path(review['review']).exists())
-                        cli('renew', job_id)
-                        cli('download', job_id)
+                        workspace = Path(review['review']).parent
+                        self.assertEqual(Path(cli('download', job_id)['directory']), workspace)
+                        self.assertEqual(json.loads((workspace.parent / 'lease.json').read_text(encoding='utf8')),
+                                         {'jobId': job_id, 'leaseId': workspace.name})
                         receipt = cli('submit', job_id)
                     self.assertTrue(receipt['resultId'])
                     self.assertTrue(cli('validate', job_id)['validated'])

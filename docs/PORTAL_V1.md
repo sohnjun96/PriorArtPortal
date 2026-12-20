@@ -9,7 +9,7 @@ Cloudflare Pages에서 화면과 `/api/v1`을 함께 제공한다. 운영 D1은 
 1. **심사관**으로 들어가 **새 조사 의뢰 → 출원 조회**를 누른다. 예시 번호가 이미 접수됐다면 **다른 연습 번호**를 사용한다. 청구항과 기준일을 확인하고 접수한다.
 2. **역할 변경 → AI 프론티어**에서 해당 번호의 모델 하나를 골라 **조사 착수 → 결과 납품 → 연습용 보고서 채우기**를 누른다. 내용을 확인하고 납품한다.
 3. 다시 **심사관**으로 전환해 **보고서 평가하기**를 누른다. 전체 보고서와 문헌별 근거를 읽고 인용 여부와 점수를 저장한다. 다른 모델의 납품을 기다리지 않고 평가할 수 있다.
-4. **총괄 관리자**의 **통계**에서 의뢰, 모델별 납품, 평가가 각각 어떻게 집계되는지 확인한다. **운영 관리**에서 정한 모델, 한도, 담당 시간은 이후 의뢰에 적용된다.
+4. **총괄 관리자**의 **통계**에서 심사과별 진행, 모델별 인용률과 활용률, 품질 점수 분포를 확인한다. 진행 상세에서 계정별 진행과 출원별 AI 문헌 평가를 전환한다. **운영 관리**에서 정한 모델, 의뢰 한도, 문헌 수 상한은 이후 의뢰에 적용된다.
 
 ## 운영 서비스 시작하기
 
@@ -26,7 +26,7 @@ Cloudflare Pages에서 화면과 `/api/v1`을 함께 제공한다. 운영 D1은 
 
 - [공개공보 검증 기록](PORTAL_CLAIMS.md)에 따라 국내 특허 출원의 공개번호, 공개일, 공보 원문을 확인한다. 보정 이력만 확인된 경우 공보 기준임을 명시한다. 우선권은 별도로 검토해 검색 기준일을 입력한다.
 - 조회 유효시간은 15분이다. 접수 시 서버가 원문과 정책을 고정하고 모델별 작업을 한꺼번에 생성한다. 같은 사람이 동일 출원·청구범위를 중복 접수할 수 없다. 기본 한도는 시범 운영 기간 1인당 총 4건이다. 한 모델이라도 착수하기 전까지 취소하면 한도가 복구된다.
-- 기본 모델은 `chatgpt`와 `claude`, 기본 담당 시간은 60분이다. 담당권을 가져간 뒤 연장, 반납 또는 실패 등록이 가능하다. 시간 만료 시 다시 배정할 수 있다. 실패는 관리자가 재배정한다.
+- 기본 모델은 `chatgpt`와 `claude`다. 착수한 작업은 납품, 반납, 실패 등록 또는 관리자 회수까지 본인이 맡는다. 관리자는 **조사 작업**에서 출원번호를 눌러 진행 중인 다른 사람의 작업을 회수하거나 실패한 작업을 재배정할 수 있다. [기존 담당권 전환](../migrations/0007_indefinite_jobs.sql) 때 이미 만료된 작업은 대기 상태로 돌리고 유효한 작업은 담당자를 유지한다. 이전 클라이언트의 `renew` 호출은 제거해야 한다.
 - 모델당 기본 문헌 수는 최대 5건이다. 0건을 포함해 기준보다 적으면 사유를 남긴다. 전체 보고서와 각 문헌 보고서는 Markdown으로 작성한다. 납품본 수정 시 새 버전을 만들고 최초 평가 후에는 수정 납품을 차단한다. 평가 자체는 의뢰인이 수정할 수 있다.
 - 보고서 열람 시 HTML과 원격 이미지를 차단한다. 개별 MD, 통합 MD, MD 파일을 묶은 ZIP을 내려받을 수 있다. 다운로드한 파일을 다른 뷰어에서 열 때도 외부 콘텐츠 자동 로드를 제한한다.
 - 통계는 한국 시간 신청월 기준이며 취소 건은 제외한다. 납품 완료와 평가 완료를 구분한다. 문헌 인용률은 전체 평가 문헌 기준과 인용 여부 확정분 기준을 함께 표시한다. 모델 쌍 비교에서는 두 모델이 모두 평가된 의뢰만 사용한다. 평가한 검색 결과가 0건이면 문헌별 점수와 인용률은 집계하지 않는다.
@@ -39,16 +39,18 @@ Cloudflare Pages에서 화면과 `/api/v1`을 함께 제공한다. 운영 D1은 
 |---|---|
 | 로그인, 최초 등록 및 로그아웃 | `POST /auth/login`, `POST /auth/register`, `POST /auth/logout` |
 | 소속과 권한 | `GET /organizations`, `GET /me`, `PUT /me/profile` |
-| 개인별 자동화 키 | `GET·POST /me/api-keys`, `DELETE /me/api-keys/{id}` |
+| 개인별 자동화 키 | `GET·POST /me/api-keys`, `DELETE /me/api-keys/{id}`. POST 본문을 생략하면 이름을 자동 지정한다. 키 원문은 발급 응답에만 포함된다. |
 | 출원 확인과 의뢰 | `POST /applications/lookup`, `GET·POST /requests`, `GET /requests/{id}`, `POST /requests/{id}/cancel` |
 | 작업 목록 및 상세 | `GET /jobs`, `GET /jobs/{id}` |
-| 담당권 | `POST /jobs/{id}/claim`, `renew`, `release`, `failure` |
+| 담당권 | `POST /jobs/{id}/claim`, `release`, `failure`. 착수 응답의 `leaseId`는 반납·실패 등록·납품 시 사용한다. |
 | 입력 자료 | `GET /jobs/{id}/publication`, `GET /jobs/{id}/claims` |
 | 납품과 열람 | `POST /jobs/{id}/results`, `GET·PUT /results/{id}` |
 | 보고서와 평가 | `GET /results/{id}/download`, `GET·PUT /results/{id}/evaluation` |
 | 참여 관리 | `GET /admin/users`, `DELETE /admin/users/{id}`, `PUT·DELETE /admin/users/{id}/frontier` |
 | 운영 기준 및 재배정 | `GET·PUT /admin/bureaus/{bureau}/policy`, `POST /admin/jobs/{id}/retry` |
-| 통계 | `GET /stats/monthly`. 필터는 `month`, `division`, `model`, `cpc`, 전체 관리자는 `all=1` |
+| 진행 중인 작업 회수 | `POST /admin/jobs/{id}/recall`. 관리자가 조회한 현재 `assignmentRevision`을 본문에 넣는다. 배정 변경 시 409로 거부한다. |
+| 통계 | `GET /stats/monthly`. 필터는 `month`, `division`, `model`, `cpc`다. `summary=1`은 요약만 반환한다. |
+| 관리자 통계 | `all=1`로 전체 심사국, `examiner`로 심사관 ID를 지정한다. `detail=applications&page=1`은 출원별 모델 평가를 50개씩 반환한다. |
 
 홈의 `bureau=portal`은 로그인·등록·로그아웃과 `GET /me`에서만 쓴다. 로그인 본문은 `{sharedCode, loginId}`다. 새 아이디이면 세션 없이 `needsRegistration`과 허용된 소속 목록을 반환한다. 등록 요청에는 같은 로그인 정보와 `bureau`, `division`을 보낸다. 기존 계정을 연결할 때만 `legacyCode`를 추가한다. 관리 API의 `{id}`는 화면에 표시하는 아이디와 구분되는 내부 식별자다.
 
@@ -74,7 +76,7 @@ npm.cmd run build:pages
 npx.cmd wrangler pages dev dist/pages --d1 DB --ip 127.0.0.1 --port 8796 --persist-to .wrangler/v1-pages-local
 ```
 
-별도 터미널에서 아래 명령을 실행한다. 담당권 만료를 재현할 때만 해당 로컬 D1의 SQLite 파일 경로를 `PORTAL_TEST_D1`에 지정한다. 테스트는 자신이 만든 연습 작업 한 건의 만료 시각만 조정한다.
+별도 터미널에서 아래 명령을 실행한다. 테스트용 샘플 DB에서 운영 기준 저장, 배정 회수, 납품과 평가, 통계와 접근 권한을 검증한다.
 
 ```powershell
 $env:PORTAL_TEST_URL = 'http://127.0.0.1:8796'

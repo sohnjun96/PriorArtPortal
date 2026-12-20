@@ -87,7 +87,7 @@ export async function createRequest(c:Ctx) {
         cpc:info.cpc,versionLabel:row.version_label,
         requestedAt:row.created,division:row.division,bureau:row.bureau,searchReferenceDate:row.reference_date,searchNotes:row.notes,
         targetClaimNumbers:targets, maxCitations:policy.maxCitations,state:'queued',mine:false,evaluated:false,untouched:true,
-        leaseId:undefined,expiresAt:undefined,resultId:undefined,version:undefined,failureReason:undefined};
+        leaseId:undefined,assignmentRevision:undefined,resultId:undefined,version:undefined,failureReason:undefined};
     });
     return {statements,response:withJobs(row,jobs)};
   }).catch(error => {
@@ -129,13 +129,12 @@ export async function policyEndpoint(c:Ctx) {
   c.allow(c.admin);
   const current = await c.policy();
   if (c.method === 'GET') return current;
-  const {models,limit,maxCitations,leaseMinutes,version} = c.body;
+  const {models,limit,maxCitations,version} = c.body;
   required(Array.isArray(models) && models.length>0 && models.length<=8 &&
     models.every(m => typeof m==='string' && /^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,39}$/u.test(m) && m===m.trim()) &&
     new Set(models.map(m=>m.toLowerCase())).size===models.length,'서로 다른 모델 이름을 1~8개 지정해 주세요.');
   if (version !== current.version) throw conflict();
-  const next: Policy = {models,limit:integer(limit,1,10000),maxCitations:integer(maxCitations,1,10),
-    leaseMinutes:integer(leaseMinutes,1,1440),version:current.version+1};
+  const next: Policy = {models,limit:integer(limit,1,10000),maxCitations:integer(maxCitations,1,10),version:current.version+1};
   await c.commit([
     c.sql(`INSERT INTO portal_policies VALUES(?,?,?) ON CONFLICT(bureau) DO UPDATE SET
       policy=excluded.policy,version=excluded.version WHERE portal_policies.version=?`,c.bureau,next.version,JSON.stringify(next),current.version),

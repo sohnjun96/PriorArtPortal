@@ -70,7 +70,6 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   const [modelVersion, setModelVersion] = useState(draft?.modelVersion || '');
   const [methodVersion, setMethodVersion] = useState(draft?.methodVersion || '');
   const [reason, setReason] = useState(draft?.shortfallReason || '');
-  const [expires, setExpires] = useState(job.expiresAt);
   const [searched, setSearched] = useState(() => localMinute(draft?.searchedAt));
   const [key] = useState(() => crypto.randomUUID());
   const short = citations.length < job.maxCitations;
@@ -114,11 +113,6 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
         <p>기준일 {job.searchReferenceDate} · {job.targetClaimNumbers.length ? '제' + job.targetClaimNumbers.join(', ') + '항' : '전체 청구항'} · {job.versionLabel || job.claimSetId}</p>
         {job.searchNotes && <p>{job.searchNotes}</p>}
         {bureau === '샘플' && !draft && <div className="pp-row"><button type="button" className="pp-small" disabled={busy} onClick={fillSample}>연습용 보고서 채우기</button></div>}
-        {!result && <div className="pp-row">담당 기한 · {timeText(expires)}
-          <button className="pp-small" type="button" disabled={busy} onClick={() => run(async () => {
-            const renewed = await call<{expiresAt:string}>(bureau, '/jobs/' + job.jobId + '/renew', 'POST', { leaseId: job.leaseId });
-            setExpires(renewed.expiresAt);
-          }, '담당 기한을 연장했습니다.')}>기한 연장</button></div>}
         <div className="pp-grid">
           <label>모델 버전<input required maxLength={120} name="modelVersion" value={modelVersion} onChange={e => setModelVersion(e.target.value)} /></label>
           <label>검색 방법 버전<input required maxLength={120} name="methodVersion" value={methodVersion} onChange={e => setMethodVersion(e.target.value)} placeholder="예시 · 조명 검색 v1.0" /></label>

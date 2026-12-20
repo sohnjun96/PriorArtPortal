@@ -86,7 +86,7 @@ try {
   const bad = (status) => error => error instanceof common.PortalError && error.status === status;
   const profile = {bureau: scope, division: orgs.items[0].divisions[0]};
   await assert.rejects(() => api(examiner, 'GET', '/admin/users'), bad(403));
-  await assert.rejects(() => api(examiner, 'POST', '/me/api-keys', {label:'test'}), bad(403));
+  await assert.rejects(() => api(examiner, 'POST', '/me/api-keys'), bad(403));
   await assert.rejects(() => api(examiner, 'PUT', '/me/profile', {...profile, division: '미지정'}), bad(400));
   await assert.rejects(() => api(admin, 'DELETE', '/admin/users/sample-frontier'), bad(403));
   await assert.rejects(() => api(examiner, 'POST', '/admin/users', profile), bad(403));
@@ -166,9 +166,25 @@ try {
   assert.equal(changed.role, 'frontier');
   assert.deepEqual(changed.frontierBureaus, [scope]);
 
-  const makeKey = () => api(member, 'POST', '/me/api-keys', {label:'샘플 PC'});
+  const makeKey = () => api(member, 'POST', '/me/api-keys');
   const authenticateKey = key => authenticate(request('GET', '/jobs', {authorization: 'Bearer ' + key}), db, scope);
+  const adminKeys = await Promise.all([
+    api(admin, 'POST', '/me/api-keys'),
+    api(admin, 'POST', '/me/api-keys', {label:'  '}),
+    api(admin, 'POST', '/me/api-keys', {label:'샘플 PC'}),
+  ]);
+  assert.equal(adminKeys[2].label, '샘플 PC');
+  assert.notEqual(adminKeys[0].label, adminKeys[1].label);
+  const adminList = (await api(admin, 'GET', '/me/api-keys')).items;
+  for (const issued of adminKeys) {
+    const entry = adminList.find(row => row.id === issued.id);
+    assert.equal(entry.label, issued.label);
+    assert.equal(entry.key, undefined);
+    assert.equal((await authenticateKey(issued.key)).role, 'frontier');
+  }
+  await assert.rejects(() => api(admin, 'POST', '/me/api-keys', { label: 'x'.repeat(81) }), bad(400));
   const first = await makeKey();
+  assert.equal(first.label, '자동화 키 ' + first.id.slice(0, 8).toUpperCase());
   const caller = await authenticateKey(first.key);
   assert.equal(caller.via, 'key');
   assert.equal(caller.id, user.id);
@@ -203,7 +219,7 @@ try {
   await db.prepare('UPDATE portal_sessions SET expires_at=? WHERE user_id=?').bind('2000-01-01', 'sample-admin').run();
   assert.equal(await api(admin, 'GET', '/me'), null);
 
-  console.log('Portal auth passed: shared-code registration, normalized ID login, legacy linking, disabled IDs, isolated sample identities, profiles, grants, hashed credentials, logout, expiry and key revocation.');
+  console.log('Portal auth passed: shared-code registration, normalized ID login, legacy linking, disabled IDs, isolated sample identities, profiles, grants, hashed credentials, logout, expiry, automatic key labels and key revocation.');
 } finally {
   await sandbox.dispose();
 }

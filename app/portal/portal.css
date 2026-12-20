@@ -17,7 +17,7 @@
 .pp :is(.pp-grid,.pp-row,.pp-head,.pp-tools,.pp-line,.pp-stack) > * { min-width: 0; }
 .pp main.pp-inner:focus { outline: 0; box-shadow: none; }
 .pp .pp-head, .pp .pp-row, .pp .pp-line,
-.pp .pp-tools, .pp .pp-quota, .pp .pp-sample, .pp .pp-message { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.pp .pp-tools, .pp .pp-sample, .pp .pp-message { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .pp .pp-text { color: var(--pp-blue); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .pp .pp-text:hover { color: var(--krds-primary-70); }
 .pp :is(h1,h2,h3,p,dt,dd,legend,summary,fieldset) { margin: 0; }
@@ -61,23 +61,15 @@
 .pp .pp-sample { width: fit-content; font-size: 15px; gap: 8px; color: var(--krds-primary-70); margin-bottom: 16px; flex-wrap: nowrap; }
 .pp .pp-head { justify-content: space-between; gap: 12px 24px; }
 .pp main > .pp-head { margin-bottom: 24px; }
-.pp .pp-head > div > p, .pp .pp-case h2 { margin-top: 5px; }
-.pp .pp-case { flex: 1 1 320px; min-width: 0; }
-.pp .pp-case .pp-row strong { color: var(--pp-blue); font-size: 15px; }
-.pp .pp-case .pp-hint { margin-top: 12px; }
-.pp .pp-card, .pp .pp-empty, .pp .pp-quota, .pp .pp-metrics {
+.pp .pp-head > div > p { margin-top: 5px; }
+.pp .pp-card, .pp .pp-empty {
   background: white; border: 1px solid var(--pp-line); border-radius: 12px; margin-bottom: 24px;
   padding: 24px; min-width: 0;
 }
-.pp .pp-quota { padding: 17px 26px; color: #184f82; background: #e8f2ff; border-color: #cee1fa; }
-.pp .pp-quota progress { accent-color: var(--pp-blue); margin-left: auto; width: min(210px, 100%); height: 13px; }
-.pp .pp-grid, .pp .pp-meta, .pp .pp-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 18px; }
+.pp .pp-grid, .pp .pp-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 18px; }
 .pp .pp-meta { padding: 18px 21px; background: #f4f8fc; border-radius: 10px; }
-.pp .pp-meta dt, .pp .pp-metrics dt { color: var(--pp-muted); font-size: 14px; }
-.pp .pp-meta dd, .pp .pp-metrics dd { margin-top: 5px; font-weight: 700; }
-.pp .pp-metrics { grid-template-columns: repeat(5, minmax(0,1fr)); }
-.pp .pp-metrics dd { color: #12589e; font-size: 25px; }
-.pp .pp-metrics > div { border-left: 3px solid #c6dff9; padding-left: 15px; }
+.pp .pp-meta dt { color: var(--pp-muted); font-size: 14px; }
+.pp .pp-meta dd { margin-top: 5px; font-weight: 700; }
 .pp .pp-line { border-top: 1px solid #e1e9f2; padding-top: 16px; }
 .pp .pp-line > strong { min-width: 100px; }
 .pp .pp-line > button:last-child { margin-left: auto; }
@@ -134,8 +126,6 @@
 .pp .notice-markdown :is(h1,h2,h3) { font-size: 1.18em; margin-block: 1.1em .45em; }
 .pp summary { cursor: pointer; font-size: 15px; font-weight: 700; color: #234f7a; list-style: disclosure-closed inside; padding: 8px 0; display: list-item; }
 .pp details[open] > summary { list-style-type: disclosure-open; margin-bottom: 10px; }
-.pp .pp-permission { padding-top: 12px; border-top: 1px solid var(--pp-line); }
-.pp .pp-permission summary small { margin-left: 8px; }
 .pp .pp-hint { padding: 16px 18px; border-radius: 8px; background: #edf6ff; color: #254e72; white-space: pre-line; }
 .pp .pp-alert { background: #ffedeb; color: #912b2b; }
 .pp .pp-empty, .pp .pp-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 58px 20px; color: var(--pp-muted); }
@@ -150,13 +140,10 @@
 @media (max-width: 1023px) {
   .pp .pp-inner { padding: 28px 24px 48px; }
 }
-@container (max-width: 800px) {
-  .pp .pp-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
-}
 @media (max-width: 600px) {
   .pp .pp-inner { padding: 24px 16px 64px; }
   .pp h2 { font-size: 20px; }
-  .pp .pp-card, .pp .pp-quota, .pp .pp-metrics { padding: 18px 16px; border-radius: 12px; }
+  .pp .pp-card { padding: 18px 16px; border-radius: 12px; }
   .pp .pp-stack { gap: 16px; }
   .pp .pp-row, .pp .pp-line { gap: 9px; }
   .pp .pp-line > strong { min-width: 0; }
@@ -165,7 +152,5 @@
   .pp .pp-tools > label { flex-basis: 100%; }
   .pp .pp-tools > button { width: 100%; }
   .pp .pp-check { font-size: 15px; }
-  .pp .pp-quota progress { width: 80px; }
   .pp button.pp-small, .pp .pp-upload { min-height: 44px; }
-  .pp .pp-metrics dd { font-size: 22px; }
 }

@@ -330,9 +330,10 @@ async function apiKeys(db: D1Database, bureau: string, actor: Actor, path: strin
     return Response.json({ items: results });
   }
   if (path === '/me/api-keys' && method === 'POST') {
-    const label = value(body.label, 80);
-    const key = randomToken(actor.id === ADMIN_ID ? 'root_pk_' : 'pk_');
     const keyId = id();
+    // Use the public record ID so the label reveals no part of the credential.
+    const label = value(body.label, 80, true) || '자동화 키 ' + keyId.slice(0, 8).toUpperCase();
+    const key = randomToken(actor.id === ADMIN_ID ? 'root_pk_' : 'pk_');
     const keyHash = await fingerprint(db, key);
     if (!keyHash) throw unauthorized();
     const [created] = await db.batch([
@@ -345,7 +346,7 @@ async function apiKeys(db: D1Database, bureau: string, actor: Actor, path: strin
         SELECT ?,user_id,'key.issue',id,bureau,created_at FROM portal_api_keys WHERE id=?`).bind(id(), keyId),
     ]);
     if (!created.meta.changes) throw new PortalError(409, '발급 권한과 사용 중인 키 개수(최대 10개)를 확인해 주세요.', 'KEY_LIMIT');
-    return Response.json({ id: keyId, key }, { status: 201, headers: { 'Cache-Control': 'private, no-store' } });
+    return Response.json({ id: keyId, key, label }, { status: 201, headers: { 'Cache-Control': 'private, no-store' } });
   }
   const keyId = /^\/me\/api-keys\/([^/]+)$/.exec(path)?.[1];
   if (keyId && method === 'DELETE') {

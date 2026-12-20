@@ -1,7 +1,7 @@
 import type { Actor } from './auth';
 import { PortalError, conflict, digest, id, iso, required, value } from './common';
 
-export type Policy = { models: string[]; limit: number; maxCitations: number; leaseMinutes: number; version: number };
+export type Policy = { models: string[]; limit: number; maxCitations: number; version: number };
 export type Body = Record<string, unknown>;
 export type Ctx = ReturnType<typeof context>;
 
@@ -22,7 +22,9 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
     id(), actor.id, bureau, operation, resource, iso(), detail);
   async function policy(): Promise<Policy> {
     const row = await first<{policy:string}>('SELECT policy FROM portal_policies WHERE bureau=?', bureau);
-    return row ? JSON.parse(row.policy) : { models:['chatgpt','claude'], limit:4, maxCitations:5, leaseMinutes:60, version:0 };
+    if (!row) return { models:['chatgpt','claude'], limit:4, maxCitations:5, version:0 };
+    const { models, limit, maxCitations, version } = JSON.parse(row.policy) as Policy;
+    return { models, limit, maxCitations, version };
   }
   async function commit(statements: D1PreparedStatement[]) {
     try { await db.batch(statements); }
@@ -63,7 +65,7 @@ export type JobRow = {
   id:string; request_id:string; number:string; title:string; model:string; owner:string; bureau:string; division:string;
   cpc:string; version_label:string;
   claim_id:string; reference_date:string; targets:string; notes:string; created:string; policy:string;
-  state:string; assignee:string|null; lease:string|null; expires:string|null; failure:string|null;
+  state:string; assignee:string|null; lease:string|null; failure:string|null;
   result_id:string|null; version:number; revision:number; evaluated:number;
 };
 export const jobSelect = `SELECT j.*,r.number,r.title,r.owner,r.bureau,r.division,r.claim_id,
@@ -72,7 +74,7 @@ export const jobSelect = `SELECT j.*,r.number,r.title,r.owner,r.bureau,r.divisio
   FROM portal_jobs j JOIN portal_requests r ON r.id=j.request_id
   LEFT JOIN portal_evaluations e ON e.result_id=j.result_id`;
 export function jobView(row: JobRow, actor: Actor) {
-  const state = row.state === 'in_progress' && row.expires && row.expires <= iso() ? 'queued' : row.state;
+  const { state } = row;
   const mine = row.assignee === actor.id && (state === 'in_progress' || state === 'delivered');
   return {
     jobId:row.id, requestId:row.request_id, applicationNumber:row.number,title:row.title,
@@ -82,7 +84,8 @@ export function jobView(row: JobRow, actor: Actor) {
     targetClaimNumbers:JSON.parse(row.targets) as number[], maxCitations:(JSON.parse(row.policy) as Policy).maxCitations,
     state, mine, evaluated:!!row.evaluated, untouched:row.revision===0,
     leaseId:mine && state === 'in_progress' ? row.lease : undefined,
-    expiresAt:state === 'in_progress' ? row.expires : undefined, resultId:row.result_id ? row.id : undefined,
+    assignmentRevision:actor.role === 'admin' && state === 'in_progress' ? row.revision : undefined,
+    resultId:row.result_id ? row.id : undefined,
     version:row.version || undefined, failureReason:row.failure || undefined,
   };
 }

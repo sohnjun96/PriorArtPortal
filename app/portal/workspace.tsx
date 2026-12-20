@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import ApplicationNumberForm from './application-number';
 import { call, Data, Download, Empty, Heading, modelText, numberText, Status, timeText, usePortal } from './common';
@@ -74,25 +74,95 @@ function Pager({ stack, update, next }: { stack: string[]; update: (value: strin
   </div>;
 }
 
-function CaseInfo({ item }: { item: RequestRow | Job }) {
-  return <div className="pp-case">
-    <div className="pp-row"><strong>{numberText(item.applicationNumber)}</strong><small>{timeText(item.requestedAt)} 의뢰</small></div>
-    <h2>{item.title}</h2>
-    <p>{item.bureau} · {item.division} · {item.targetClaimNumbers?.length ? '제' + item.targetClaimNumbers.join(', ') + '항' : '전체 청구항'}{item.searchReferenceDate && ' · 기준일 ' + item.searchReferenceDate}</p>
-    <details><summary>의뢰 상세 정보</summary>
-      <p>의뢰번호 · {item.requestId}</p>
-      <p>CPC · {item.cpc?.join(', ') || '미확인'}</p>
-      <p>적용 청구범위 · {item.versionLabel || item.claimSetId}</p>
-    </details>
-    {item.searchNotes && <div className="pp-hint">{item.searchNotes}</div>}
+type Case = RequestRow | Job;
+type Action = (job: Job, op: 'claim' | 'release' | 'failure' | 'retry' | 'recall', success: string, reason?: string) => void;
+
+function CaseRow({ item, state, summary, action, expandLabel = '상세 보기', children }: {
+  item: Case; state: string; summary: ReactNode; action?: ReactNode; expandLabel?: string; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const number = numberText(item.applicationNumber);
+  const toggle = () => setOpen(value => !value);
+  return <tbody>
+    <tr className="pp-work-row">
+      <th scope="row">
+        <button type="button" className="pp-work-number" aria-expanded={open} aria-controls={id}
+          aria-label={number + ('model' in item ? ' ' + modelText(item.model) : '') + ' 상세 정보'} onClick={toggle}>{number}</button>
+      </th>
+      <td className="pp-work-title"><span title={item.title}>{item.title}</span></td>
+      <td className="pp-work-summary">{summary}</td>
+      <td className="pp-work-state"><Status state={state} /></td>
+      <td className="pp-work-action">{action ?? <button type="button" className="pp-small" onClick={toggle}
+        aria-controls={id} aria-expanded={open}>{open ? '접기' : expandLabel}</button>}</td>
+    </tr>
+    <tr id={id} hidden={!open} className="pp-work-details"><td colSpan={5}>
+      {open && <>
+        <h3>{item.title}</h3>
+        <dl>
+          <div><dt>의뢰일시</dt><dd>{timeText(item.requestedAt)}</dd></div>
+          <div><dt>소속</dt><dd>{item.bureau} · {item.division}</dd></div>
+          <div><dt>CPC</dt><dd>{item.cpc?.join(', ') || '미확인'}</dd></div>
+          <div><dt>검색 기준일</dt><dd>{item.searchReferenceDate || '—'}</dd></div>
+          <div><dt>청구범위</dt><dd>{item.versionLabel || item.claimSetId}</dd></div>
+          <div><dt>조사 대상</dt><dd>{item.targetClaimNumbers?.length ? '제' + item.targetClaimNumbers.join(', ') + '항' : '전체 청구항'}</dd></div>
+          <div><dt>의뢰번호</dt><dd>{item.requestId}</dd></div>
+        </dl>
+        {item.searchNotes && <p><b>요청사항</b> {item.searchNotes}</p>}
+        {children}
+      </>}
+    </td></tr>
+  </tbody>;
+}
+
+function WorkList({ requests = false, children }: { requests?: boolean; children: ReactNode }) {
+  return <div className="pp-work-list">
+    <table aria-label={requests ? '내 의뢰 목록' : '조사 작업 목록'}>
+      <thead><tr>
+        <th scope="col">출원번호</th><th scope="col">발명의 명칭</th>
+        <th scope="col">{requests ? '납품 현황' : 'AI 모델'}</th>
+        <th scope="col">진행 상태</th><th scope="col">작업</th>
+      </tr></thead>
+      {children}
+    </table>
   </div>;
 }
 
+function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
+  const { busy, bureau, run, refresh } = usePortal();
+  const results = item.jobs.filter(job => job.resultId);
+  const outstanding = results.find(job => !job.evaluated);
+  const state = item.state !== 'complete' ? item.state
+    : item.evaluationState === 'complete' ? 'evaluated' : item.evaluationState === 'partial' ? 'rating' : 'waiting';
+  const open = (job: Job) => {
+    if (job.resultId) go({ page: 'read', from: 'requests', title: item.title, resultId: job.resultId, job });
+  };
+  const next = outstanding || (results.length === 1 ? results[0] : undefined);
+  return <CaseRow item={item} state={state} expandLabel={results.length ? '보고서 목록' : '상세 보기'}
+    summary={item.state === 'cancelled' ? '—' : <><span className="pp-work-mobile">납품 </span>{results.length} / {item.jobs.length}건</>}
+    action={next && <button className={outstanding ? 'pp-primary pp-small' : 'pp-small'} disabled={busy}
+      title={modelText(next.model)} onClick={() => open(next)}>{outstanding ? '보고서 평가' : '보고서 보기'}</button>}>
+    <div className="pp-work-models">
+      {item.jobs.map(job => <div key={job.jobId}>
+        <strong>{modelText(job.model)}</strong><Status state={job.evaluated ? 'evaluated' : job.state} />
+        {job.resultId && <button className="pp-small" disabled={busy} onClick={() => open(job)}>
+          {job.evaluated ? '보고서와 평가 보기' : '보고서 평가하기'}<AppIcon name="arrow-right" size={16} />
+        </button>}
+      </div>)}
+    </div>
+    {item.canCancel && <div className="pp-row"><button className="pp-danger pp-small" disabled={busy} onClick={() => {
+      if (confirm('착수 전인 이 의뢰를 취소할까요?')) run(async () => {
+        await call(bureau, '/requests/' + item.requestId + '/cancel', 'POST', {}); refresh();
+      }, '의뢰를 취소했습니다.');
+    }}>의뢰 취소</button></div>}
+  </CaseRow>;
+}
+
 export function Requests({ go, canRequest }: { go: Go; canRequest: boolean }) {
-  const { run, busy, bureau, refresh } = usePortal();
+  const { busy, refresh } = usePortal();
   const [stack, update] = useState<string[]>([]);
   return <>
-    <Heading title="내 조사 의뢰">
+    <Heading title="내 의뢰">
       <div className="pp-row">
         <button onClick={refresh} disabled={busy}><AppIcon name="refresh" />새로고침</button>
         {canRequest && <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
@@ -102,29 +172,50 @@ export function Requests({ go, canRequest }: { go: Go; canRequest: boolean }) {
     </Heading>
     <Data<{ items: RequestRow[]; used: number; limit: number; nextCursor?: string }> path={'/requests' + (stack.length ? '?cursor=' + encodeURIComponent(stack.at(-1)!) : '')}>
       {data => <>
-        {canRequest ? <div className="pp-quota"><span>의뢰 한도</span><strong>{data.used} / {data.limit}건</strong><progress aria-label="의뢰 한도 사용량" value={data.used} max={data.limit || 1} /></div> :
-          <p className="pp-hint">내 정보에서 소속 심사국으로 이동해 의뢰하세요.</p>}
-        {!data.items.length && <Empty>등록한 의뢰가 없습니다.{canRequest && <button onClick={() => go({ page: 'lookup' })}>첫 조사 의뢰하기</button>}</Empty>}
-        {data.items.map(item => <article className="pp-card pp-stack" key={item.requestId}>
-          <div className="pp-head"><CaseInfo item={item} /><div className="pp-row">
-            <Status state={item.state} />
-            {item.evaluationState && item.evaluationState !== 'waiting' &&
-              <Status state={item.evaluationState === 'complete' ? 'evaluated' : item.evaluationState === 'partial' ? 'rating' : 'waiting'} />}
-          </div></div>
-          {item.jobs.map(job => <div className="pp-line" key={job.jobId}>
-            <strong>{modelText(job.model)}</strong><Status state={job.state} />
-            {job.resultId && <button className="pp-small" onClick={() => go({ page: 'read', from: 'requests', title: item.title, resultId: job.resultId!, job })}>
-              {job.evaluated ? '보고서와 평가 보기' : '보고서 평가하기'}<AppIcon name="arrow-right" size={16} />
-            </button>}
-          </div>)}
-          {item.canCancel && <div className="pp-row"><button className="pp-danger pp-small" disabled={busy} onClick={() => {
-            if (confirm('착수 전인 이 의뢰를 취소할까요?')) run(async () => { await call(bureau, '/requests/' + item.requestId + '/cancel', 'POST', {}); refresh(); }, '의뢰를 취소했습니다.');
-          }}>의뢰 취소</button></div>}
-        </article>)}
+        <div className="pp-work-limit">{canRequest ? <>의뢰 한도 <strong>{data.used} / {data.limit}건</strong></>
+          : <>내 정보에서 소속 심사국으로 이동해 의뢰하세요.</>}</div>
+        {data.items.length ? <WorkList requests>{data.items.map(item =>
+          <RequestItem key={item.requestId} item={item} go={go} />)}</WorkList>
+          : <Empty>등록한 의뢰가 없습니다.</Empty>}
         <Pager stack={stack} update={update} next={data.nextCursor} />
       </>}
     </Data>
   </>;
+}
+
+function JobItem({ job, go, admin, act }: { job: Job; go: Go; admin: boolean; act: Action }) {
+  const { busy } = usePortal();
+  const active = job.state === 'in_progress' && job.mine && job.leaseId;
+  let action: ReactNode;
+  if (job.state === 'queued') action = <button className="pp-primary pp-small" disabled={busy} onClick={() =>
+    act(job, 'claim', '조사를 맡았습니다.')}>조사 착수</button>;
+  else if (active) action = <button className="pp-primary pp-small" disabled={busy} onClick={() =>
+    go({ page: 'deliver', job })}>결과 납품</button>;
+  else if (job.resultId) action = <button className="pp-small" disabled={busy} onClick={() =>
+    go({ page: 'read', resultId: job.resultId!, title: job.title, from: 'jobs', job })}>납품 결과 보기</button>;
+  else if (admin && job.state === 'failed') action = <button className="pp-small" disabled={busy} onClick={() =>
+    act(job, 'retry', '대기 목록으로 되돌렸습니다.')}>재배정</button>;
+  return <CaseRow item={job} state={job.state} summary={modelText(job.model)} action={action}>
+    {job.failureReason && <p><b>실패 사유</b> {job.failureReason}</p>}
+    {job.state === 'in_progress' && !active && <p>다른 담당자가 조사 중입니다.</p>}
+    {(admin || (job.state === 'in_progress' && job.mine)) && <div className="pp-row">
+      <Download path={'/jobs/' + job.jobId + '/publication'}>공개공보 PDF</Download>
+      <Download path={'/jobs/' + job.jobId + '/claims'}>청구범위 JSON</Download>
+      {admin && !active && job.state === 'in_progress' && <button className="pp-small pp-danger" disabled={busy} onClick={() => {
+        if (confirm('현재 담당자의 작업을 회수할까요? 기존 담당자는 납품할 수 없고, 작업은 대기 목록으로 돌아갑니다.'))
+          act(job, 'recall', '작업을 회수했습니다.');
+      }}>작업 회수</button>}
+      {active && <>
+        <button disabled={busy} className="pp-small" onClick={() => {
+          if (confirm('다른 사람이 이 조사를 맡을 수 있도록 반납할까요?')) act(job, 'release', '작업을 반납했습니다.');
+        }}>반납</button>
+        <button disabled={busy} className="pp-small pp-danger" onClick={() => {
+          const reason = prompt('검색에 실패한 이유를 입력하세요.')?.trim();
+          if (reason) act(job, 'failure', '실패 사유를 등록했습니다.', reason);
+        }}>실패 등록</button>
+      </>}
+    </div>}
+  </CaseRow>;
 }
 
 export function Jobs({ go, actor }: { go: Go; actor: Actor }) {
@@ -136,13 +227,14 @@ export function Jobs({ go, actor }: { go: Go; actor: Actor }) {
   if (state) query.set('state', state);
   if (model) query.set('model', model);
   if (stack.length) query.set('cursor', stack.at(-1)!);
-  const act = (job: Job, op: string, success: string, reason?: string) => run(async () => {
-    await call(bureau, (op === 'retry' ? '/admin' : '') + '/jobs/' + job.jobId + '/' + op, 'POST', { leaseId: job.leaseId, reason });
+  const act: Action = (job, op, success, reason) => run(async () => {
+    const path = (op === 'retry' || op === 'recall' ? '/admin' : '') + '/jobs/' + job.jobId + '/' + op;
+    await call(bureau, path, 'POST', op === 'recall' ? { assignmentRevision: job.assignmentRevision } : { leaseId: job.leaseId, reason });
     refresh();
   }, success);
   return <>
     <Heading title="조사 작업">
-      <form className="pp-tools" onSubmit={e => {
+      <form className="pp-tools pp-work-filters" onSubmit={e => {
         e.preventDefault();
         const value = String(new FormData(e.currentTarget).get('model')).trim();
         if (value === model) refresh();
@@ -153,30 +245,13 @@ export function Jobs({ go, actor }: { go: Go; actor: Actor }) {
           <option value="">모든 상태</option><option value="queued">조사 대기</option><option value="in_progress">조사 중</option>
           <option value="failed">조사 실패</option><option value="delivered">납품 완료</option>
           <option value="cancelled">취소</option>
-        </select><button disabled={busy}>조회</button>
+        </select><button disabled={busy}><AppIcon name="search" size={18} />조회</button>
       </form>
     </Heading>
     <Data<{ items: Job[]; nextCursor?: string }> path={'/jobs' + (query.size ? '?' + query : '')}>{data => <>
-      {!data.items.length && <Empty>조회 조건에 맞는 조사 작업이 없습니다.</Empty>}
-      {data.items.map(job => <article key={job.jobId} className="pp-card pp-stack">
-        <div className="pp-head"><CaseInfo item={job} /><div className="pp-row"><b>{modelText(job.model)}</b><Status state={job.state} /></div></div>
-        {job.failureReason && <p>실패 사유 · {job.failureReason}</p>}
-        {job.state === 'queued' && <div className="pp-row"><button className="pp-primary" disabled={busy} onClick={() => act(job, 'claim', '조사를 맡았습니다. 담당 기한을 확인해 주세요.')}>조사 착수</button></div>}
-        {(actor.role === 'admin' || (job.state === 'in_progress' && job.mine)) &&
-          <div className="pp-row"><Download path={'/jobs/' + job.jobId + '/publication'}>공개공보 PDF</Download>
-            <Download path={'/jobs/' + job.jobId + '/claims'}>청구범위 JSON</Download></div>}
-        {job.state === 'in_progress' && (job.mine && job.leaseId ? <>
-          <p>내 담당 기한 · {timeText(job.expiresAt)}까지</p>
-          <div className="pp-line">
-            <button disabled={busy} className="pp-small" onClick={() => act(job, 'renew', '담당 기한을 연장했습니다.')}>기한 연장</button>
-            <button disabled={busy} className="pp-small" onClick={() => { if (confirm('다른 사람이 이 조사를 맡을 수 있도록 반납할까요?')) act(job, 'release', '작업을 반납했습니다.'); }}>반납</button>
-            <button disabled={busy} className="pp-small pp-danger" onClick={() => { const reason = prompt('검색에 실패한 이유를 입력하세요.')?.trim(); if (reason) act(job, 'failure', '실패 사유를 등록했습니다.', reason); }}>실패 등록</button>
-            <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'deliver', job })}>결과 납품</button>
-          </div>
-        </> : <p>다른 담당자가 조사 중입니다.</p>)}
-        {job.resultId && <div className="pp-row"><button onClick={() => go({ page: 'read', resultId: job.resultId!, title: job.title, from: 'jobs', job })}>납품 결과 보기</button></div>}
-        {job.state === 'failed' && actor.role === 'admin' && <div className="pp-row"><button onClick={() => act(job, 'retry', '대기 목록으로 되돌렸습니다.')} disabled={busy}>재배정</button></div>}
-      </article>)}
+      {data.items.length ? <WorkList>{data.items.map(job =>
+        <JobItem key={job.jobId} job={job} go={go} admin={actor.role === 'admin'} act={act} />)}</WorkList>
+        : <Empty>조회 조건에 맞는 조사 작업이 없습니다.</Empty>}
       <Pager stack={stack} update={update} next={data.nextCursor} />
     </>}</Data>
   </>;

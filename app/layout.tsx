@@ -9,6 +9,10 @@ import './portal/portal.css';
 import './portal/sign-in.css';
 import './portal/application-number.css';
 import './portal/navigation.css';
+import './portal/statistics.css';
+import './portal/administration.css';
+import './portal/api-guide.css';
+import './portal/workspace.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL(

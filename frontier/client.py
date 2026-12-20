@@ -100,7 +100,7 @@ class Client:
                 exc.close()
                 if exc.code not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
                     hint = {401: '키와 심사국을 확인하세요.', 403: '담당 권한을 확인하세요.',
-                            409: '담당권 또는 납품 상태를 다시 확인하세요.', 400: '요청 형식을 확인하세요.'}
+                            409: '작업 배정과 납품 상태를 확인하세요.', 400: '요청 형식을 확인하세요.'}
                     raise PortalError(f'HTTP {exc.code} ' + hint.get(exc.code, '포털 요청이 거절되었습니다.'), exc.code) from None
             except (URLError, HTTPException, OSError):
                 if attempt == attempts - 1:
@@ -122,40 +122,56 @@ class Client:
         return self.directory(job) / self.active(job)
 
     def claim(self, job):
-        folder = self.directory(job)
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.directory(job).mkdir(mode=0o700, parents=True, exist_ok=True)
         lease = self.api('/jobs/' + job + '/claim', {}, replay=str(uuid.uuid4()))
-        write(folder / 'lease.json', lease)
-        return self.download(job)
+        require(lease['jobId'] == job, '착수한 작업 정보가 일치하지 않습니다.')
+        return self.download(job, expected=identifier(lease['leaseId']))
 
-    def download(self, job):
-        folder = self.workspace(job)
-        folder.mkdir(mode=0o700, exist_ok=True)
+    def assigned(self, job, expected):
+        info = self.api('/jobs/' + identifier(job))
+        require(info['jobId'] == job and info['bureau'] == self.bureau and info.get('mine')
+                and info['state'] == 'in_progress' and info.get('leaseId')
+                and (expected is None or info['leaseId'] == expected), '현재 맡은 작업인지 확인하세요.')
+        return info
+
+    def download(self, job, expected=None):
+        marker = self.directory(job) / 'lease.json'
+        # A lost claim response can be recovered, but never silently switch an existing workspace.
+        previous = self.active(job) if marker.exists() else None
+        info = self.assigned(job, expected or previous)
+        lease = identifier(info['leaseId'])
+        folder = marker.parent / lease
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if lease != previous:
+            write(marker, {'jobId': job, 'leaseId': lease})
         path = '/jobs/' + job
-        info = self.api(path)
-        require(info.get('leaseId') == folder.name and info.get('mine') and info['bureau'] == self.bureau,
-                '현재 담당권을 확인하세요.')
         claims = self.api(path + '/claims')
         require(claims['claimSetId'] == info['claimSetId'], '청구범위 버전이 변경됐습니다.')
-        write(folder / 'publication.pdf', self.api(path + '/publication', pdf=True))
+        pdf = self.api(path + '/publication', pdf=True)
+        # An administrator may have recalled and reassigned the job during either download.
+        self.assigned(job, lease)
+        require(self.active(job) == lease, '작업 배정이 변경되었습니다.')
+        write(folder / 'publication.pdf', pdf)
         write(folder / 'claims.json', claims)
         write(folder / 'job.json', {k: v for k, v in info.items() if k != 'leaseId'})
         return folder
 
-    def change(self, job, action, reason='', expected=None):
+    def change(self, job, action, reason=''):
+        require(action in ('release', 'failure'), '지원하지 않는 작업입니다.')
         body = {'leaseId': self.active(job)}
-        require(expected is None or expected == body['leaseId'], '다른 담당권으로 전환되었습니다.')
         if action == 'failure':
             require(0 < len(reason.strip()) <= 500 and self.key not in reason, '키가 없는 사유를 500자 이내로 작성하세요.')
             body['reason'] = reason
         reply = self.api('/jobs/' + job + '/' + action, body)
-        if action == 'renew':
-            write(self.directory(job) / 'lease.json', reply)
-        return {'jobId': job, 'state': reply['state'], 'expiresAt': reply.get('expiresAt')}
+        return {'jobId': job, 'state': reply['state']}
 
     def submit(self, job, file=None, check_only=False, expected=None):
         folder = self.workspace(job)
-        require(expected is None or expected == folder.name, '다른 담당권으로 전환되었습니다.')
+        require(expected is None or expected == folder.name, '작업 배정이 변경되었습니다.')
+        if file:
+            source = Path(file).resolve()
+            require(not source.is_relative_to(self.output) or source.is_relative_to(folder),
+                    '이전 작업 폴더의 결과는 사용할 수 없습니다.')
         payload = read(file or folder / 'result.json')
         validate(payload, read(folder / 'job.json'), read(folder / 'claims.json'))
         body = {'leaseId': folder.name, 'payload': payload}
@@ -222,24 +238,12 @@ def validate(payload, job, claims):
 
 def run_plugin(client, job, folder, program):
     # Only an operator-selected local program is executed. No portal credential in its environment.
+    require(client.workspace(job) == folder, '작업 배정이 변경되었습니다.')
     env = {k: v for k, v in os.environ.items() if k.upper() != KEY_ENV}
-    expires = read(folder.parent / 'lease.json').get('expiresAt')
-    if expires and (datetime.fromisoformat(expires.replace('Z', '+00:00')) - datetime.now(timezone.utc)).total_seconds() < 45:
-        client.change(job, 'renew', expected=folder.name)
-    with subprocess.Popen([sys.executable, str(program), str(folder)], cwd=folder, env=env,
-                          shell=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL) as child:
-        try:
-            while True:
-                try:
-                    status = child.wait(timeout=25)
-                    break
-                except subprocess.TimeoutExpired:
-                    client.change(job, 'renew', expected=folder.name)
-            require(status == 0, '로컬 검색 프로그램이 실패했습니다.')
-        finally:
-            if child.poll() is None:
-                child.kill()
+    child = subprocess.run([sys.executable, str(program), str(folder)], cwd=folder, env=env,
+                           shell=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+    require(child.returncode == 0, '로컬 검색 프로그램이 실패했습니다.')
 
 
 def process(client, args):
@@ -264,6 +268,7 @@ def process(client, args):
     else:
         run_plugin(client, job, folder, program)
     if not demo and not args.submit:
+        client.assigned(job, folder.name)
         client.submit(job, check_only=True, expected=folder.name)
         return {'jobId': job, 'review': str(folder / 'result.json')}
     return client.submit(job, expected=folder.name)
@@ -279,7 +284,7 @@ def main():
     listing.add_argument('--state', default='queued')
     listing.add_argument('--model', default='')
     listing.add_argument('--cursor', default='')
-    for name in ('claim', 'download', 'renew', 'release', 'failure', 'submit', 'validate'):
+    for name in ('claim', 'download', 'release', 'failure', 'submit', 'validate'):
         sub = commands.add_parser(name)
         sub.add_argument('job')
         if name == 'failure':
@@ -307,7 +312,7 @@ def main():
         result = {'jobId': args.job, 'directory': str(folder)}
     elif command in ('validate', 'submit'):
         result = client.submit(args.job, args.file, command == 'validate')
-    elif command in ('renew', 'release', 'failure'):
+    elif command in ('release', 'failure'):
         result = client.change(args.job, command, getattr(args, 'reason', ''))
     elif command == 'run' and args.poll:
         require(args.submit and not args.job and args.poll >= 10, '반복 실행은 --model, --submit, 10초 이상의 대기 간격이 필요합니다.')
@@ -325,7 +330,7 @@ if __name__ == '__main__':
     try:
         main()
     except KeyboardInterrupt:
-        sys.exit('중단했습니다. 미완료 작업은 반납하거나 갱신하세요.')
+        sys.exit('중단했습니다. 계속하지 않을 작업은 release로 반납하세요.')
     except PortalError as error:
         sys.exit(str(error))
     except (OSError, ValueError, KeyError, TypeError):

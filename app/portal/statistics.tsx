@@ -1,0 +1,181 @@
+import { useState, type ReactNode } from 'react';
+import AppIcon from '@/app/components/app-icon';
+import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
+import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
+import { call, Data, Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
+import { applicationTable, percent, reportTables, tableRows, type Applications, type Progress, type Stats, type Table } from './statistics-report';
+import type { Actor, Go } from './types';
+
+function Metrics({ stats: s }: { stats: Progress }) {
+  const metrics = [
+    ['참여 심사관', s.participants + '명', s.participants ? '1인당 ' + (s.requests / s.participants).toFixed(1) + '건' : ''],
+    ['조사 의뢰', s.requests + '건', '납품 문헌 ' + s.documents + '건'],
+    ['AI 납품 완료 / 대상', s.delivered + ' / ' + s.jobs + '건', '납품률 ' + percent(s.delivered, s.jobs)],
+    ['평가 완료', s.complete + '건', '완료율 ' + percent(s.complete, s.requests)],
+  ];
+  return <dl className="pp-stat-metrics">
+    {metrics.map(([name, value, hint]) => <div key={name}><dt>{name}</dt><dd>{value}<small>{hint}</small></dd></div>)}
+  </dl>;
+}
+
+export function OperationsSummary({ go }: { go: Go }) {
+  const { bureau, revision, discard, refresh, busy } = usePortal();
+  const { data, error } = useData<Progress>(bureau, '/stats/monthly?summary=1', revision);
+  if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)}
+    <button onClick={() => { if (discard()) refresh(); }}>다시 시도</button></div>;
+  if (!data) return <div role="status" className="pp-wait">운영 현황을 불러오고 있습니다.</div>;
+  return <section className="pp-operation" aria-label="운영 현황">
+    <div className="pp-head">
+      <h2>{bureau} 운영 현황 <small>전체 기간</small></h2>
+      <button className="pp-small" disabled={busy} onClick={() => go({ page: 'stats' })}>상세 통계<AppIcon name="arrow-right" size={17} /></button>
+    </div>
+    <Metrics stats={data} />
+  </section>;
+}
+
+function Grid({ table }: { table: Table }) {
+  if (!table.rows.length) return <Empty>집계할 자료가 없습니다.</Empty>;
+  const cells = (row: (string | number)[]) => row.map((value,i) =>
+    i === 0 ? <th key={i} scope="row">{value}</th> : <td key={i}>{value}</td>);
+  return <div className="pp-table" role="region" aria-label={table.name} tabIndex={0}>
+    <table>
+      <thead><tr>{table.columns.map(col => <th key={col} scope="col">{col}</th>)}</tr></thead>
+      <tbody>{table.rows.map((row,i) => <tr key={i}>{cells(row)}</tr>)}</tbody>
+      {table.total && <tfoot><tr>{cells(table.total)}</tr></tfoot>}
+    </table>
+  </div>;
+}
+
+function Panel({ table, children }: { table: Table; children?: ReactNode }) {
+  return <section className="pp-stat-panel">
+    <header className="pp-head"><h2>{table.name}</h2>{children}</header>
+    <Grid table={table} />
+  </section>;
+}
+
+const applicationPath = (filter: string, page: number) =>
+  '/stats/monthly?' + (filter && filter + '&') + 'detail=applications&page=' + page;
+
+function ProgressDetails({ stats: s, accounts, filter }: { stats: Stats; accounts: Table; filter: string }) {
+  const [applications, setApplications] = useState(false);
+  const [page, setPage] = useState(1);
+  return <section className="pp-stat-panel">
+    <header className="pp-head">
+      <div><h2>진행 상세</h2>
+        <small>미평가 {s.requests - s.complete - s.evaluating}건 · 평가 중 {s.evaluating}건 · 평가 완료 {s.complete}건</small>
+      </div>
+      <div className="pp-stat-switch" role="group" aria-label="진행 상세 보기">
+        <button className="pp-small" aria-pressed={!applications} onClick={() => setApplications(false)}>계정별 진행</button>
+        <button className="pp-small" aria-pressed={applications} onClick={() => setApplications(true)}>출원별 AI 문헌 평가</button>
+      </div>
+    </header>
+    {!applications ? <Grid table={accounts} /> :
+      <Data<Applications> path={applicationPath(filter, page)}>{result => <>
+        <Grid table={applicationTable(result.items)} />
+        {(result.hasMore || page > 1) && <div className="pp-row pp-pager">
+          <button disabled={page === 1} onClick={() => setPage(page - 1)}>이전</button>{page}
+          <button disabled={!result.hasMore} onClick={() => setPage(page + 1)}>다음</button>
+        </div>}
+      </>}</Data>}
+  </section>;
+}
+
+async function download(bureau: string, filter: string, s: Stats, scope: string, tables: Table[]) {
+  const destination = await chooseSaveFile('조사통계_' + scope + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
+  if (!destination) return;
+  const sheets: ExportSheet[] = [{ name: '운영 현황', rows: [
+    ['항목', '집계'], ['조회 범위', scope], ['조회 시각', timeText(s.asOf)], ['참여 심사관', s.participants],
+    ['조사 의뢰', s.requests], ['납품 문헌', s.documents], ['AI 작업', s.jobs], ['납품', s.delivered],
+    ['조사 중', s.inProgress], ['실패', s.failed], ['일부 납품', s.partial], ['납품 완료 의뢰', s.fullyDelivered],
+    ['평가 완료 의뢰', s.complete], ['의뢰 완료율', percent(s.complete, s.requests)], ['납품 후 평가율', percent(s.complete, s.fullyDelivered)],
+  ] }];
+  for (const table of tables) if (table.rows.length) sheets.push({ name: table.name, rows: tableRows(table) });
+  if (s.accounts) {
+    const items: Applications['items'] = [];
+    for (let page = 1; ; page++) {
+      const data = await call<Applications>(bureau, applicationPath(filter, page));
+      items.push(...data.items);
+      if (!data.hasMore) break;
+    }
+    if (items.length !== s.jobs) throw new Error('조회 중 작업 수가 변경됐습니다. 통계를 다시 조회한 뒤 저장하세요.');
+    const table = applicationTable(items);
+    sheets.push({ name: table.name, rows: tableRows(table) });
+  }
+  await writeChosenFile(destination, await createWorkbookBlob(sheets));
+}
+
+function exportCsv(table: Table) {
+  const csv = tableRows(table).map(row => row.map(cell => {
+    const text = String(cell).replace(/"/g, '""');
+    return '"' + (/^[=+@-]/.test(text) ? "'" : '') + text + '"';
+  }).join(',')).join('\r\n');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob(['\ufeff', csv], { type:'text/csv;charset=utf-8' }));
+  link.download = '모델별_조사통계.csv';
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+function Report({ stats: s, filter }: { stats: Stats; filter: string }) {
+  const { bureau, busy, run } = usePortal();
+  const params = new URLSearchParams(filter);
+  const all = params.get('all') === '1';
+  const scope = [all ? '전체 심사국' : bureau, params.get('month') || '전체 기간', params.get('division'), params.get('examiner'),
+    params.get('model'), params.get('cpc')].filter(Boolean).join(' · ');
+  const tables = reportTables(s, all);
+  return <div className="pp-stat-report">
+    <div className="pp-head">
+      <strong>{scope}</strong>
+      <div className="pp-row pp-stat-actions">
+        <button className="pp-small pp-stat-print" disabled={!s.jobs || busy} onClick={() => window.print()}>보고서 출력</button>
+        <button className="pp-small" disabled={!s.jobs || busy}
+          onClick={() => run(() => download(bureau, filter, s, scope, Object.values(tables)))}>
+          <AppIcon name="document-download" size={18} />현재 범위 엑셀 저장
+        </button>
+      </div>
+    </div>
+    <Metrics stats={s} />
+    {!s.requests ? <Empty>해당 조건에 맞는 의뢰가 없습니다.</Empty> : <>
+      <div className="pp-stat-status">
+        <span>조사 중 <b>{s.inProgress}건</b></span><span>조사 실패 <b>{s.failed}건</b></span>
+        <span>일부 납품 <b>{s.partial}건</b></span><span>납품 완료 <b>{s.fullyDelivered}건 ({percent(s.fullyDelivered, s.requests)})</b></span>
+        <span>납품 후 평가율 <b>{percent(s.complete, s.fullyDelivered)}</b></span>
+      </div>
+      {s.divisions && <Panel table={tables.groups} />}
+      <div className="pp-stat-pair"><Panel table={tables.performance} /><Panel table={tables.distribution} /></div>
+      {s.accounts && <ProgressDetails stats={s} accounts={tables.accounts} filter={filter} />}
+      <Panel table={tables.models}><button className="pp-small" onClick={() => exportCsv(tables.models)}>CSV 내려받기</button></Panel>
+      {[tables.paired, tables.versions, tables.ranks].map(table => table.rows.length > 0 && <Panel key={table.name} table={table} />)}
+    </>}
+  </div>;
+}
+
+export function Statistics({ actor }: { actor: Actor }) {
+  const { bureau, busy, revision, refresh } = usePortal();
+  const [filter, setFilter] = useState('');
+  const { data, error } = useData<Stats>(bureau, '/stats/monthly' + (filter && '?' + filter), revision);
+  const admin = actor.role === 'admin';
+  const apply = (next: string) => next === filter ? refresh() : setFilter(next);
+  return <div className="pp-stat">
+    <Heading title="조사 통계" />
+    <form className="pp-tools" onReset={() => apply('')} onSubmit={e => {
+      e.preventDefault();
+      const query = new URLSearchParams();
+      for (const [key, value] of new FormData(e.currentTarget)) if (String(value).trim()) query.set(key, String(value).trim());
+      apply(query.toString());
+    }}>
+      {admin && bureau !== '샘플' && <label>범위<select name="all"><option value="">{bureau}</option><option value="1">전체 심사국</option></select></label>}
+      <label>신청월<input type="month" name="month" /></label>
+      <label>심사과<input name="division" list="pp-stat-divisions" placeholder="전체" /></label>
+      <datalist id="pp-stat-divisions">{Array.from(new Set(data?.divisions?.map(d => d.division))).map(d => <option key={d}>{d}</option>)}</datalist>
+      {admin && <label>심사관 ID<input name="examiner" placeholder="전체" list="pp-stat-users" /></label>}
+      <datalist id="pp-stat-users">{Array.from(new Set(data?.accounts?.map(a => a.examiner))).map(a => <option key={a}>{a}</option>)}</datalist>
+      <label>AI 모델<input name="model" list="pp-stat-models" placeholder="전체" /></label>
+      <datalist id="pp-stat-models">{data?.models.map(m => <option key={m.model} value={m.model}>{modelText(m.model)}</option>)}</datalist>
+      <label>CPC<input name="cpc" placeholder="전체" /></label>
+      <div className="pp-row"><button disabled={busy} className="pp-primary">조회</button><button type="reset" disabled={busy}>초기화</button></div>
+    </form>
+    {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
+      : data ? <Report filter={filter} stats={data} /> : <div role="status" className="pp-wait">통계를 집계하고 있습니다.</div>}
+  </div>;
+}

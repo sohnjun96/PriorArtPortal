@@ -14,7 +14,7 @@ export type RequestRow = {
   cpc?: string[]; versionLabel?: string; evaluationState?: 'waiting' | 'pending' | 'partial' | 'complete';
 };
 export type Job = Omit<RequestRow, 'jobs' | 'canCancel' | 'evaluationState'> & {
-  jobId: string; model: string; mine: boolean; leaseId?: string; expiresAt?: string;
+  jobId: string; model: string; mine: boolean; leaseId?: string; assignmentRevision?: number;
   resultId?: string; evaluated: boolean; version?: number; failureReason?: string; maxCitations: number;
 };
 export type Citation = {

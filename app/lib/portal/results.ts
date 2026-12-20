@@ -60,7 +60,7 @@ export async function deliver(c:Ctx,jobId:string,edit=false) {
         (SELECT 1 FROM portal_evaluations WHERE result_id=portal_jobs.result_id)`,
         resultVersionId,row.id,row.revision,c.actor.id)
       : c.sql(`UPDATE portal_jobs SET result_id=?,state='delivered',lease=NULL,expires=NULL,version=1,revision=revision+1
-        WHERE id=? AND revision=? AND state='in_progress' AND assignee=? AND lease=? AND expires>strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+        WHERE id=? AND revision=? AND state='in_progress' AND assignee=? AND lease=?`,
         resultVersionId,row.id,row.revision,c.actor.id,row.lease);
     return {statements:[update,c.guard(),
       c.sql('INSERT INTO portal_results VALUES(?,?,?,?,?,?,?,?,?,?)',resultVersionId,row.id,version,c.actor.id,deliveredAt,

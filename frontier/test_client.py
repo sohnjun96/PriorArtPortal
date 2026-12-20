@@ -26,6 +26,57 @@ class ClientTest(unittest.TestCase):
         write(self.folder / 'claims.json', {'claimSetId': 'demo-set', 'claims': [{'number': 1}]})
         generate(self.folder)
 
+    def assignment(self, lease):
+        return dict(read(self.folder / 'job.json'), jobId=self.job, state='in_progress', mine=True, leaseId=lease)
+
+    def test_reclaim_isolates_previous_report_and_input_files(self):
+        new = str(uuid.uuid4())
+        info = self.assignment(new)
+        old_report = self.folder / 'result.json'
+        previous = old_report.read_bytes()
+        marker = {'jobId': self.job, 'leaseId': new}
+        with patch.object(self.pc, 'api', side_effect=[marker, info, read(self.folder / 'claims.json'),
+                                                       b'%PDF-new', info]):
+            workspace = self.pc.claim(self.job)
+        self.assertEqual(workspace.name, new)
+        self.assertEqual(read(workspace.parent / 'lease.json'), marker)
+        self.assertNotIn('leaseId', read(workspace / 'job.json'))
+        self.assertEqual((workspace / 'publication.pdf').read_bytes(), b'%PDF-new')
+        self.assertFalse((workspace / 'result.json').exists())
+        self.assertEqual(previous, old_report.read_bytes())
+        with patch.object(self.pc, 'api') as send:
+            with self.assertRaises(PortalError):
+                self.pc.submit(self.job, file=old_report)
+            with self.assertRaises(PortalError):
+                self.pc.submit(self.job, expected=self.lease)
+            send.assert_not_called()
+
+    def test_recover_lost_claim_response(self):
+        (self.folder.parent / 'lease.json').unlink()
+        info = self.assignment(self.lease)
+        with patch.object(self.pc, 'api', side_effect=[info, read(self.folder / 'claims.json'),
+                                                       b'%PDF-recovered', info]):
+            self.assertEqual(self.pc.download(self.job), self.folder)
+        self.assertEqual(self.pc.active(self.job), self.lease)
+        self.assertTrue(self.pc.submit(self.job, check_only=True)['validated'])
+
+    def test_recall_prevents_stale_download(self):
+        original = read(self.folder / 'claims.json')
+        other = self.assignment(str(uuid.uuid4()))
+        for replies in ([other], [self.assignment(self.lease), dict(original, claims=[]), b'%PDF-stale', other]):
+            with patch.object(self.pc, 'api', side_effect=replies), self.assertRaises(PortalError):
+                self.pc.download(self.job)
+            self.assertEqual(self.pc.active(self.job), self.lease)
+            self.assertEqual(read(self.folder / 'claims.json'), original)
+            self.assertFalse((self.folder / 'publication.pdf').exists())
+
+    def test_release_and_failure_use_current_assignment(self):
+        for action, state in [('release', 'queued'), ('failure', 'failed')]:
+            with patch.object(self.pc, 'api', return_value={'state': state}) as send:
+                result = self.pc.change(self.job, action, '공보 판독 실패')
+                self.assertEqual(result, {'jobId': self.job, 'state': state})
+                self.assertEqual(send.call_args.args[1]['leaseId'], self.lease)
+
     def test_retry(self):
         with patch.object(self.pc.http, 'open', side_effect=[TimeoutError(), io.BytesIO(b'{}'), io.BytesIO(b'{}')]) as send, patch('client.time.sleep'):
             self.pc.submit(self.job)
@@ -61,5 +112,6 @@ class ClientTest(unittest.TestCase):
     def test_child_has_no_portal_key(self):
         program = self.folder / 'worker.py'
         program.write_text("import os, sys\nsys.exit(int('PRIOR_ART_API_KEY' in os.environ))", encoding='utf8')
-        with patch.dict(os.environ, {KEY_ENV: self.key}):
+        with patch.dict(os.environ, {KEY_ENV: self.key}), patch.object(self.pc, 'api') as send:
             run_plugin(self.pc, self.job, self.folder, program)
+            send.assert_not_called()

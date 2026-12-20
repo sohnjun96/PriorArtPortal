@@ -1,8 +1,6 @@
 // Start Pages with an isolated local D1, then set PORTAL_TEST_URL to its loopback origin.
-// Optional: set PORTAL_TEST_D1 to that Miniflare D1's .sqlite file (Node 22.13+) to simulate expiry.
 import assert from 'node:assert/strict';
 import { randomInt, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import JSZip from 'jszip';
 
 const base = new URL(process.env.PORTAL_TEST_URL || 'http://invalid');
@@ -12,7 +10,6 @@ const bureau = '샘플';
 const division = '샘플심사과';
 const policyPath = '/admin/bureaus/' + encodeURIComponent(bureau) + '/policy';
 const success = [200, 201, 204];
-const d1File = process.env.PORTAL_TEST_D1;
 
 // vinext's development server injects client CSS dynamically. The built Pages
 // document must ship those styles in its initial response as well.
@@ -40,7 +37,8 @@ async function verifyPageStyles() {
     assert.match(result.headers.get('Content-Type'), /^text\/css/i);
     return result.text();
   }));
-  for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown']) {
+  for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown',
+    'pp-admin-panel', 'pp-stat-metrics', 'pp-api']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
   }
   console.log('Passed initial Pages document and portal stylesheet checks.');
@@ -158,34 +156,35 @@ async function checkLastSlot(limit) {
   console.log('Passed simultaneous requests for the final quota slot.');
 }
 
-async function checkExpiredLease(pc, ownerId, staffId, job) {
-  if (!d1File || !existsSync(d1File)) {
-    console.log('Skipped simulated expiry; set PORTAL_TEST_D1 to the isolated local D1 file to run this check.');
-    return;
-  }
-  assert.match(d1File, /[/\\]miniflare-D1DatabaseObject[/\\][a-f\d]+\.sqlite$/i);
-  const { DatabaseSync } = await import('node:sqlite');
+async function checkRecall(pc, job, scope) {
   const path = '/jobs/' + job.jobId;
-  const { leaseId } = await pc(path + '/claim', 'POST', {});
-  // Move only this run's lease clock. Keep policy and all pre-existing sample records untouched.
-  const db = new DatabaseSync(d1File);
-  try {
-    const updated = db.prepare(`UPDATE portal_jobs SET expires = '2000-01-01T00:00:00.000Z'
-      WHERE id = ? AND lease = ? AND assignee = ? AND state = 'in_progress'
-        AND request_id IN (SELECT id FROM portal_requests WHERE id = ? AND bureau = ? AND owner = ?)`)
-      .run(job.jobId, leaseId, staffId, job.requestId, bureau, ownerId);
-    assert.equal(updated.changes, 1, 'PORTAL_TEST_D1 must point to the isolated server database');
-  } finally { db.close(); }
+  const recall = '/admin' + path + '/recall';
+  const claim = await pc(path + '/claim', 'POST', {});
+  assert.deepEqual(Object.keys(claim).sort(), ['jobId', 'leaseId']);
+  const { leaseId } = claim;
+  const mine = await pc(path);
+  assert.ok(mine.mine && !('expiresAt' in mine) && !('assignmentRevision' in mine));
+  const status = await admin(path);
+  const version = { assignmentRevision: status.assignmentRevision };
+  assert.equal(typeof version.assignmentRevision, 'number');
+  assert.equal(status.leaseId, undefined);
+  assert.equal((await admin(scope + '&summary=1')).inProgress, 1);
+  await pc(path + '/renew', 'POST', { leaseId }, 404);
+  await other(path + '/claim', 'POST', {}, 409);
+  await other(recall, 'POST', version, 403);
+  await pc(recall, 'POST', version, 403);
+  await admin(recall, 'POST', {}, 409);
+  await admin(recall, 'POST', version);
   assert.equal((await pc(path)).state, 'queued');
-  await pc(path + '/renew', 'POST', { leaseId }, 409);
   await pc(path + '/publication', 'GET', undefined, 403);
   const staleDelivery = { leaseId, payload: payload(job) };
   await pc(path + '/results', 'POST', staleDelivery, 409);
-  const renewed = await other(path + '/claim', 'POST', {});
-  assert.ok(renewed.leaseId && renewed.leaseId !== leaseId);
+  const next = await other(path + '/claim', 'POST', {});
+  assert.ok(next.leaseId && next.leaseId !== leaseId);
+  await admin(recall, 'POST', version, 409);
   await pc(path + '/results', 'POST', staleDelivery, 409);
-  await other(path + '/release', 'POST', { leaseId: renewed.leaseId });
-  console.log('Passed expired lease denial before and after reassignment.');
+  await other(path + '/release', 'POST', { leaseId: next.leaseId });
+  console.log('Passed persistent assignment, restricted recall and protection against stale changes.');
 }
 function payload(job) {
   return { claimSetId: job.claimSetId, model: job.model, modelVersion: 'sample-v1', methodVersion: 'sample-a',
@@ -199,9 +198,13 @@ try {
   await admin('/auth/login', 'POST', { sampleRole: 'admin' });
   await checkRegistration();
   const policy = await admin(policyPath);
+  assert.ok(!('leaseMinutes' in policy));
+  const saved = await admin(policyPath, 'PUT', policy);
+  assert.deepEqual(saved, { ...policy, version: policy.version + 1 });
+  await admin(policyPath, 'PUT', policy, 409);
   const before = await admin('/stats/monthly');
   assert.ok(policy.models.length >= 2 && policy.limit >= 2 && policy.limit <= 10, 'Use an isolated D1 with the default sample policy');
-  const examinerId = await createUser(examiner);
+  await createUser(examiner);
   const staffId = await createUser(frontier);
   const otherId = await createUser(other);
   await admin('/admin/users/' + otherId + '/frontier', 'PUT', { bureaus: [bureau] });
@@ -210,11 +213,13 @@ try {
   await examiner('/me/api-keys', 'POST', { label: 'role check', admin: true }, 403);
   const grant = '/admin/users/' + staffId + '/frontier';
   await admin(grant, 'PUT', { bureaus: [bureau] });
-  const issued = await frontier('/me/api-keys', 'POST', { label: '연습 PC' });
+  const issued = await frontier('/me/api-keys', 'POST');
   assert.ok(issued.key);
+  assert.match(issued.label, /^자동화 키 [0-9A-F]{8}$/);
   const pc = client(issued.key);
   assert.ok(!JSON.stringify(await frontier('/me/api-keys')).includes(issued.key), 'API key leaked on listing');
   await pc('/admin/users', 'GET', undefined, 403);
+  await pc('/stats/monthly', 'GET', undefined, 403);
   await pc('/jobs');
   console.log('Passed session roles, single-use key display and API access controls.');
 
@@ -248,7 +253,7 @@ try {
   const oldLease = { leaseId: one.leaseId || two.leaseId };
   assert.equal((await loser(job)).leaseId, undefined);
   await loser(job + '/claims', 'GET', undefined, 403);
-  await winner(job + '/renew', 'POST', oldLease);
+  await winner(job + '/renew', 'POST', oldLease, 404);
   await winner(job + '/release', 'POST', oldLease);
   const claimKey = randomUUID();
   const { leaseId } = await pc(job + '/claim', 'POST', {}, success, claimKey);
@@ -261,7 +266,7 @@ try {
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
   assert.equal(Buffer.from(await pdf.arrayBuffer()).toString('ascii', 0, 5), '%PDF-');
   await examiner(requestPath + '/cancel', 'POST', {}, 409);
-  console.log('Passed competing claims, renew, release, stale delivery denial and approved file access.');
+  console.log('Passed competing claims, release, stale delivery denial and approved file access.');
 
   const delivery = { leaseId, payload: payload(a) };
   await pc(job + '/results', 'POST', delivery, 400, null);
@@ -294,6 +299,13 @@ try {
   await examiner(evaluate, 'PUT', { ...rating, resultVersionId: original.resultVersionId }, 409);
   await examiner(evaluate, 'PUT', rating);
   assert.equal((await examiner(evaluate)).evaluation.ratings[0].cited, null);
+  const examinerLogin = (await examiner('/me')).loginId;
+  const scope = '/stats/monthly?examiner=' + encodeURIComponent(examinerLogin);
+  const partial = await admin(scope);
+  assert.equal(partial.partial, 1);
+  assert.equal(partial.evaluating, 1);
+  assert.equal(partial.documents, 1, 'Only latest delivery counts');
+  assert.equal(partial.models.find(row => row.model === a.model).confirmed, 0);
   rating.ratings[0].cited = true;
   await examiner(evaluate, 'PUT', rating);
   assert.equal((await examiner(evaluate)).evaluation.ratings[0].cited, true);
@@ -301,7 +313,7 @@ try {
   assert.equal((await examiner(requestPath)).evaluationState, 'partial');
   console.log('Passed idempotent delivery, correction history, Markdown/ZIP, rating identity and post-evaluation lock.');
 
-  await checkExpiredLease(pc, examinerId, staffId, b);
+  await checkRecall(pc, b, scope);
   const assignment = await other(second + '/claim', 'POST', {});
   await other(second + '/failure', 'POST', { leaseId: assignment.leaseId, reason: '테스트 재배정' });
   await other('/admin' + second + '/retry', 'POST', {}, 403);
@@ -320,6 +332,37 @@ try {
   }
   await examiner('/stats/monthly', 'GET', undefined, 403);
   await frontier('/stats/monthly?all=1', 'GET', undefined, 403);
+  await frontier(scope, 'GET', undefined, 403);
+  await frontier('/stats/monthly?detail=applications', 'GET', undefined, 403);
+  const aggregate = await frontier('/stats/monthly');
+  assert.ok(!('accounts' in aggregate) && !('divisions' in aggregate));
+  const mine = await admin(scope);
+  assert.equal(mine.accounts.length, 1);
+  assert.equal(mine.accounts[0].examiner, examinerLogin);
+  assert.equal(mine.divisions.length, 1);
+  assert.equal(mine.divisions[0].division, division);
+  for (const group of [mine, mine.accounts[0], mine.divisions[0], await admin(scope + '&summary=1')]) {
+    assert.equal(group.documents, 1);
+    assert.equal(group.requests, 1, 'Cancelled requests excluded');
+    assert.equal(group.evaluated, 2, 'Include evaluated deliveries without documents');
+    assert.equal(group.utilized, Number(policy.models.length === 2));
+  }
+  const filtered = await admin(scope + '&model=' + encodeURIComponent(a.model));
+  assert.equal(filtered.jobs, 1);
+  assert.equal(filtered.complete, 1);
+  assert.equal(filtered.utilized, 1);
+  const scored = filtered.models[0];
+  assert.deepEqual([scored.higher,scored.equal,scored.lower,scored.points], [1,0,0,4]);
+  const details = await admin(scope + '&detail=applications');
+  assert.equal(details.items.length, policy.models.length);
+  assert.equal(details.items.find(row => row.model === a.model).avgScore, 4);
+  assert.equal(details.items.find(row => row.model === b.model).documents, 0);
+  assert.equal((await admin(scope + '&detail=applications&page=2')).items.length, 0);
+  await admin(scope + '&detail=applications&page=-1', 'GET', undefined, 400);
+  const empty = await admin(scope + '&month=2000-02');
+  assert.equal(empty.documents, 0);
+  assert.deepEqual(empty.accounts, []);
+  console.log('Passed private admin details, model filtering, completion, document counts and score bands.');
   const stats = await admin('/stats/monthly');
   assert.equal(stats.requests, before.requests + 1);
   assert.equal(stats.participants, before.participants + 1);

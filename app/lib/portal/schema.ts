@@ -56,9 +56,17 @@ export const PORTAL_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS portal_guard (ok INTEGER NOT NULL CONSTRAINT portal_stale CHECK(ok=1))',
 ];
 
+// Only old claims have a deadline. Both statements use portal_job_queue(state, expires).
+export const INDEFINITE_JOBS = [
+  `UPDATE portal_jobs SET state='queued',assignee=NULL,lease=NULL,expires=NULL,revision=revision+1
+    WHERE state='in_progress' AND expires<=strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+  `UPDATE portal_jobs SET expires=NULL
+    WHERE state='in_progress' AND expires IS NOT NULL`,
+];
+
 let initialized: Promise<void> | undefined;
 export async function initPortal(db: D1Database) {
-  initialized ??= db.batch(PORTAL_SCHEMA.map(sql => db.prepare(sql)))
+  initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS].map(sql => db.prepare(sql)))
     .then(() => undefined).catch(error => { initialized = undefined; throw error; });
   await initialized;
 }

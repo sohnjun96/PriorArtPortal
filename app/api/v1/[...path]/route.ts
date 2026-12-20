@@ -61,7 +61,7 @@ async function route(request:Request) {
   if (method==='POST' && path==='/applications/lookup') return lookup(c);
   if (method==='GET' && path==='/stats/monthly') return monthlyStats(c);
   if (scope==='admin') {
-    if (resource==='jobs' && action && extra==='retry' && method==='POST') return changeJob(c,action,'retry');
+    if (resource==='jobs' && action && (extra==='retry' || extra==='recall') && method==='POST') return changeJob(c,action,extra);
     if (resource==='bureaus' && action && extra==='policy' && ['GET','PUT'].includes(method)) {
       c.allow(action===encodeURIComponent(bureau) || action===bureau);
       return policyEndpoint(c);

@@ -28,15 +28,15 @@ python -X utf8 -B frontier/client.py demo --job $job
 ```powershell
 $job = Read-Host '작업 jobId'
 python -X utf8 -B frontier/client.py claim $job
-python -X utf8 -B frontier/client.py renew $job
 python -X utf8 -B frontier/client.py validate $job
 python -X utf8 -B frontier/client.py submit $job
 ```
 
 - `claim`이 출력한 폴더의 `job.json`, `claims.json`, `publication.pdf`를 검토하고 같은 폴더에 `result.json`을 UTF-8로 저장한 뒤 검증합니다. 별도 파일을 사용할 때는 검증과 납품 모두 `--file 경로`를 지정합니다.
 - `sample_agent.py`의 `payload`가 결과 형식 예시입니다. 작업의 모델과 청구범위 ID를 유지하고 검색 일시에는 시간대를 포함합니다. 특허는 `kind=patent`와 `documentNumber`를, 비특허는 `kind=npl`과 `bibliography`를 기재합니다. 순위는 1부터 연속으로 매기고 문헌 수가 `maxCitations`보다 적으면 `shortfallReason`을 적습니다.
-- 다운로드가 끊기면 `download $job`으로 복구합니다. 납품 응답이 끊기면 같은 파일로 `submit`을 재실행합니다. 동일한 담당권과 내용에 같은 요청 키를 사용하고 납품 응답은 `receipt.json`에 저장합니다.
-- `renew $job`으로 만료 전에 담당권을 연장합니다. 다른 담당자에게 돌려줄 때는 `release $job`을 실행합니다. 처리 실패를 기록할 때는 `failure $job --reason '공보 판독 실패'`처럼 민감한 정보가 없는 사유를 사용합니다.
+- 착수한 작업은 납품·반납·실패 처리 또는 관리자 회수 전까지 본인이 맡습니다. 다른 조사자가 맡도록 하려면 `release $job`을 실행합니다. 실패를 기록하려면 `failure $job --reason '공보 판독 실패'`처럼 민감한 정보가 없는 사유를 사용합니다.
+- 착수 응답이나 다운로드가 끊기면 `list --state in_progress`에서 본인의 작업을 확인하고 `download $job`으로 복구합니다. 재배정된 작업은 착수별로 폴더를 분리합니다. 이전 작업 폴더의 결과를 다시 제출하지 마세요.
+- 납품 응답이 끊기면 같은 파일로 `submit`을 다시 실행합니다. 같은 배정과 내용에 같은 요청 키를 사용하며 납품 응답은 `receipt.json`에 저장합니다.
 
 ## 로컬 Python 프로그램 연동
 
@@ -44,9 +44,9 @@ python -X utf8 -B frontier/client.py submit $job
 python -X utf8 -B frontier/client.py run --job $job --program frontier/sample_agent.py
 ```
 
-`run`은 새 작업에 착수해 신뢰하는 Python 프로그램을 실행합니다. 프로그램은 첫 인자로 받은 작업 폴더에서 입력 파일을 읽고 `result.json`을 만든 뒤 종료 코드 0을 반환해야 합니다. 남은 시간이 45초 미만이면 먼저 담당권을 갱신합니다. 실행 중에는 25초마다 갱신하고 실패하면 프로그램을 중단합니다. 포털 키를 자식 프로세스 환경에서 제거합니다. 다른 환경변수와 로컬 파일에는 접근할 수 있으므로 승인된 프로그램만 사용하세요.
+`run`은 새 작업에 착수해 로컬 Python 프로그램을 실행합니다. 프로그램은 첫 인자로 받은 작업 폴더에서 입력 파일을 읽고 `result.json`을 만든 뒤 종료 코드 0을 반환해야 합니다. 포털 키를 자식 프로세스 환경에서 제거합니다. 다른 환경변수와 로컬 파일에는 접근할 수 있으므로 승인된 프로그램만 사용하세요.
 
-기본 동작은 결과 검증 후 검토할 경로를 출력하는 것입니다. 검토 후 `submit`으로 납품합니다. 자동 납품이 승인되면 `--submit`을 추가합니다. `--job 작업ID` 대신 `--model chatgpt --submit --poll 300`을 주면 해당 모델을 순차 처리하고 대기 작업이 없으면 300초 후 재조회합니다. 오류나 중단 시 담당권 상태를 확인하세요.
+기본 동작은 결과 검증 후 검토할 경로를 출력하는 것입니다. 검토 후 `submit`으로 납품합니다. 자동 납품이 승인되면 `--submit`을 추가합니다. `--job 작업ID` 대신 `--model chatgpt --submit --poll 300`을 주면 해당 모델을 순차 처리하고 대기 작업이 없으면 300초 후 재조회합니다. 오류나 중단 시 배정 상태를 확인하세요.
 
 작업 파일은 PC에 남습니다. 접근이 제한된 폴더를 사용하고 보존 기간에 따라 정리하세요. 세션을 마치면 `Remove-Item Env:PRIOR_ART_API_KEY`를 실행하고 실습용 키는 포털에서 폐기합니다.
 
