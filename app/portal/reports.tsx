@@ -10,7 +10,7 @@ function MarkdownInput({ name, body, limit, onChange }: { name: string; body: st
   const { run, busy } = usePortal();
   return <div className="pp-stack">
     <label>{name}<textarea rows={6} required value={body} maxLength={limit} onChange={e => onChange(e.target.value)}
-      placeholder="Markdown 본문을 입력하거나 아래에서 .md 파일을 불러오세요." /></label>
+      placeholder="Markdown 본문" /></label>
     <div className="pp-row">
       <label className="pp-upload">MD 파일 불러오기
         <input type="file" accept=".md,.markdown,text/markdown" disabled={busy} onChange={e => {
@@ -112,15 +112,14 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
         <h2>{job.title}</h2>
         <p>기준일 {job.searchReferenceDate} · {job.targetClaimNumbers.length ? '제' + job.targetClaimNumbers.join(', ') + '항' : '전체 청구항'} · {job.versionLabel || job.claimSetId}</p>
         {job.searchNotes && <p>{job.searchNotes}</p>}
-        {bureau === '샘플' && !draft && <div className="pp-row"><button type="button" className="pp-small" disabled={busy} onClick={fillSample}>연습용 보고서 채우기</button>
-          <small>가상 자료로 납품과 평가를 체험할 수 있습니다.</small></div>}
+        {bureau === '샘플' && !draft && <div className="pp-row"><button type="button" className="pp-small" disabled={busy} onClick={fillSample}>연습용 보고서 채우기</button></div>}
         {!result && <div className="pp-row">담당 기한 · {timeText(expires)}
           <button className="pp-small" type="button" disabled={busy} onClick={() => run(async () => {
             const renewed = await call<{expiresAt:string}>(bureau, '/jobs/' + job.jobId + '/renew', 'POST', { leaseId: job.leaseId });
             setExpires(renewed.expiresAt);
           }, '담당 기한을 연장했습니다.')}>기한 연장</button></div>}
         <div className="pp-grid">
-          <label>실제 모델 버전<input required maxLength={120} name="modelVersion" value={modelVersion} onChange={e => setModelVersion(e.target.value)} placeholder="모델명과 버전" /></label>
+          <label>모델 버전<input required maxLength={120} name="modelVersion" value={modelVersion} onChange={e => setModelVersion(e.target.value)} /></label>
           <label>검색 방법 버전<input required maxLength={120} name="methodVersion" value={methodVersion} onChange={e => setMethodVersion(e.target.value)} placeholder="예시 · 조명 검색 v1.0" /></label>
           <label>검색 수행 시각<input required type="datetime-local" value={searched} onChange={e => setSearched(e.target.value)} /></label>
         </div>
@@ -140,11 +139,10 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
             rank: citations.length + 1, localKey: crypto.randomUUID(), kind: 'patent', title: '', reportMd: '',
           }])}>+ 선행문헌 추가</button>
           <label>{citations.length ? '문헌 수 미달 사유' : '유효 문헌이 없는 이유'}
-            <textarea required maxLength={1000} rows={2} name="reason" value={reason} onChange={e => setReason(e.target.value)} placeholder="검색 범위와 미달 사유를 작성하세요." />
+            <textarea required maxLength={1000} rows={2} name="reason" value={reason} onChange={e => setReason(e.target.value)} placeholder="검색 범위와 사유" />
           </label>
         </>}
-        <div className="pp-head"><p>납품 후 심사관이 보고서를 열람할 수 있습니다.</p>
-          <button type="submit" disabled={busy} className="pp-primary">{result ? '수정본 납품' : '납품 완료'}</button></div>
+        <button type="submit" disabled={busy} className="pp-primary pp-submit">{result ? '수정본 납품' : '납품 완료'}</button>
       </section>
     </form>
   </>;
@@ -171,7 +169,7 @@ function Evaluate({ result, current }: { result: Result; current: Evaluation | n
     }, '평가를 저장했습니다.');
   }}>
     <h2>심사관 평가</h2>
-    {citations.length > 0 && <p>인용 여부와 품질을 각각 평가하세요. 3점은 기존 인용문헌의 평균 수준입니다.</p>}
+    {citations.length > 0 && <small>3점은 기존 인용문헌의 평균 수준입니다.</small>}
     {citations.map(c => {
       const previous = current?.ratings.find(r => r.citationId === c.citationId);
       return <fieldset key={c.citationId} className="pp-citation pp-stack">

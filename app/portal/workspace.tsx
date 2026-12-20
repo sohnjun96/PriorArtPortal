@@ -14,7 +14,7 @@ export function NewRequest({ go }: { go: Go }) {
   const set = lookup?.claimSets[index];
   const [token, resetToken] = useState('');
   return <>
-    <Heading title="조사 의뢰" info="출원정보를 조회한 뒤 조사할 청구범위를 확인하세요.">
+    <Heading title="조사 의뢰">
       <button disabled={busy} onClick={() => go({ page: 'requests' })}>목록으로</button>
     </Heading>
     <section className="pp-card pp-stack">
@@ -33,7 +33,7 @@ export function NewRequest({ go }: { go: Go }) {
           setNum('10-2024-' + String(Math.floor(Math.random() * 9999999) + 1).padStart(7, '0'));
         }}>다른 연습 번호</button>}
       </form>
-      <p>{bureau === '샘플' ? '이미 의뢰한 번호라면 다른 연습 번호로 조회하세요. 모든 번호에 가상 자료를 사용합니다.' : '공개된 출원만 의뢰할 수 있습니다. 하이픈 없이 숫자만 입력해도 됩니다.'}</p>
+      {bureau !== '샘플' && <small>공개된 출원만 의뢰할 수 있습니다.</small>}
     </section>
     {lookup && <form className="pp-card pp-stack" onSubmit={e => {
       e.preventDefault();
@@ -60,23 +60,23 @@ export function NewRequest({ go }: { go: Go }) {
       {lookup.history.length > 0 && <details><summary>행정처리 이력 {lookup.history.length}건</summary>
         {lookup.history.map((event, i) => <p key={i}>{event.date} · {event.title}</p>)}
       </details>}
-      {lookup.warnings.map((text, i) => <div className="pp-hint" key={i}>{text}</div>)}
+      {bureau !== '샘플' && lookup.warnings.map((text, i) => <div className="pp-hint" key={i}>{text}</div>)}
       {set ? <>
         <label>조사 대상 청구범위<select value={index} onChange={e => { setIndex(Number(e.target.value)); setSelected([]); }}>
           {lookup.claimSets.map((s, i) => <option key={s.claimSetId} value={i}>{s.versionLabel} · {s.sourceDate} · {s.claims.length}개 항</option>)}
         </select></label>
         <fieldset><legend>중점 조사 청구항</legend>
-          <p>{selected.length ? selected.length + '개 항을 선택했습니다.' : '선택하지 않으면 전체 청구항을 조사합니다.'}</p>
+          <small>{selected.length ? selected.length + '개 항 선택' : '미선택 시 전체 청구항 조사'}</small>
           <div className="pp-claims">{set.claims.map(c => <label key={c.number} className="pp-check">
             <input type="checkbox" checked={selected.includes(c.number)} onChange={e => setSelected(e.target.checked ? [...selected, c.number] : selected.filter(n => n !== c.number))} />
             <span><strong>제{c.number}항</strong> {c.text}</span>
           </label>)}</div>
         </fieldset>
         <label>검색 기준일<input type="date" name="date" required defaultValue={lookup.applicationDate} />
-          <small>기본값은 출원일입니다. 우선권 주장 내역을 확인하고 필요하면 변경하세요.</small>
+          {bureau !== '샘플' && <small>기본값은 출원일입니다. 우선권을 확인하세요.</small>}
         </label>
         <label>조사 요청사항 (선택)<textarea name="notes" rows={3} maxLength={2000} placeholder="중점 조사할 기술이나 기존 검색 문헌 등" /></label>
-        <div className="pp-head"><small>조회 유효시간 · {timeText(lookup.expiresAt)}까지</small>
+        <div className="pp-head"><small>조회 만료 · {timeText(lookup.expiresAt)}</small>
           <button disabled={busy} className="pp-primary">조사 의뢰 접수</button></div>
       </> : <p>원문을 확인한 청구범위가 없어 의뢰할 수 없습니다.</p>}
     </form>}
@@ -108,13 +108,13 @@ export function Requests({ go, canRequest }: { go: Go; canRequest: boolean }) {
   const { run, busy, bureau, refresh } = usePortal();
   const [stack, update] = useState<string[]>([]);
   return <>
-    <Heading title="내 조사 의뢰" info="먼저 도착한 보고서부터 읽고 평가할 수 있습니다.">
+    <Heading title="내 조사 의뢰">
       <div className="pp-row"><button onClick={refresh} disabled={busy}>새로고침</button>{canRequest && <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'lookup' })}>새 조사 의뢰<AppIcon name="arrow-right" /></button>}</div>
     </Heading>
     <Data<{ items: RequestRow[]; used: number; limit: number; nextCursor?: string }> path={'/requests' + (stack.length ? '?cursor=' + encodeURIComponent(stack.at(-1)!) : '')}>
       {data => <>
         {canRequest ? <div className="pp-quota"><span>의뢰 한도</span><strong>{data.used} / {data.limit}건</strong><progress aria-label="의뢰 한도 사용량" value={data.used} max={data.limit || 1} /></div> :
-          <p className="pp-hint">새 조사는 내 정보에서 소속 심사국으로 이동해 의뢰할 수 있습니다.</p>}
+          <p className="pp-hint">내 정보에서 소속 심사국으로 이동해 의뢰하세요.</p>}
         {!data.items.length && <Empty>등록한 의뢰가 없습니다.{canRequest && <button onClick={() => go({ page: 'lookup' })}>첫 조사 의뢰하기</button>}</Empty>}
         {data.items.map(item => <article className="pp-card pp-stack" key={item.requestId}>
           <div className="pp-head"><CaseInfo item={item} /><div className="pp-row">
@@ -152,7 +152,7 @@ export function Jobs({ go, actor }: { go: Go; actor: Actor }) {
     refresh();
   }, success);
   return <>
-    <Heading title="조사 작업" info="모델별로 작업을 맡아 검색하고 보고서를 납품합니다.">
+    <Heading title="조사 작업">
       <form className="pp-tools" onSubmit={e => {
         e.preventDefault();
         const value = String(new FormData(e.currentTarget).get('model')).trim();

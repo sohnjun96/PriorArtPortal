@@ -18,7 +18,7 @@ type Stats = {
 
 function Credential({ label, secret, close }: { label: string; secret: string; close: () => void }) {
   const { run } = usePortal();
-  return <div className="pp-hint pp-stack"><b>{label}</b><p>지금만 확인할 수 있습니다. 안전한 곳에 보관하세요.</p>
+  return <div className="pp-hint pp-stack"><b>{label}</b><p>한 번만 표시됩니다. 안전하게 보관하세요.</p>
     <input readOnly aria-label={label} value={secret} onFocus={e => e.target.select()} autoComplete="off" />
     <div className="pp-row"><button className="pp-small" onClick={() => run(async () => {
       try { await navigator.clipboard.writeText(secret); } catch { throw new Error('입력란을 눌러 직접 복사하세요.'); }
@@ -30,7 +30,7 @@ export function Accounts() {
   const { bureau, busy, run, refresh } = usePortal();
   const [token, setToken] = useState('');
   return <>
-    <Heading title="자동화 API 키" info={bureau + '의 조사 작업에 연결할 PC별로 키를 발급하세요.'} />
+    <Heading title="자동화 API 키" />
     <section className="pp-stack pp-card">
       <form className="pp-tools" onSubmit={e => {
         e.preventDefault(); const form = e.currentTarget;
@@ -39,11 +39,14 @@ export function Accounts() {
           form.reset(); setToken(issued.key); refresh();
         });
       }}>
-        <label>키 이름<input name="label" maxLength={80} required placeholder="예시 · 1번 조사 PC" /></label>
+        <label>키 이름<input name="label" maxLength={80} required placeholder="1번 조사 PC" /></label>
         <button className="pp-primary" disabled={busy || !!token}>API 키 발급</button>
       </form>
       {token && <Credential label="새 API 키" secret={token} close={() => setToken('')} />}
-      <p>요청 시 Authorization 헤더에 Bearer 방식으로 키를 보내고, 쿼리에 bureau={bureau} 값을 포함하세요.</p>
+      <details><summary>API 연결 방법</summary>
+        <p>요청 헤더 <code>Authorization: Bearer &lt;API 키&gt;</code></p>
+        <p>쿼리 매개변수 <code>bureau={bureau}</code></p>
+      </details>
       <Data<{items: Key[]}> path="/me/api-keys">{data => data.items.length ? data.items.map(key => <div key={key.id} className="pp-line">
         <strong>{key.label}</strong><small>{timeText(key.createdAt)} 발급</small>
         <button disabled={busy} className="pp-small pp-danger" onClick={() => {
@@ -83,7 +86,7 @@ export function Profile({ actor, reload }: { actor: Actor; reload: () => void })
     <Heading title="내 정보" info={'사용자 번호 · ' + actor.id} />
     <Data<Orgs> path="/organizations">{({ items }) => <section className="pp-card pp-stack">
       <h2>{actor.bureau} · {actor.division}</h2>
-      <p>소속을 변경해도 프론티어 담당 심사국은 바뀌지 않습니다.</p>
+      {actor.role === 'frontier' && <small>소속을 변경해도 담당 심사국은 유지됩니다.</small>}
       <OrganizationForm orgs={items} actor={actor} label="소속 저장" save={org => run(async () => {
         await call(bureau, '/me/profile', 'PUT', org);
         if (org.bureau !== bureau) window.location.assign('/' + encodeURIComponent(org.bureau) + '/portal');
@@ -112,7 +115,7 @@ function PolicyEditor() {
     }, '새 의뢰부터 적용합니다.');
   }}>
     <h2>{bureau} 조사 운영 기준</h2>
-    <p>저장한 기준은 이후에 접수되는 의뢰부터 적용합니다.</p>
+    <small>새 의뢰부터 적용됩니다.</small>
     <label>AI 모델 (쉼표로 구분)<input required name="models" defaultValue={policy.models.join(', ')} /></label>
     <div className="pp-grid">
       <label>심사관별 의뢰 한도 (건)<input type="number" required name="limit" min={1} max={10000} defaultValue={policy.limit} /></label>
@@ -157,7 +160,7 @@ export function Administration() {
   const { run, bureau, refresh } = usePortal();
   const [issued, setIssued] = useState<{ user: Actor; code: string }>();
   return <>
-    <Heading title="운영 관리" info="조사 기준을 정하고 사용자별 프론티어 권한을 관리합니다." />
+    <Heading title="운영 관리" />
     <Data<Stats> path="/stats/monthly">{stats => <Metrics stats={stats} />}</Data>
     <PolicyEditor />
     <Data<Orgs> path="/organizations">{({ items }) => <section className="pp-card pp-stack">
@@ -167,7 +170,6 @@ export function Administration() {
       })} />
       {issued && <Credential label={'사용자 ' + issued.user.id + '의 개인 접속코드'} secret={issued.code} close={() => setIssued(undefined)} />}
       <h2>사용자 권한</h2>
-      <p>사용자 번호를 선택해 AI 프론티어의 담당 심사국을 지정하거나 회수하세요.</p>
       <Data<{items: Actor[]}> path="/admin/users">{data => data.items.map(user => <Permissions key={user.id} user={user} orgs={items} />)}</Data>
     </section>}</Data>
   </>;
@@ -203,7 +205,7 @@ export function Statistics({ actor }: { actor: Actor }) {
   const { bureau, refresh } = usePortal();
   const [filter, setFilter] = useState('');
   return <>
-    <Heading title="조사 통계" info="의뢰를 접수한 기간을 기준으로 집계합니다." />
+    <Heading title="조사 통계" />
     <form className="pp-card pp-tools" onSubmit={e => {
       e.preventDefault();
       const query = new URLSearchParams();
@@ -227,14 +229,18 @@ export function Statistics({ actor }: { actor: Actor }) {
         <Metrics stats={stats} />
         <section className="pp-card pp-stack">
           <div className="pp-head"><h2>모델별 검색 성과</h2><button className="pp-small" disabled={!rows.length} onClick={() => exportRows([columns,...rows])}>CSV 내려받기</button></div>
-          <p>{timeText(stats.asOf)} 기준 · 취소한 의뢰는 제외합니다. 의뢰 완료율은 전체 의뢰, 평가 완료율은 모두 납품된 의뢰를 기준으로 계산합니다.</p>
-          <p>문헌 인용률은 평가한 모든 문헌을, 확정분 인용률은 실제 인용 여부를 결정한 문헌을 기준으로 계산합니다. 집계 대상이 없으면 — 로 표시합니다.</p>
+          <details><summary>집계 기준 <small>· {timeText(stats.asOf)}</small></summary>
+            <p>신청월 기준으로 집계하며 취소한 의뢰는 제외합니다.</p>
+            <p>의뢰 완료율은 전체 의뢰 중, 평가 완료율은 납품이 끝난 의뢰 중 모든 평가를 마친 비율입니다.</p>
+            <p>문헌 인용률은 평가한 전체 문헌, 확정분 인용률은 인용 여부를 결정한 문헌을 기준으로 합니다.</p>
+            {!!stats.paired?.length && <p>모델 비교는 양쪽 평가가 끝난 의뢰만 포함하며 각 행은 첫 열에 표시된 모델의 성과입니다.</p>}
+            <p>집계 대상이 없으면 —로 표시합니다.</p>
+          </details>
           {!rows.length ? <Empty>집계할 자료가 없습니다.</Empty> : <div className="pp-table" tabIndex={0} role="region" aria-label="모델별 검색 성과">
             <table><thead><tr>{columns.map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
               <tbody>{rows.map((row,i) => <tr key={i}>{row.map((item,j) => <td key={j}>{item}</td>)}</tr>)}</tbody>
             </table></div>}
           {!!stats.paired?.length && <><h3>같은 의뢰에서 모델 비교</h3>
-            <p>두 모델을 함께 배정하고 양쪽 평가가 모두 끝난 의뢰만 비교합니다. 각 행의 점수와 인용률은 첫 번째 열에 표시한 모델의 성과입니다.</p>
             <div className="pp-table" tabIndex={0} role="region" aria-label="동일 의뢰별 모델 비교">
               <table><thead><tr><th>모델</th><th>비교 상대</th><th>공동 배정</th><th>양쪽 평가</th><th>제외</th><th>평가 문헌</th><th>확정분 인용률</th><th>평균 점수</th></tr></thead>
                 <tbody>{stats.paired.map((p,i) => <tr key={i}><td>{modelText(p.model)}</td><td>{modelText(p.peer)}</td>

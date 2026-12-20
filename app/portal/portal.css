@@ -58,6 +58,7 @@
 .pp button:disabled { cursor: not-allowed; opacity: .60; }
 .pp button.pp-primary { background: var(--pp-blue); color: white; border-color: var(--pp-blue); font-weight: 700; }
 .pp button.pp-primary:hover:not(:disabled) { background: #00418d; color: white; }
+.pp .pp-submit { align-self: flex-end; }
 .pp button.pp-small, .pp .pp-upload { font-size: 14px; padding: 7px 13px; min-height: 38px; }
 .pp button.pp-danger { color: #aa2c2c; border-color: #e5bcbc; }
 .pp button.pp-danger:hover:not(:disabled) { background: #fff3f3; border-color: #be4848; color: #982424; }
@@ -92,9 +93,7 @@
   background-size: auto, 26px 26px, 26px 26px;
 }
 .pp .pp-eyebrow { display: inline-block; color: var(--pp-blue); font-size: 15px; font-weight: 700; letter-spacing: .015em; }
-.pp .pp-intro .pp-eyebrow { color: #92f2dc; margin-bottom: 22px; }
-.pp .pp-intro h1 { font-size: clamp(31px, 3.3vw, 43px); letter-spacing: -.045em; line-height: 1.24; }
-.pp .pp-intro p { color: #e0eeff; margin: 20px 0 42px; font-size: 18px; line-height: 1.6; }
+.pp .pp-intro h1 { font-size: clamp(31px, 3.3vw, 43px); letter-spacing: -.045em; line-height: 1.24; margin-bottom: 36px; }
 .pp .pp-intro svg { margin: auto 0 0; width: 100%; color: #b8deff; }
 .pp .pp-stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .pp .pp-login { padding: clamp(32px,4vw,52px); justify-content: center; gap: 14px; }
@@ -104,9 +103,7 @@
 .pp .pp-role > span:first-child { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--pp-light); color: var(--pp-blue); }
 .pp .pp-role:nth-of-type(2) > span:first-child { color: #006853; background: #e0f7f0; }
 .pp .pp-role:nth-of-type(3) > span:first-child { color: #404ca5; background: #eceffd; }
-.pp .pp-role strong, .pp .pp-role small { display: block; }
 .pp .pp-role strong { font-size: 18px; }
-.pp .pp-role small { margin-top: 3px; }
 .pp .pp-sample { width: fit-content; font-size: 14px; gap: 6px; color: #006751; margin-bottom: 14px; flex-wrap: nowrap; }
 .pp .pp-head { justify-content: space-between; gap: 12px 24px; }
 .pp main > .pp-head { margin-bottom: 24px; }
@@ -200,10 +197,8 @@
   .pp .pp-welcome { grid-template-columns: 1fr; max-width: 550px; margin-top: 0; }
   .pp .pp-intro { position: relative; padding: 28px; }
   .pp .pp-intro svg { display: none; }
-  .pp .pp-intro h1 { font-size: 27px; }
+  .pp .pp-intro h1 { font-size: 27px; margin-bottom: 0; }
   .pp .pp-intro h1 br { display: none; }
-  .pp .pp-intro .pp-eyebrow { margin-bottom: 10px; }
-  .pp .pp-intro p { margin: 12px 0 0; font-size: 16px; }
   .pp .pp-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 600px) {

@@ -10,23 +10,21 @@ import { Jobs, NewRequest, Requests } from './workspace';
 import { Deliver, Read } from './reports';
 
 const roles = {
-  examiner: { label: '심사관', icon: 'document-text', detail: '조사를 의뢰하고 AI별 결과를 평가합니다.' },
-  frontier: { label: 'AI 프론티어', icon: 'search', detail: '조사를 맡고 검색 결과를 납품합니다.' },
-  admin: { label: '총괄 관리자', icon: 'chart-square', detail: '운영 기준과 사용자 권한을 관리합니다.' },
+  examiner: { label: '심사관', icon: 'document-text' },
+  frontier: { label: 'AI 프론티어', icon: 'search' },
+  admin: { label: '총괄 관리자', icon: 'chart-square' },
 } as const;
 
 function SignIn({ bureau, onSubmit, busy }: { bureau: string; onSubmit: (body: object) => void; busy: boolean }) {
   const [code, setCode] = useState('');
   const sample = bureau === '샘플';
   const login = <form className="pp-stack" onSubmit={e => { e.preventDefault(); onSubmit({ code: code.trim() }); }}>
-    <label>개인 접속코드<input type="password" required autoComplete="current-password" placeholder="발급받은 코드를 입력하세요" value={code} onChange={e => setCode(e.target.value)} /></label>
+    <label>개인 접속코드<input type="password" required autoComplete="current-password" value={code} onChange={e => setCode(e.target.value)} /></label>
     <button disabled={busy || !code.trim()} className="pp-primary">로그인<AppIcon name="arrow-right" /></button>
   </form>;
   return <div className="pp-welcome">
     <section className="pp-intro">
-      <div className="pp-eyebrow">{bureau} · {sample ? '체험 공간' : '업무 공간'}</div>
       <h1>AI 선행기술조사 <br />포털</h1>
-      <p>조사할 청구항을 선택하고,<br />AI별 선행문헌과 보고서를 확인하세요.</p>
       <svg viewBox="0 0 370 140" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
         <path d="M2 70H366M185 0v140" strokeDasharray="3 5" opacity=".4" />
         <g transform="translate(48 26)">
@@ -44,20 +42,20 @@ function SignIn({ bureau, onSubmit, busy }: { bureau: string; onSubmit: (body: o
       </svg>
     </section>
     <section className="pp-login pp-stack">
-      <h2>{sample ? '어떤 역할로 체험할까요?' : '업무 공간 로그인'}</h2>
+      <h2>{sample ? '역할 선택' : '로그인'}</h2>
       {sample ? <>
-        <p>샘플은 함께 쓰는 연습 공간입니다. 실제 업무 자료와 개인정보를 입력하지 마세요.</p>
+        <p>실제 업무 자료와 개인정보를 입력하지 마세요.</p>
         {(Object.keys(roles) as Actor['role'][]).map(role => (
           <button className="pp-role" key={role} disabled={busy} onClick={() => onSubmit({ sampleRole: role })}>
             <span><AppIcon name={roles[role].icon} size={23} /></span>
-            <span><strong>{roles[role].label}</strong><small>{roles[role].detail}</small></span><AppIcon name="arrow-right" />
+            <strong>{roles[role].label}</strong><AppIcon name="arrow-right" />
           </button>
         ))}
-        <details><summary>발급받은 접속코드로 로그인</summary>{login}</details>
+        <details><summary>접속코드로 로그인</summary>{login}</details>
       </> : <>
-        <p>관리자가 발급한 개인 접속코드로 로그인하세요.</p>{login}
-        <details><summary>접속코드가 없으신가요?</summary><p>담당 관리자에게 코드 발급을 요청하세요. 최초 관리자 코드는 Pages의 PORTAL_ADMIN_CODE에 설정합니다.</p></details>
-        <Link className="pp-text" href="/샘플/portal">샘플로 먼저 체험하기 <AppIcon name="arrow-right" size={16} /></Link>
+        {login}
+        <details><summary>접속코드 발급</summary><p>담당 관리자에게 요청하세요.</p></details>
+        <Link className="pp-text" href="/샘플/portal">샘플 체험 <AppIcon name="arrow-right" size={16} /></Link>
       </>}
     </section>
   </div>;
@@ -166,7 +164,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       <header className="pp-header"><div className="pp-inner">
         <Link href="/" className="pp-brand" onClick={e => { if (busy || !discard()) e.preventDefault(); }}><span>AI</span>선행기술조사 포털</Link>
         <div className="pp-user">
-          <b>{bureau}</b>
+          <b>{bureau === '샘플' ? '공용 샘플' : bureau}</b>
           {actor && <><span>{roles[actor.role].label}</span><button className="pp-small" onClick={signOut} disabled={busy}>{bureau === '샘플' ? '역할 변경' : '로그아웃'}</button></>}
           {!actor && <Link className="pp-text" href="/">심사국 선택</Link>}
         </div>
@@ -177,7 +175,8 @@ export default function Portal({ bureau }: { bureau: string }) {
         </button>)}
       </div></nav>}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
-        {actor && bureau === '샘플' && <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>공용 샘플입니다. 가상 자료로만 체험해 주세요.</aside>}
+        {actor && bureau === '샘플' && ['lookup', 'deliver', 'read', 'keys', 'admin'].includes(view.page) &&
+          <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
       </main>
       {(busy || notice) && <aside className={'pp-message' + (notice?.failed ? ' is-error' : '')} role={notice?.failed ? 'alert' : 'status'}>
