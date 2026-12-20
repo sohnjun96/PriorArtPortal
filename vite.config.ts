@@ -5,11 +5,7 @@ import { defineConfig } from 'vite';
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === 'seatbelt';
 
-export default defineConfig(async ({ mode }) => {
-  if (mode === 'production') {
-    process.env.NEXT_PUBLIC_SITE_URL ??= 'https://prior-art-portal.sohnjun96.workers.dev';
-  }
-
+export default defineConfig(async () => {
   // Keep Wrangler and Miniflare state project-local. These are non-secret tool
   // settings; application environment belongs in ignored `.env*` files.
   process.env.WRANGLER_WRITE_LOGS ??= 'false';
@@ -31,6 +27,7 @@ export default defineConfig(async ({ mode }) => {
           ? { path: process.env.PATENT_DEV_STATE_PATH }
           : true,
         viteEnvironment: { name: 'rsc', childEnvironments: ['ssr'] },
+        configPath: 'wrangler.vite.jsonc',
       }),
     ],
   };
