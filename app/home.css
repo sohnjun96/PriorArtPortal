@@ -1,4 +1,0 @@
-.pp .bureau-legacy { max-width: 968px; margin: 24px auto 0; text-align: center; }
-.pp .bureau-legacy summary { width: fit-content; margin-inline: auto; color: var(--pp-muted); font-weight: 500; }
-.pp .bureau-legacy nav { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px 24px; background: transparent; border: 0; }
-.pp .bureau-legacy a { color: var(--pp-blue); text-decoration: underline; text-underline-offset: 4px; }

@@ -6,7 +6,7 @@
   --pp-teal: #047562;
   --pp-light: #eef5fe;
   color: var(--pp-ink);
-  background: #f4f7fb;
+  background: var(--krds-gray-5);
   min-height: 100dvh;
   font-size: 16px;
   line-height: 1.55;
@@ -14,18 +14,11 @@
   letter-spacing: -.018em;
 }
 
-.pp .pp-inner { width: min(1112px, calc(100% - 80px)); margin-inline: auto; min-width: 0; }
+.pp .pp-inner { width: 100%; max-width: 1600px; margin-inline: auto; min-width: 0; padding: 36px 40px 64px; container-type: inline-size; }
 .pp :is(.pp-grid,.pp-row,.pp-head,.pp-tools,.pp-line,.pp-stack) > * { min-width: 0; }
-.pp .pp-inner:focus { outline: 0; }
-.pp main.pp-inner { padding-block: 36px 100px; }
-.pp .pp-header { border-top: 4px solid #0b3972; border-bottom: 1px solid var(--pp-line); background: #fff; }
-.pp-header .pp-inner, .pp .pp-head, .pp .pp-user, .pp .pp-brand, .pp .pp-row, .pp .pp-line,
+.pp main.pp-inner:focus { outline: 0; }
+.pp .pp-head, .pp .pp-row, .pp .pp-line,
 .pp .pp-tools, .pp .pp-quota, .pp .pp-sample, .pp .pp-message { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.pp-header .pp-inner { justify-content: space-between; min-height: 78px; padding-block: 12px; }
-.pp .pp-brand { font-size: 22px; font-weight: 700; letter-spacing: -.05em; gap: 10px; }
-.pp .pp-brand span { background: var(--pp-blue); color: white; width: 39px; height: 39px; border-radius: 12px 12px 12px 3px; font-size: 21px; font-weight: 700; display: grid; place-items: center; }
-.pp .pp-user { font-size: 15px; gap: 14px; color: var(--pp-muted); }
-.pp .pp-user b { color: var(--pp-blue); }
 .pp .pp-text { color: #064da2; font-weight: 700; text-decoration: underline; text-decoration-color: #91b6df; text-underline-offset: 4px; }
 .pp .pp-text:hover { color: #002d66; text-decoration-color: currentColor; }
 .pp :is(h1,h2,h3,p,dt,dd,legend,summary,fieldset) { margin: 0; }
@@ -64,16 +57,11 @@
 .pp button.pp-danger:hover:not(:disabled) { background: #fff3f3; border-color: #be4848; color: #982424; }
 .pp :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible,
 .pp .pp-upload:focus-within { outline: 3px solid #1267ce; outline-offset: 3px; }
-.pp nav { background: #fff; border-bottom: 1px solid var(--pp-line); }
-.pp nav .pp-inner { display: flex; gap: 26px; }
-.pp nav button { gap: 8px; flex-shrink: 0; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 16px 7px 13px; color: var(--pp-muted); font-size: 16px; }
-.pp nav button[aria-current] { border-color: var(--pp-blue); color: var(--pp-blue); font-weight: 700; }
-.pp nav button:focus-visible { outline-offset: -3px; }
 .pp .pp-welcome {
   display: grid;
   grid-template-columns: 46% 54%;
   max-width: 968px;
-  margin: clamp(10px, 6.5vh, 78px) auto 0;
+  margin: clamp(24px, 13vh, 160px) auto 0;
   background: white;
   border: 1px solid var(--pp-line);
   border-radius: 22px;
@@ -93,14 +81,14 @@
   background-size: auto, 26px 26px, 26px 26px;
 }
 .pp .pp-eyebrow { display: inline-block; color: var(--pp-blue); font-size: 15px; font-weight: 700; letter-spacing: .015em; }
-.pp .pp-intro h1 { font-size: clamp(31px, 3.3vw, 43px); letter-spacing: -.045em; line-height: 1.24; margin-bottom: 36px; }
+.pp .pp-intro h1 { font-size: clamp(30px, 4.4cqi, 43px); letter-spacing: -.045em; line-height: 1.24; margin-bottom: 36px; }
 .pp .pp-intro svg { margin: auto 0 0; width: 100%; color: #b8deff; }
 .pp .pp-stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .pp .pp-login { padding: clamp(32px,4vw,52px); justify-content: center; gap: 14px; }
 .pp .pp-login h2 { font-size: 25px; }
 .pp .pp-login > p { margin: -4px 0 10px; }
 .pp .pp-login .pp-head { gap: 8px; }
-.pp .pp-login .pp-text { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; }
+.pp .pp-login .pp-text { display: none; }
 .pp .pp-login .pp-stack { gap: 17px; }
 .pp .pp-login h2:focus { outline: none; }
 .pp .pp-code { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
@@ -201,10 +189,14 @@
 .pp .pp-message { position: fixed; z-index: 50; bottom: 32px; left: 50%; transform: translateX(-50%); padding: 14px 19px; border-radius: 12px; width: max-content; max-width: calc(100% - 32px); background: #10365c; color: white; box-shadow: 0 8px 30px #153a5f33; flex-wrap: nowrap; }
 .pp .pp-message.is-error { background: #922319; }
 .pp .pp-message button { color: white; background: transparent; border: 0; padding: 4px; min-height: 28px; }
-@media (max-width: 880px) {
-  .pp .pp-inner { width: calc(100% - 40px); }
-  .pp nav .pp-inner { gap: 8px; overflow-x: auto; }
-  .pp nav button { font-size: 15px; }
+@media (max-width: 1280px) {
+  .pp .pp-inner { padding: 32px 28px 48px; }
+}
+@media (max-width: 1023px) {
+  .pp .pp-inner { padding: 28px 24px 48px; }
+  .pp .pp-login .pp-text { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; }
+}
+@container (max-width: 800px) {
   .pp .pp-welcome { grid-template-columns: 1fr; max-width: 550px; margin-top: 0; }
   .pp .pp-intro { position: relative; padding: 28px; }
   .pp .pp-intro svg { display: none; }
@@ -213,14 +205,7 @@
   .pp .pp-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 600px) {
-  .pp .pp-inner { width: calc(100% - 28px); }
-  .pp main.pp-inner { padding-block: 22px 86px; }
-  .pp .pp-header .pp-inner { min-height: 62px; }
-  .pp .pp-brand { font-size: 18px; gap: 7px; }
-  .pp .pp-brand span { width: 32px; height: 32px; font-size: 17px; }
-  .pp .pp-user { font-size: 14px; gap: 10px; }
-  .pp nav button { padding: 13px 8px 10px; }
-  .pp nav button svg { display: none; }
+  .pp .pp-inner { padding: 24px 16px 64px; }
   .pp .pp-intro, .pp .pp-login { padding: 24px 19px; }
   .pp .pp-login h2, .pp h2 { font-size: 20px; }
   .pp button.pp-role { flex-direction: column; font-size: 14px; padding-inline: 6px; min-width: 78px; }
@@ -234,7 +219,6 @@
   .pp .pp-tools > button { width: 100%; }
   .pp .pp-check { font-size: 15px; }
   .pp .pp-quota progress { width: 80px; }
-  .pp .pp-user button.pp-small { min-height: 44px; }
   .pp button.pp-small, .pp .pp-upload { min-height: 44px; }
   .pp .pp-metrics dd { font-size: 22px; }
 }

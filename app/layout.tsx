@@ -4,9 +4,9 @@ import 'krds-uiux/resources/css/component/output.css';
 import './globals.css';
 import './krds-foundation.css';
 // Pages must include these styles on the first response, before client hydration.
-import './home.css';
 import './components/notice-markdown.css';
 import './portal/portal.css';
+import './portal/navigation.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL(

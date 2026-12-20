@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import Link from 'next/link';
-import AppIcon, { type AppIconName } from '@/app/components/app-icon';
-import { bureauPath, parseBureau, PUBLIC_BUREAUS, SAMPLE_BUREAU } from '@/app/lib/bureaus';
-import SignIn, { roles } from './sign-in';
+import Navigation from './navigation';
+import AppIcon from '@/app/components/app-icon';
+import { bureauPath, parseBureau, SAMPLE_BUREAU } from '@/app/lib/bureaus';
+import SignIn from './sign-in';
 import { ApiError, call, PortalContext, problem, useData } from './common';
 import type { Actor, View } from './types';
 import { Administration, Accounts, Profile, Statistics } from './management';
@@ -101,22 +101,12 @@ export default function Portal({ bureau }: { bureau: string }) {
   });
 
   let page: ReactNode;
-  const tabs: { view: View; label: string; icon: AppIconName }[] = [];
   if (!actor) {
     if (destination === null) page = <div role="alert" className="pp-hint pp-alert">소속 심사국을 확인해 주세요. <button onClick={signOut}>로그아웃</button></div>;
     else if (!error) page = <div role="status" className="pp-wait">접속 정보를 확인하고 있습니다.</div>;
     else if (error instanceof ApiError && error.status === 401) page = <SignIn onAuthenticated={signIn} clearNotice={() => setNotice(undefined)} />;
     else page = <div className="pp-hint pp-alert" role="alert">{problem(error)} <button onClick={reload}>다시 시도</button> <button onClick={signOut}>로그아웃</button></div>;
   } else {
-    const assigned = actor.role === 'admin' || actor.frontierBureaus.includes(bureau);
-    tabs.push({ view: { page: 'requests' }, label: '내 의뢰', icon: 'clipboard-list' });
-    if (assigned) tabs.push(
-      { view: { page: 'jobs' }, label: '조사 작업', icon: 'search' },
-      { view: { page: 'stats' }, label: '통계', icon: 'chart-square' },
-      { view: { page: 'keys' }, label: 'API 키', icon: 'cpu' },
-    );
-    if (actor.role === 'admin') tabs.push({ view: { page: 'admin' }, label: '운영 관리', icon: 'users' });
-    tabs.push({ view: { page: 'profile' }, label: '내 정보', icon: 'hierarchy' });
     switch (view.page) {
       case 'lookup': page = <NewRequest go={go} />; break;
       case 'jobs': page = <Jobs go={go} actor={actor} />; break;
@@ -129,40 +119,14 @@ export default function Portal({ bureau }: { bureau: string }) {
       default: page = <Requests go={go} canRequest={actor.bureau === bureau || actor.role === 'admin'} />;
     }
   }
-  const active = view.page === 'lookup' ? 'requests' : view.page === 'read' ? view.from : view.page === 'deliver' ? 'jobs' : view.page;
   return <PortalContext.Provider value={{ bureau, run, busy, revision, refresh, setDirty, discard }}>
     <div className="pp">
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
-      <header className="pp-header"><div className="pp-inner">
-        <Link href="/" className="pp-brand" onClick={e => { if (busy || !discard()) e.preventDefault(); }}><span>AI</span>선행기술조사 포털</Link>
-        <div className="pp-user">
-          {bureau !== 'portal' && <b>{bureau === SAMPLE_BUREAU ? '공용 샘플' : bureau}</b>}
-          {actor && <>
-            {actor.loginId && <strong>{actor.loginId}</strong>}
-            <span>{roles[actor.role].label}</span>
-            <button className="pp-small" onClick={signOut} disabled={busy}>
-              {bureau === SAMPLE_BUREAU && !actor.loginId ? '역할 변경' : '로그아웃'}
-            </button>
-          </>}
-          {!actor && bureau !== 'portal' && <Link className="pp-text" href="/">포털 홈</Link>}
-        </div>
-      </div></header>
-      {actor && <nav aria-label="조사 포털"><div className="pp-inner">
-        {tabs.map(t => <button key={t.label} aria-current={active === t.view.page ? 'page' : undefined} onClick={() => go(t.view)} disabled={busy}>
-          <AppIcon name={t.icon} size={19} />{t.label}
-        </button>)}
-      </div></nav>}
+      <Navigation actor={actor} view={view} go={go} signOut={signOut} />
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
-        {actor && bureau === '샘플' && ['lookup', 'deliver', 'read', 'keys', 'admin'].includes(view.page) &&
+        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin'].includes(view.page) &&
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
-        {bureau !== SAMPLE_BUREAU && !destination && <details className="bureau-legacy">
-          <summary>기존 월별 평가 업무</summary>
-          <nav aria-label="기존 월별 평가">
-            {([...PUBLIC_BUREAUS, SAMPLE_BUREAU] as const).map(name => <a key={name} href={bureauPath(name)}
-              onClick={e => { if (busy || !discard()) e.preventDefault(); }}>{name}</a>)}
-          </nav>
-        </details>}
       </main>
       {(busy || notice) && <aside className={'pp-message' + (notice?.failed ? ' is-error' : '')} role={notice?.failed ? 'alert' : 'status'}>
         {busy ? '처리하고 있습니다.' : notice?.text}

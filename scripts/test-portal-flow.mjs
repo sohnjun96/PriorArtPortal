@@ -32,7 +32,7 @@ async function verifyPageStyles() {
     assert.match(result.headers.get('Content-Type'), /^text\/css/i);
     return result.text();
   }));
-  for (const rule of ['.pp-welcome', '.pp-role', '.notice-markdown']) {
+  for (const rule of ['.pp-sidebar', '.pp-drawer', '.pp-welcome', '.pp-role', '.notice-markdown']) {
     assert.ok(css.some(text => text.includes(rule)), 'Missing portal stylesheet rule ' + rule);
   }
   console.log('Passed initial Pages document and portal stylesheet checks.');
