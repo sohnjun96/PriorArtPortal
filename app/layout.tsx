@@ -3,17 +3,21 @@ import { ErrorToastProvider } from './components/error-toast';
 import 'krds-uiux/resources/css/component/output.css';
 import './globals.css';
 import './krds-foundation.css';
+// Pages must include these styles on the first response, before client hydration.
+import './home.css';
+import './components/notice-markdown.css';
+import './portal/portal.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000',
   ),
-  title: 'AI 선행기술 검색 포털 | AI 검색 결과 평가',
-  description: '월별 대상 선정, AI 검색 결과 평가와 KIPRIS Plus 전문 PDF를 연결하는 심사 업무 공간',
+  title: 'AI 선행기술조사 포털',
+  description: '공개공보를 기준으로 조사를 의뢰하고 AI 모델별 보고서를 열람하고 평가하는 심사 업무 공간',
   openGraph: {
-    title: 'AI 선행기술 검색 포털',
-    siteName: 'AI 선행기술 검색 포털',
-    description: 'AI 검색 결과 평가 · KIPRIS Plus 전문 PDF',
+    title: 'AI 선행기술조사 포털',
+    siteName: 'AI 선행기술조사 포털',
+    description: '선행기술조사 의뢰, 모델별 조사 보고서와 문헌 평가',
     type: 'website',
     images: [
       {
@@ -26,8 +30,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'AI 선행기술 검색 포털',
-    description: 'AI 검색 결과 평가 · KIPRIS Plus 전문 PDF',
+    title: 'AI 선행기술조사 포털',
+    description: '선행기술조사 의뢰, 모델별 조사 보고서와 문헌 평가',
     images: ['/og-portal.png'],
   },
 };

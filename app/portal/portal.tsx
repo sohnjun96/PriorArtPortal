@@ -8,7 +8,6 @@ import type { Actor, View } from './types';
 import { Administration, Accounts, Profile, Statistics } from './management';
 import { Jobs, NewRequest, Requests } from './workspace';
 import { Deliver, Read } from './reports';
-import './portal.css';
 
 const roles = {
   examiner: { label: '심사관', icon: 'document-text', detail: '조사를 의뢰하고 AI별 결과를 평가합니다.' },

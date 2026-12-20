@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { PUBLIC_BUREAUS, SAMPLE_BUREAU, bureauPath } from './lib/bureaus';
 import AppIcon from './components/app-icon';
-import './home.css';
 
 export const metadata: Metadata = {
   title: '심사국 선택 | AI 선행기술조사 포털',

@@ -14,6 +14,30 @@ const policyPath = '/admin/bureaus/' + encodeURIComponent(bureau) + '/policy';
 const success = [200, 201, 204];
 const d1File = process.env.PORTAL_TEST_D1;
 
+// vinext's development server injects client CSS dynamically. The built Pages
+// document must ship those styles in its initial response as well.
+async function verifyPageStyles() {
+  const url = new URL('/' + bureau + '/portal', base);
+  const page = await fetch(url, { redirect: 'error' });
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  const links = Array.from(html.matchAll(/<link\b[^>]*>/gi), m => m[0])
+    .filter(tag => /\brel=["']stylesheet["']/i.test(tag))
+    .map(tag => new URL(/\bhref=["']([^"']+)["']/i.exec(tag)[1], url));
+  if (html.includes('/@vite/client')) return;
+  const css = await Promise.all(links.filter(link => link.origin === base.origin).map(async link => {
+    const result = await fetch(link, { redirect: 'error' });
+    assert.equal(result.status, 200);
+    assert.match(result.headers.get('Content-Type'), /^text\/css/i);
+    return result.text();
+  }));
+  for (const rule of ['.pp-welcome', '.pp-role', '.notice-markdown']) {
+    assert.ok(css.some(text => text.includes(rule)), 'Missing portal stylesheet rule ' + rule);
+  }
+  console.log('Passed initial Pages document and portal stylesheet checks.');
+}
+await verifyPageStyles();
+
 function client(key) {
   let cookie;
   return async function api(path, method = 'GET', body, expected = success, replay = randomUUID()) {
