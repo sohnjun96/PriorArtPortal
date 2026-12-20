@@ -33,6 +33,6 @@ export type Rating = { citationId: string; rank: number; cited: boolean | null; 
 export type Evaluation = { resultVersionId: string; ratings: Rating[]; comment: string };
 export type View =
   | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'admin' | 'keys' | 'profile' }
-  | { page: 'read'; resultId: string; from: 'requests' | 'jobs'; title: string; job: Job }
+  | { page: 'read'; resultId: string; from: 'requests' | 'jobs'; title: string; job: Job; jobs?: Job[] }
   | { page: 'deliver'; job: Job; result?: Result };
 export type Go = (view: View) => void;

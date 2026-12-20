@@ -24,79 +24,84 @@
   border-bottom: 1px solid var(--pp-line);
   font-weight: 700;
 }
-.pp .pp-work-list thead th:first-child { width: 205px; }
-.pp .pp-work-list thead th:nth-child(3) { width: 15%; }
+.pp .pp-work-list thead th:first-child { width: 184px; }
+.pp .pp-work-list thead th:nth-child(3) { width: 14%; }
 .pp .pp-work-list thead th:nth-child(4) { width: 122px; }
-.pp .pp-work-list thead th:last-child { width: 158px; }
-.pp .pp-work-list tbody + tbody { border-top: 1px solid var(--krds-gray-10); }
-.pp .pp-work-row { position: relative; isolation: isolate; }
-.pp .pp-work-row:is(:hover,:focus-within,:has([aria-expanded=true])) { background: var(--pp-light); }
-.pp .pp-work-title span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
+.pp .pp-work-list thead th:last-child { width: 230px; }
+.pp .pp-work-list:has(.pp-work-link) thead th:last-child { width: 158px; }
+.pp .pp-work-row + .pp-work-row { border-top: 1px solid var(--krds-gray-10); }
+.pp .pp-work-row:is(:hover,:focus-within) { background: var(--pp-light); }
 .pp .pp-work-list .pp-work-number {
-  position: static;
-  min-height: 44px;
-  border: 0;
-  padding: 0;
   font-size: 16px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--pp-blue);
   white-space: nowrap;
+}
+.pp .pp-work-list .pp-work-link {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   background: transparent;
+  color: var(--pp-blue);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-weight: 700;
 }
-.pp .pp-work-list .pp-work-number:hover:not(:disabled) { background: transparent; text-decoration: underline; }
-.pp .pp-work-number::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  transform: rotate(-45deg);
-  margin-right: 4px;
-}
-.pp .pp-work-number[aria-expanded=true]::before { transform: translateY(-2px) rotate(45deg); }
-/* Keep the number as the keyboard control while allowing a click anywhere on the row. */
-.pp .pp-work-number::after { content: ''; position: absolute; inset: 0; }
+.pp .pp-work-list .pp-work-link:hover:not(:disabled) { background: transparent; color: var(--krds-primary-80); }
 .pp .pp-work-state .pp-status { white-space: nowrap; }
-.pp .pp-work-action button { position: relative; z-index: 1; white-space: nowrap; }
-.pp .pp-work-mobile { display: none; }
-.pp .pp-work-details[hidden] { display: none; }
-.pp .pp-work-details > td { background: #f8fafd; padding: 20px 24px; }
-.pp .pp-work-details h3 { font-size: 17px; }
-.pp .pp-work-details dl {
-  margin: 12px 0 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit,minmax(min(100%,250px),1fr));
-  gap: 8px 20px;
-}
-.pp .pp-work-details dl > div { display: flex; gap: 10px; }
-.pp .pp-work-details dt { color: var(--pp-muted); min-width: 76px; }
-.pp .pp-work-details dd { min-width: 0; }
-.pp .pp-work-details p { white-space: pre-wrap; color: var(--pp-ink); font-size: 15px; }
-.pp .pp-work-details :is(p,.pp-row,.pp-work-models) { margin-top: 16px; }
-.pp .pp-work-models > div {
-  border-top: 1px solid var(--pp-line);
+.pp .pp-work-action > div, .pp .pp-work-options, .pp .pp-work-model {
   display: flex;
   align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 0;
 }
-.pp .pp-work-models > div:last-child { padding-bottom: 0; }
-.pp .pp-work-models strong { min-width: 120px; }
-.pp .pp-work-models button { margin-left: auto; }
+.pp .pp-work-mobile { display: none; }
+.pp .pp-work-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(calc(100vw - 32px), 400px);
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  padding: 22px 24px 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: white;
+  color: var(--pp-ink);
+  border: 0;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+.pp .pp-work-dialog:not([open]) { display: none; }
+.pp .pp-work-dialog::backdrop { background: #0d213d70; }
+.pp .pp-work-dialog h2 { font-size: 19px; flex: 1; }
+.pp .pp-work-dialog .pp-head > button { border: 0; padding: 8px; min-height: 40px; }
+.pp .pp-work-options { margin-top: 16px; }
+.pp .pp-work-options button { flex: 1 1 134px; }
+.pp .pp-work-request { width: min(calc(100vw - 32px), 566px); }
+.pp .pp-work-request h3 { margin-top: 8px; font-size: 18px; }
+.pp .pp-work-request dl {
+  margin: 16px 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0,1fr);
+  gap: 8px 12px;
+  font-size: 15px;
+}
+.pp .pp-work-request dt { color: var(--pp-muted); }
+.pp .pp-work-request dd { white-space: pre-wrap; }
+.pp .pp-work-model { padding: 12px 0; border-top: 1px solid var(--pp-line); }
+.pp .pp-work-model strong { flex: 1; min-width: min(100%,110px); }
+.pp .pp-work-model button { margin-left: auto; }
+.pp .pp-work-request .pp-work-options button { flex: 0 1 auto; margin-left: auto; }
 @container (max-width: 840px) {
   .pp .pp-work-list :is(table,tbody) { display: block; }
   .pp .pp-work-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pp .pp-work-row {
     display: grid;
-    grid-template-columns: minmax(0,1fr) auto;
-    grid-template-areas: "number state" "title title" "model action";
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+    grid-template-areas: "number number state" "title title title" "model action action";
     gap: 6px 12px;
     padding: 12px 18px 18px;
     align-items: center;
@@ -108,14 +113,14 @@
   .pp .pp-work-list .pp-work-state { grid-area: state; text-align: right; }
   .pp .pp-work-list .pp-work-action { grid-area: action; text-align: right; }
   .pp .pp-work-mobile { display: inline; }
-  .pp .pp-work-details:not([hidden]), .pp .pp-work-details > td { display: block; }
-  .pp .pp-work-details > td { padding: 18px; }
+  .pp .pp-work-action > div { justify-content: flex-end; }
 }
 @container (max-width: 550px) {
   .pp .pp-work-filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); width: 100%; }
   .pp .pp-work-filters label { width: 100%; grid-column: 1/-1; }
   .pp .pp-work-filters select { width: 100%; }
-  .pp .pp-work-models button { width: 100%; }
+  .pp .pp-work-dialog { padding: 16px; }
+  .pp .pp-work-model button { width: 100%; }
 }
 @container (max-width: 340px) {
   .pp .pp-work-row { padding-inline: 12px; gap: 6px; }

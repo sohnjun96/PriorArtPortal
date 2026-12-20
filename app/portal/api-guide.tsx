@@ -115,7 +115,7 @@ $list | ConvertTo-Json -Depth 6`;
     </section>
     <section className="pp-card pp-stack pp-api">
       <div className="pp-head"><h2>자동화 키로 지원하는 API</h2><span className="pp-status">{bureau} · {endpoints.length}개</span></div>
-      <p>관리자가 발급해도 해당 심사국의 조사 작업에만 사용할 수 있습니다. 의뢰 등록, 보고서 열람·평가, 통계 조회, 키·사용자 관리는 포털에 로그인한 뒤 권한에 따라 이용하세요.</p>
+      <p>자동화 키는 발급한 심사국의 AI 검색 전용입니다. 의뢰 등록, 보고서 열람·평가, 통계 조회, 키·사용자 관리는 포털에서 로그인 후 이용하세요.</p>
       <div className="pp-table" tabIndex={0} role="region" aria-label="지원 API 목록">
         <table>
           <thead><tr><th scope="col">기능</th><th scope="col">메서드</th><th scope="col">경로</th><th scope="col">사용 방법</th></tr></thead>

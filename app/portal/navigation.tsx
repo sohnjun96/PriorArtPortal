@@ -20,7 +20,7 @@ type MenuItem = { page: Exclude<View['page'], 'read' | 'deliver' | 'lookup'>; la
 function workMenu(actor: Actor, bureau: string) {
   const items: MenuItem[] = [{ page: 'requests', label: '내 의뢰', icon: 'clipboard-list' }];
   if (actor.role === 'admin' || actor.frontierBureaus.includes(bureau)) items.push(
-    { page: 'jobs', label: '조사 작업', icon: 'search' },
+    { page: 'jobs', label: 'AI 검색', icon: 'search' },
     { page: 'stats', label: '통계', icon: 'chart-square' },
     { page: 'keys', label: 'API 키', icon: 'key' },
   );

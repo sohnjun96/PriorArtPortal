@@ -38,7 +38,7 @@ async function verifyPageStyles() {
     return result.text();
   }));
   for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown',
-    'pp-admin-panel', 'pp-stat-metrics', 'pp-api']) {
+    'pp-admin-panel', 'pp-stat-metrics', 'pp-api', 'pp-reader-stage', 'pp-import', 'pp-work-dialog']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
   }
   console.log('Passed initial Pages document and portal stylesheet checks.');

@@ -13,6 +13,8 @@ import './portal/statistics.css';
 import './portal/administration.css';
 import './portal/api-guide.css';
 import './portal/workspace.css';
+import './portal/report-reader.css';
+import './portal/citation-import.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL(

@@ -11,7 +11,8 @@ import { Accounts, Profile } from './management';
 import { Administration } from './administration';
 import { Statistics } from './statistics';
 import { Jobs, NewRequest, Requests } from './workspace';
-import { Deliver, Read } from './reports';
+import { Deliver } from './reports';
+import { Read } from './report-reader';
 
 function defaultView(actor: Actor | undefined, bureau: string): View {
   if (actor?.role === 'admin') return { page: 'admin' };
@@ -112,7 +113,7 @@ export default function Portal({ bureau }: { bureau: string }) {
     switch (view.page) {
       case 'lookup': page = <NewRequest go={go} />; break;
       case 'jobs': page = <Jobs go={go} actor={actor} />; break;
-      case 'read': page = <Read view={view} go={go} />; break;
+      case 'read': page = <Read key={view.resultId} view={view} go={go} />; break;
       case 'deliver': page = <Deliver view={view} go={go} />; break;
       case 'stats': page = <Statistics actor={actor} />; break;
       case 'admin': page = <Administration go={go} />; break;

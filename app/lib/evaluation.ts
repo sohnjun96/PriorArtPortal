@@ -157,8 +157,8 @@ export function formatNonPatentCitation(document: LiteratureDocument) {
 }
 
 /** Validate every record before exposing any imported or saved document. */
-export function normalizeLiteratureDocuments(values: unknown, allowEmpty = false): LiteratureDocument[] {
-  const entries: unknown[] = Array.isArray(values) && values.length <= 7 ? values : fail('출원 1건 × AI 방식 1개당 최대 7문헌을 입력할 수 있습니다.');
+export function normalizeLiteratureDocuments(values: unknown, allowEmpty = false, max = 7): LiteratureDocument[] {
+  const entries: unknown[] = Array.isArray(values) && values.length <= max ? values : fail(`출원 1건 × AI 방식 1개당 최대 ${max}문헌을 입력할 수 있습니다.`);
   const documents = entries.map((value, index) => {
     const label = `${index + 1}번째 문헌`;
     if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${label}은 문헌 필드를 가진 객체로 입력해 주세요.`);
@@ -234,7 +234,7 @@ function hasDocumentsField(value: unknown): value is { documents: unknown } {
 }
 
 /** Find one complete result in surrounding prose without parsing nested fragments on their own. */
-function findLiteratureImport(source: string): unknown {
+export function findLiteratureImport(source: string, allowCitations = false): unknown {
   const closers: string[] = [];
   let start = 0;
   let inString = false;
@@ -276,7 +276,8 @@ function findLiteratureImport(source: string): unknown {
       catch { continue; }
       const isDocumentArray = Array.isArray(candidate) && candidate.some(entry =>
         entry !== null && typeof entry === 'object' && Object.hasOwn(entry, 'kind'));
-      if (!hasDocumentsField(candidate) && !isDocumentArray) continue;
+      const isPortal = allowCitations && candidate !== null && typeof candidate === 'object' && Object.hasOwn(candidate, 'citations');
+      if (!hasDocumentsField(candidate) && !isDocumentArray && !isPortal) continue;
       if (result !== undefined) fail('검색 결과 JSON이 여러 개 있습니다. 가져올 결과 하나만 붙여 넣어 주세요.');
       result = candidate;
     }
@@ -287,16 +288,16 @@ function findLiteratureImport(source: string): unknown {
 }
 
 /** Accept a result object or array, with optional Markdown fences and explanatory text. */
-export function parseLiteratureImport(input: string): LiteratureDocument[] {
+export function parseLiteratureImport(input: string, max = 7): LiteratureDocument[] {
   if (typeof input !== 'string' || !input.trim()) fail('자동 입력할 JSON 결과를 붙여 넣어 주세요.');
-  if (input.length > 600_000) fail('자동 입력 결과가 너무 큽니다. 최대 7문헌, 보고서별 30,000자 이내로 나누어 주세요.');
+  if (input.length > 600_000) fail(`자동 입력 결과가 너무 큽니다. 최대 ${max}문헌, 보고서별 30,000자 이내로 나누어 주세요.`);
   const source = input.trim();
   let parsed: unknown;
   try { parsed = JSON.parse(source); } catch { parsed = findLiteratureImport(source); }
   if (!Array.isArray(parsed) && (!hasDocumentsField(parsed) || Object.keys(parsed).some((key) => key !== 'documents'))) fail('자동 입력 결과는 {"documents": [...]} 형식으로 입력해 주세요.');
   const values = Array.isArray(parsed) ? parsed : (parsed as { documents: unknown }).documents;
   if (Array.isArray(values) && values.some((value) => value && typeof value === 'object' && (value as { kind?: unknown }).kind === 'legacy')) fail('자동 입력 문헌 종류는 patent 또는 non-patent로 입력해 주세요.');
-  return normalizeLiteratureDocuments(values);
+  return normalizeLiteratureDocuments(values, false, max);
 }
 
 /** Old plain citations remain readable without rewriting stored evaluation keys. */
