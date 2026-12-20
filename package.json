@@ -12,7 +12,7 @@
     "build": "vinext build",
     "start": "vinext start",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
-    "build:pages": "npm run build && node scripts/build-pages.mjs"
+    "deploy": "wrangler deploy --config dist/server/wrangler.json --no-experimental-provision"
   },
   "dependencies": {
     "fast-xml-parser": "^5.11.0",

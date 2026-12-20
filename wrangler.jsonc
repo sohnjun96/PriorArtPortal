@@ -1,17 +1,16 @@
 {
-  "name": "priorartportal",
-  "pages_build_output_dir": "./dist/pages",
+  "name": "prior-art-portal",
+  "main": "vinext/server/app-router-entry",
+  "workers_dev": true,
+  "preview_urls": false,
   "compatibility_date": "2026-05-15",
   "compatibility_flags": ["nodejs_compat"],
-  "env": {
-    "production": {
-      "vars": { "NEXT_PUBLIC_SITE_URL": "https://priorartportal.pages.dev" },
-      "d1_databases": [{
-        "binding": "DB",
-        "database_name": "prior-art-portal-db",
-        "database_id": "77534de8-e9b9-4631-9ac0-0ad5e3842fd3",
-        "migrations_dir": "migrations"
-      }]
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "prior-art-portal-db",
+      "database_id": "77534de8-e9b9-4631-9ac0-0ad5e3842fd3",
+      "migrations_dir": "migrations"
     }
-  }
+  ]
 }

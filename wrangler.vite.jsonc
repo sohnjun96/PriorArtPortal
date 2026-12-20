@@ -1,8 +1,0 @@
-{
-  // Local Vite runtime and intermediate server bundle only.
-  "name": "priorartportal",
-  "main": "vinext/server/app-router-entry",
-  "compatibility_date": "2026-05-15",
-  "compatibility_flags": ["nodejs_compat"],
-  "d1_databases": [{ "binding": "DB", "database_name": "prior-art-portal-db" }]
-}
