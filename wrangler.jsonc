@@ -1,0 +1,16 @@
+{
+  "name": "priorartportal",
+  "pages_build_output_dir": "./dist/pages",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "env": {
+    "production": {
+      "d1_databases": [{
+        "binding": "DB",
+        "database_name": "prior-art-portal-db",
+        "database_id": "77534de8-e9b9-4631-9ac0-0ad5e3842fd3",
+        "migrations_dir": "migrations"
+      }]
+    }
+  }
+}

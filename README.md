@@ -85,7 +85,7 @@ KIPRIS Plus의 특허·실용신안 데이터를 출원번호 기준으로 모�
 - 선택한 가공 데이터를 검토용 ZIP으로 다운로드
 - KRDS 디자인 원칙을 반영한 정부 서비스형 반응형 UI
 
-로그인 기능은 사용하지 않습니다. KIPRIS와 OpenAI 키는 Cloudflare Worker Secret으로만 관리하며 브라우저나 D1에 저장하지 않습니다.
+로그인 기능은 사용하지 않습니다. KIPRIS와 OpenAI 키는 Cloudflare Pages Secret으로만 관리하며 브라우저나 D1에 저장하지 않습니다.
 
 ## API 호출과 캐시
 
@@ -126,15 +126,14 @@ OPENAI_MODEL=gpt-5-mini
 
 ## Cloudflare Git 배포
 
-Cloudflare의 `Workers & Pages`에서 이 저장소를 가져오고 다음 값을 사용합니다.
+Cloudflare Pages 프로젝트 `priorartportal`은 `sohnjun96/PriorArtPortal` 저장소의 변경 사항을 자동 배포합니다.
 
 | 항목 | 값 |
 |---|---|
 | 프로덕션 브랜치 | `main` |
 | 루트 디렉터리 | `/` |
-| 빌드 명령 | `npm run build` |
-| 배포 명령 | `npm run deploy` |
-| 비프로덕션 배포 명령 | `npm run deploy:preview` |
+| 빌드 명령 | `npm run build:pages` |
+| 빌드 출력 디렉터리 | `dist/pages` |
 
 런타임 `Variables and Secrets`에 다음 값을 등록합니다.
 
@@ -142,11 +141,11 @@ Cloudflare의 `Workers & Pages`에서 이 저장소를 가져오고 다음 값�
 - Secret: `KIPRIS_SERVICE_KEY` (별도 키가 있을 때만)
 - Secret: `OPENAI_API_KEY`
 - Variable: `OPENAI_MODEL` (선택, 기본값 `gpt-5-mini`)
-- Variable: `NEXT_PUBLIC_SITE_URL`
+- 빌드 변수 `NEXT_PUBLIC_SITE_URL`에 실제 공개 주소를 지정합니다.
 
-첫 배포에서는 `DB` D1 바인딩의 `patent-examiner-db`가 자동 프로비저닝됩니다. 이미 만든 D1을 사용하면 빌드 환경변수 `CLOUDFLARE_D1_DATABASE_ID`에 데이터베이스 ID를 지정합니다. `migrations/0001_initial.sql`과 런타임 초기화가 동일한 스키마를 보장합니다.
+`wrangler.jsonc`의 `env.production`에서 전용 D1 `prior-art-portal-db`를 `DB`에 연결합니다. 새 DB를 준비할 때는 `migrations`의 SQL 파일을 번호순으로 적용합니다. 미리보기 배포에는 운영 DB를 연결하지 않으므로 DB 기능을 시험하려면 별도의 미리보기 D1이 필요합니다.
 
-`.node-version`으로 Cloudflare 빌드 환경의 Node.js를 22로 고정합니다. 빌드 후 생성되는 `dist/server/wrangler.json`이 Worker 엔트리와 정적 에셋 경로를 정의하며 `dist`는 저장소에 커밋하지 않습니다.
+`.node-version`은 Node.js 22를 지정합니다. Vite는 `wrangler.vite.jsonc`로 서버를 빌드하고, `scripts/build-pages.mjs`가 정적 파일과 Pages용 `_worker.js`를 구성합니다. 로컬 검증은 `npm run build:pages` 후 `npx wrangler pages dev dist/pages --d1 DB`로 실행합니다.
 
 ## 공개 배포 전 확인
 

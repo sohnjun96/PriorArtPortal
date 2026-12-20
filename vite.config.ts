@@ -5,19 +5,6 @@ import { defineConfig } from 'vite';
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === 'seatbelt';
 
-const localBindingConfig = {
-  main: 'vinext/server/app-router-entry',
-  compatibility_flags: ['nodejs_compat'],
-  d1_databases: [
-    {
-      binding: 'DB',
-      database_name: 'patent-examiner-db',
-      database_id: process.env.CLOUDFLARE_D1_DATABASE_ID,
-      migrations_dir: 'migrations',
-    },
-  ],
-};
-
 export default defineConfig(async () => {
   // Keep Wrangler and Miniflare state project-local. These are non-secret tool
   // settings; application environment belongs in ignored `.env*` files.
@@ -40,7 +27,7 @@ export default defineConfig(async () => {
           ? { path: process.env.PATENT_DEV_STATE_PATH }
           : true,
         viteEnvironment: { name: 'rsc', childEnvironments: ['ssr'] },
-        config: localBindingConfig,
+        configPath: 'wrangler.vite.jsonc',
       }),
     ],
   };

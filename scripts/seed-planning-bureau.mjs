@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const SAMPLE_MONTH = '2026-10';
 export const SAMPLE_BUREAU = '기획국';
-export const SAMPLE_ORIGIN = 'https://patent-examiner-mvp.sohnjun96.workers.dev';
+export const SAMPLE_ORIGIN = 'http://localhost:3000';
 export const SAMPLE_DIVISIONS = ['생활용품심사과', '식품생물자원심사과', '주거기반심사과', '가전제품심사과'];
 const USER_ALLOCATION = [[1, 1, 1, 2, 2], [3, 3, 4, 4, 5], [6, 6, 6, 7, 7], [8, 8, 9, 9, 10]];
 const GROUP_NAMES = { 'group-a': '생활용품·식품', 'group-b': '주거기반·가전제품' };
