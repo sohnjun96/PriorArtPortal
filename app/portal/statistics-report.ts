@@ -27,14 +27,18 @@ export type Table = { name: string; columns: string[]; rows: Row[]; total?: Row 
 export const percent = (part: number, total: number) => total > 0 ? (part / total * 100).toFixed(1) + '%' : '—';
 const decimal = (n: number | null, unit: string) => n == null ? '—' : n.toFixed(2) + unit;
 const done = (s: Progress) => percent(s.complete, s.requests);
-const levels = (s: Scores) => [
-  ...[s.higher, s.equal, s.lower].map(n => s.ratings ? n + ' (' + percent(n, s.ratings) + ')' : '—'),
+const levels = (s: Scores, compact: boolean) => [
+  ...[s.higher, s.equal, s.lower].map(n => !s.ratings ? '—' : compact ? n : n + ' (' + percent(n, s.ratings) + ')'),
   decimal(s.ratings ? s.points / s.ratings : null, '점'),
 ];
-const subject = (r: Division, all: boolean) => r.bureau.endsWith('납품 데모') ? '데모 · ' + r.division : all ? r.bureau + ' · ' + r.division : r.division;
-const progress = (r: Progress) => [r.participants, r.requests, r.partial, r.fullyDelivered, r.complete, done(r)];
+const subject = (r: Pick<Division, 'bureau' | 'division'>, all: boolean) => r.bureau.endsWith('납품 데모') ? '데모 · ' + r.division : all ? r.bureau + ' · ' + r.division : r.division;
+const progress = (r: Progress) => [r.requests, r.fullyDelivered, r.complete, done(r)];
+const progressColumns = ['의뢰', '납품 완료', '평가 완료', '완료율'];
 
-export function reportTables(s: Stats, all: boolean) {
+export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export' = 'export') {
+  const compact = display === 'screen';
+  const groupCounts = (r: Progress) => compact ? progress(r) : [r.participants, r.requests, r.partial, r.fullyDelivered, r.complete, done(r)];
+  const accountCounts = (r: Progress) => compact ? progress(r) : [r.requests, r.jobs, r.delivered, r.evaluated, r.complete, done(r)];
   const totals = s.models.reduce((total, m) => ({
     higher: total.higher + m.higher, equal: total.equal + m.equal, lower: total.lower + m.lower,
     points: total.points + m.points, ratings: total.ratings + m.ratings,
@@ -42,24 +46,28 @@ export function reportTables(s: Stats, all: boolean) {
   }), { higher: 0, equal: 0, lower: 0, points: 0, ratings: 0, cited: 0, confirmed: 0 });
   return {
     groups: {
-      name: '심사과별 진행', columns: ['심사과', '참여 심사관', '의뢰', '일부 납품', '납품 완료', '평가 완료', '완료율'],
-      rows: (s.divisions ?? []).map(r => [subject(r, all), ...progress(r)]),
-      total: ['전체', ...progress(s)],
+      name: '심사과별 진행',
+      columns: compact ? ['심사과', '의뢰', '납품', '평가', '완료율'] : ['심사과', '참여 심사관', '의뢰', '일부 납품', '납품 완료', '평가 완료', '완료율'],
+      rows: (s.divisions ?? []).map(r => [subject(r, all), ...groupCounts(r)]),
+      total: ['전체', ...groupCounts(s)],
     },
     performance: {
-      name: '조사 방식별 평가', columns: ['AI 모델', '문헌 수', '인용 수', '확정분 인용률', '활용률'],
+      name: compact ? 'AI 모델별 평가' : '조사 방식별 평가',
+      columns: ['AI 모델', '문헌 수', '인용 수', '확정분 인용률', '활용률'],
       rows: s.models.map(m => [modelText(m.model), m.documents, m.cited, percent(m.cited, m.confirmed), percent(m.utilized, m.evaluated)]),
       total: ['전체', s.documents, totals.cited, percent(totals.cited, totals.confirmed), percent(s.utilized, s.complete)],
     },
     distribution: {
-      name: '문헌 품질 점수 분포', columns: ['AI 모델', '우수 4~5점', '평균 3점', '미흡 1~2점', '평균 점수'],
-      rows: s.models.map(m => [modelText(m.model), ...levels(m)]),
-      total: ['전체', ...levels(totals)],
+      name: compact ? '문헌 점수 분포' : '문헌 품질 점수 분포',
+      columns: compact ? ['AI 모델', '4~5점', '3점', '1~2점', '평균'] : ['AI 모델', '우수 4~5점', '평균 3점', '미흡 1~2점', '평균 점수'],
+      rows: s.models.map(m => [modelText(m.model), ...levels(m, compact)]),
+      total: ['전체', ...levels(totals, compact)],
     },
     accounts: {
-      name: '계정별 진행', columns: ['심사과', '심사관 ID', '의뢰', 'AI 작업', '납품', '평가한 보고서', '평가 완료 의뢰', '완료율'],
-      rows: (s.accounts ?? []).map(r => [subject(r, all), r.examiner, r.requests, r.jobs, r.delivered, r.evaluated, r.complete, done(r)]),
-      total: ['전체', s.participants + '명', s.requests, s.jobs, s.delivered, s.evaluated, s.complete, done(s)],
+      name: compact ? '심사관별 진행' : '계정별 진행',
+      columns: compact ? ['심사과', '심사관 ID', ...progressColumns] : ['심사과', '심사관 ID', '의뢰', 'AI 작업', '납품', '평가한 보고서', '평가 완료 의뢰', '완료율'],
+      rows: (s.accounts ?? []).map(r => [subject(r, all), r.examiner, ...accountCounts(r)]),
+      total: ['전체', s.participants + '명', ...accountCounts(s)],
     },
     models: {
       name: '모델별 검색 성과',
@@ -75,7 +83,7 @@ export function reportTables(s: Stats, all: boolean) {
     },
     versions: {
       name: '모델 및 프롬프트 버전별 성과',
-      columns: ['모델', '모델 버전', '프롬프트 버전', '의뢰', '평가 문헌', '인용 문헌', '전체 인용률', '평균 점수'],
+      columns: ['모델', '모델 버전', '프롬프트 버전', compact ? '평가한 의뢰' : '의뢰', '평가 문헌', '인용 문헌', '전체 인용률', '평균 점수'],
       rows: s.versions.map(v => [modelText(v.model), v.modelVersion || '—', v.methodVersion || '—', v.requests, v.ratings, v.cited,
         percent(v.cited, v.ratings), decimal(v.avgScore, '점')]),
     },
@@ -87,13 +95,20 @@ export function reportTables(s: Stats, all: boolean) {
 }
 
 const jobNames: Record<string,string> = { queued: '조사 대기', in_progress: '조사 중', failed: '조사 실패', delivered: '평가 대기' };
-export function applicationTable(items: Applications['items']): Table {
+export function applicationTable(items: Applications['items'], screen?: { all: boolean }): Table {
   return {
     name: '출원별 AI 문헌 평가',
-    columns: ['출원번호', '의뢰 일시', '심사국', '심사과', '심사관 ID', '모델', '모델 버전', '프롬프트 버전', '상태', '문헌 수', '인용 수', '확정분 인용률', '평균 점수'],
-    rows: items.map(r => [numberText(r.applicationNumber), timeText(r.requestedAt), r.bureau, r.division, r.examiner,
-      modelText(r.model), r.modelVersion || '—', r.promptVersion || '—', r.evaluated ? '평가 완료' : jobNames[r.state] ?? r.state, r.documents,
-      r.confirmed ? r.cited : '—', percent(r.cited, r.confirmed), decimal(r.avgScore, '점')]),
+    columns: screen ? ['출원번호', '심사과', '심사관 ID', 'AI 모델', '상태', '문헌 수', '인용 수', '평균 점수']
+      : ['출원번호', '의뢰 일시', '심사국', '심사과', '심사관 ID', '모델', '모델 버전', '프롬프트 버전', '상태', '문헌 수', '인용 수', '확정분 인용률', '평균 점수'],
+    rows: items.map(r => {
+      const state = r.evaluated ? '평가 완료' : jobNames[r.state] ?? r.state;
+      const cited = r.confirmed ? r.cited : '—';
+      const score = decimal(r.avgScore, '점');
+      return screen
+        ? [numberText(r.applicationNumber), subject(r, screen.all), r.examiner, modelText(r.model), state, r.documents, cited, score]
+        : [numberText(r.applicationNumber), timeText(r.requestedAt), r.bureau, r.division, r.examiner, modelText(r.model),
+          r.modelVersion || '—', r.promptVersion || '—', state, r.documents, cited, percent(r.cited, r.confirmed), score];
+    }),
   };
 }
 

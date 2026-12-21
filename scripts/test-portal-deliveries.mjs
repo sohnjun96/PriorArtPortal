@@ -1,8 +1,40 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { runInThisContext } from 'node:vm';
 import { Miniflare } from 'miniflare';
+import ts from 'typescript';
 import { deliverySql } from './portal-delivery-demo.mjs';
+
+// Run the table formatter against the same sample data as the API, without a browser.
+const reportSource = await readFile('app/portal/statistics-report.ts', 'utf8');
+const reportModule = ts.transpileModule(reportSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+const report = {};
+runInThisContext('(function(require,exports){' + reportModule + '\n})')(id => {
+  assert.equal(id, './common');
+  return { modelText: String, numberText: String, timeText: String };
+}, report);
+
+function checkReport(stats, items) {
+  const screen = report.reportTables(stats, false, 'screen');
+  const full = report.reportTables(stats, false);
+  assert.deepEqual(screen.groups.total, ['전체', 10, 10, 7, '70.0%']);
+  assert.deepEqual(screen.accounts.total, ['전체', '5명', 10, 10, 7, '70.0%']);
+  assert.deepEqual(screen.performance.total, ['전체', 30, 10, '55.6%', '85.7%']);
+  assert.deepEqual(screen.distribution.total, ['전체', 10, 7, 4, '3.43점']);
+  assert.equal(full.distribution.total[1], '10 (47.6%)');
+  assert.equal(full.accounts.columns.length, 8);
+  const applications = report.applicationTable(items, { all: false });
+  const exported = report.applicationTable(items);
+  assert.equal(applications.columns.length, 8);
+  assert.equal(exported.columns.length, 13);
+  for (const table of [...Object.values(screen), ...Object.values(full), applications, exported]) {
+    for (const row of report.tableRows(table)) assert.equal(row.length, table.columns.length, table.name);
+  }
+  console.log('Passed compact statistics, weighted scores, citation denominators and full export columns.');
+}
 
 // Exercise the bundled API against an ephemeral sample D1, including the permission checks.
 const root = 'dist/pages/_worker.js';
@@ -141,6 +173,10 @@ async function checkCatalog(admin, worker) {
   }
   const stats = await admin('/stats/monthly');
   assert.equal(stats.versions.find(v => v.model===model).methodVersion,'v2');
+  // The examiner completed both jobs for one request. Count that request only once.
+  const progress = report.reportTables(stats, false, 'screen');
+  assert.deepEqual(progress.groups.total, ['전체', 2, 1, 1, '50.0%']);
+  assert.deepEqual(progress.accounts.total.slice(2), [2, 1, 1, '50.0%']);
   const query = version + '&includeDemo=1&modelVersion=GPT-test&promptVersion=v2';
   const summary = await admin(query);
   assert.deepEqual([summary.requests,summary.jobs,summary.delivered,summary.complete],[2,2,1,1]);
@@ -201,7 +237,9 @@ try {
   const initial = await admin(summary);
   assert.deepEqual([initial.requests,initial.delivered,initial.complete,initial.documents], [10,10,7,30]);
   assert.deepEqual([initial.divisions.length,initial.accounts.length,initial.models.length], [4,5,2]);
-  assert.equal((await admin(summary + '?detail=applications')).items.length, 10);
+  const applications = await admin(summary + '?detail=applications');
+  assert.equal(applications.items.length, 10);
+  checkReport(initial, applications.items);
   assert.equal((await admin(summary + '?detail=filters')).examiners.length, 5);
   const result = '/results/' + items[0].jobs[0].resultId;
   await checkAdminRecords(admin);
