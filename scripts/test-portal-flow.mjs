@@ -232,11 +232,18 @@ try {
   console.log('Passed session roles, single-use key display and API access controls.');
 
   await examiner('/applications/lookup', 'POST', { applicationNumber: 'malformed' }, 400);
-  const inputs = await lookup();
+  await examiner('/applications/lookup', 'POST', { applicationNumber: '10-1020-2000938' }, 400);
+  const example = '10-2020-0093844';
+  for (const applicationNumber of [example, '1020200093844', '2020-0093844', '2020-93844']) {
+    const result = await examiner('/applications/lookup', 'POST', { applicationNumber });
+    assert.equal(result.applicationNumber, example);
+  }
+  const inputs = await lookup(examiner, example);
   await other('/requests', 'POST', inputs, [403, 410]);
   await examiner('/requests', 'POST', { ...inputs, claimSetId: 'missing' }, 400);
   const requestToken = randomUUID();
   const request = await examiner('/requests', 'POST', inputs, success, requestToken);
+  assert.equal(request.applicationNumber, example);
   assert.equal((await examiner('/requests', 'POST', inputs, success, requestToken)).requestId, request.requestId);
   await examiner('/requests', 'POST', inputs, 409);
   assert.deepEqual(request.jobs.map(job => job.model).sort(), [...policy.models].sort());

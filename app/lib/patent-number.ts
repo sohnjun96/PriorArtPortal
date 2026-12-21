@@ -1,5 +1,10 @@
 export const SAMPLE_APPLICATION_NUMBER = '1020200093844';
 
+export function validApplicationYear(year: string) {
+  const currentYear = new Date(Date.now() + 9 * 3600_000).getUTCFullYear();
+  return /^\d{4}$/.test(year) && Number(year) >= 1900 && Number(year) <= currentYear;
+}
+
 /** Accept formatted domestic application numbers without discarding bad input. */
 export function normalizeApplicationNumber(value: string): string | null {
   const input = value.trim();

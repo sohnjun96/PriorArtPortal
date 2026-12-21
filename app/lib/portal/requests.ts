@@ -1,3 +1,4 @@
+import { validApplicationYear } from '@/app/lib/patent-number';
 import { conflict, day, id, integer, iso, PortalError, required, value } from './common';
 import { lookupApplication } from './kipris';
 import { jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow, type Policy } from './store';
@@ -25,6 +26,7 @@ export async function lookup(c:Ctx) {
   c.allow(c.actor.bureau === c.bureau || c.admin);
   const parts = /^(?:(10)-?)?(\d{4})-?(\d{1,7})$/.exec(value(c.body.applicationNumber,30).replace(/\s/g,''));
   required(parts,'출원번호를 10-2024-0000001 형식으로 입력해 주세요.');
+  required(validApplicationYear(parts[2]),'출원연도 네 자리를 확인해 주세요.');
   const number = (parts[1] || '10') + parts[2] + parts[3].padStart(7,'0');
   const snapshot = c.bureau === '샘플' ? sample(number) : await lookupApplication(number);
   required(snapshot.publicationNumber && snapshot.publicationDate && snapshot.claimSets.length,'공개 여부 및 청구범위를 확인할 수 없습니다.');

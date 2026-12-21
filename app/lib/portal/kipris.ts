@@ -35,7 +35,7 @@ const row = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v)
 const list = (v: unknown): unknown[] => Array.isArray(v) ? v : v == null ? [] : [v];
 const text = (v: unknown) => typeof v === 'string' ? v.trim() : '';
 const compact = (v: unknown) => text(v).replace(/[\s-]/g, '');
-const fail = () => new PortalError(502, 'KIPRIS Plus에서 출원 정보를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.', 'KIPRIS_UNAVAILABLE');
+const fail = () => new Error('Invalid KIPRIS response');
 const unverified = () => new PortalError(422, '공개공보의 청구범위를 확인할 수 없어 의뢰할 수 없습니다.', 'UNVERIFIED_CLAIMS');
 
 function asDate(value: unknown) {
@@ -124,6 +124,7 @@ function readPublication(source: string, number: string, open: string, date: str
 /** Only the publication XML supplies claims. Amendment events do not establish which text is in force. */
 export async function lookupApplication(applicationNumber: string): Promise<PortalLookup> {
   const conn = connection(applicationNumber);
+  let stage = '서지정보';
   try {
     const data = await metadata(conn, 'bibliography');
     const item = row(list(data.item ?? data)[0]);
@@ -132,17 +133,23 @@ export async function lookupApplication(applicationNumber: string): Promise<Port
     const publicationDate = asDate(summary.openDate);
     const applicationDate = asDate(summary.applicationDate);
     const title = text(summary.inventionTitle);
+    if (!Object.keys(summary).length) {
+      throw new PortalError(422, '공개된 출원 정보를 찾을 수 없습니다. 출원번호를 확인해 주세요.', 'PUBLICATION_UNCONFIRMED');
+    }
     if (compact(summary.applicationNumber) !== conn.number || !applicationDate || !title) throw fail();
     const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
     if (!/^10\d{11}$/.test(publicationNumber) || !publicationDate || publicationDate > today || publicationDate < applicationDate) {
       throw new PortalError(422, '공개번호와 공개일을 확인할 수 없어 의뢰할 수 없습니다.', 'PUBLICATION_UNCONFIRMED');
     }
+    stage = '공개공보 파일 목록';
     const [files, amendments] = await Promise.all([
       metadata(conn, 'document'), metadata(conn, 'amendments').catch(() => null),
     ]);
-    const file = list(files.fullTextFileInfo ?? files.filePathInfo).map(row)
+    const file = [files, ...list(files.item).map(row)]
+      .flatMap(group => [...list(group.fullTextFileInfo), ...list(group.filePathInfo)]).map(row)
       .find(f => /\.xml$/i.test(text(f.docName)) && text(f.path));
     if (!file) throw unverified();
+    stage = '공개공보 원문';
     const source = await xml(new URL(validatedDocumentUrl(file.path)), 8 * 1024 * 1024);
     const { claims, cpc } = readPublication(source, conn.number, publicationNumber, publicationDate);
     const checksum = await digest(JSON.stringify([conn.number, publicationNumber, publicationDate, claims]));
@@ -181,7 +188,8 @@ export async function lookupApplication(applicationNumber: string): Promise<Port
     };
   } catch (error) {
     if (error instanceof PortalError) throw error;
-    throw fail(); // Network and parser exceptions can include private request URLs.
+    // Network and parser exceptions can include private request URLs.
+    throw new PortalError(502, `KIPRIS Plus ${stage} 조회에 실패했습니다. 잠시 후 다시 시도해 주세요.`, 'KIPRIS_UNAVAILABLE');
   }
 }
 

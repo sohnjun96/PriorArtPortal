@@ -54,6 +54,8 @@ if (live) {
     </claims></PatentCAFDOC></KR_OpenPatent>`;
   let fields = summary;
   let file = sampleXml;
+  const fileInfo = '<fullTextFileInfo><docName>pub.xml</docName><path>https://plus.kipris.or.kr/openapi/fileToss.jsp?arg=xml</path></fullTextFileInfo>';
+  let files = fileInfo;
   let historyAvailable = true;
   const calls = [];
   const ok = body => new Response('<response><header><resultCode>00</resultCode></header><body>' + body + '</body></response>');
@@ -77,7 +79,7 @@ if (live) {
       return ok('<item><path>https://plus.kipris.or.kr/openapi/fileToss.jsp?arg=pdf</path></item>');
     }
     if (url.pathname.endsWith('patentFullTextFileInfo')) {
-      return ok('<items><fullTextFileInfo><docName>pub.xml</docName><path>https://plus.kipris.or.kr/openapi/fileToss.jsp?arg=xml</path></fullTextFileInfo></items>');
+      return ok('<items>' + files + '</items>');
     }
     throw Error('Unexpected operation');
   };
@@ -89,6 +91,15 @@ if (live) {
     assert.ok(!JSON.stringify(found).includes('Unverified text'));
     assert.equal(found.history[0].date, '2025-12-01');
     assert.match(found.warnings.join(' '), /보정 이력/);
+    for (const tag of ['fullTextFileInfo', 'filePathInfo']) {
+      files = '<item>' + fileInfo.replaceAll('fullTextFileInfo', tag) + '</item>';
+      const wrapped = await provider.lookupApplication(application);
+      assert.equal(wrapped.claimSets[0].claimSetId, found.claimSets[0].claimSetId);
+    }
+    files = fileInfo;
+    file = '<truncated';
+    await assert.rejects(provider.lookupApplication(application), err => err.status === 502 && err.message.includes('공개공보 원문'));
+    file = sampleXml;
     historyAvailable = false;
     const partial = await provider.lookupApplication(application);
     assert.match(partial.warnings.join(' '), /이력 서비스/);
@@ -109,12 +120,17 @@ if (live) {
       await assert.rejects(provider.lookupApplication(application), err => [422, 502].includes(err.status));
       assert.equal(calls.length, 1, 'Unknown publication status must block follow-up requests');
     }
+    calls.length = 0;
+    fields = '';
+    await assert.rejects(provider.lookupApplication(application), err => err.status === 422 && err.message.includes('출원번호'));
+    assert.equal(calls.length, 1);
     const pdf = await provider.publicationPdf(application);
     assert.equal(await pdf.text(), '%PDF-1.7');
     assert.equal(pdf.headers.get('Cache-Control'), 'private, no-store');
     globalThis.fetch = async () => { throw Error('test-only-key'); };
     await assert.rejects(provider.publicationPdf(application), err => err.status === 502 && !err.message.includes('test-only-key'));
-    await assert.rejects(provider.lookupApplication(application), err => err.status === 502 && !err.message.includes('test-only-key'));
+    await assert.rejects(provider.lookupApplication(application), err =>
+      err.status === 502 && err.message.includes('서지정보') && !err.message.includes('test-only-key'));
     console.log('Portal KIPRIS offline checks passed.');
   } finally { globalThis.fetch = originalFetch; }
 }

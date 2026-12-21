@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { SAMPLE_BUREAU } from '@/app/lib/bureaus';
+import { validApplicationYear } from '@/app/lib/patent-number';
 import { usePortal } from './common';
 
 const fields = [
@@ -35,6 +36,11 @@ export default function ApplicationNumberForm({ onEdit, onLookup }: {
 
   function update(index: number, value: string) {
     const digits = value.replace(/\D/g, '').slice(0, fields[index].length);
+    // The year is focused by default. A leading 10 starts a full patent number.
+    if (index === 1 && digits === '10') {
+      edit(['10', '', '']);
+      return;
+    }
     edit(parts.map((part, i) => i === index ? digits : part));
     if (digits.length === fields[index].length) focusField(inputs.current[index + 1]);
   }
@@ -82,6 +88,11 @@ export default function ApplicationNumberForm({ onEdit, onLookup }: {
       if (prefix !== '10') {
         setError({ index: 0, message: '현재 특허 출원번호(10)만 조회할 수 있습니다.' });
         focusField(inputs.current[0]);
+        return;
+      }
+      if (!validApplicationYear(year)) {
+        setError({ index: 1, message: '출원연도 네 자리를 확인해 주세요.' });
+        focusField(inputs.current[1]);
         return;
       }
       const padded = serial.padStart(7, '0');
