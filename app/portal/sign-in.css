@@ -25,7 +25,6 @@
 }
 .pp-guest .pp-head { align-items: center; gap: 8px; }
 .pp-guest .pp-login h2 { font-size: 32px; }
-.pp-guest .pp-login h2[tabindex]:focus { outline: none; box-shadow: none; }
 .pp-guest .pp-text { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 15px; }
 .pp-guest .pp-sample { margin: -14px 0 -4px; }
 .pp-guest .fieldset { align-items: stretch; gap: 24px; }
@@ -39,10 +38,21 @@
 .pp-guest .pp-reveal:hover { color: var(--pp-blue); background: var(--pp-light); }
 .pp-guest .pp-login .primary { width: 100%; font-weight: 700; }
 .pp-guest .fieldset > .primary { margin-top: 8px; }
-.pp-guest .pp-auth-buttons { display: grid; grid-template-columns: auto 1fr; gap: 12px; }
-.pp-guest .pp-account { display: flex; align-items: baseline; gap: 16px; padding: 14px 16px; background: var(--pp-light); border-radius: 8px; }
-.pp-guest .pp-account span { flex-shrink: 0; color: var(--pp-muted); font-size: 15px; }
-.pp-guest .pp-account strong { color: var(--krds-primary-70); }
+.pp-guest .pp-login #pp-code-error { font-size: 15px; color: #a12620; }
+.pp-guest .pp-verified-code {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--pp-line);
+}
+.pp-guest .pp-verified-code span { color: var(--pp-muted); letter-spacing: 2px; }
+.pp-guest .pp-verified-code button { margin-left: auto; min-height: 40px; }
+.pp-guest .pp-login-org { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3.2fr); gap: 12px; }
+.pp-guest .pp-login-org select { min-width: 0; text-overflow: ellipsis; }
+.pp-guest .pp-code [role="status"] { font-size: 15px; color: var(--pp-blue); }
+.pp-guest .pp-login-link { display: grid; gap: 12px; margin-top: -14px; }
+.pp-guest .pp-login-link .pp-check { align-items: center; font-size: 15px; padding-inline: 0; }
 .pp-guest .pp-shortcuts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -63,7 +73,9 @@
   .pp-guest .fieldset { gap: 20px; }
   .pp-guest .pp-shortcuts { padding-top: 20px; }
   .pp-guest .pp-shortcuts .pp-role { flex-direction: column; height: auto; padding-block: 12px; font-size: 14px; }
-  .pp-guest .pp-auth-buttons .krds-btn { padding-inline: 12px; font-size: 16px; }
+  .pp-guest .pp-login-org { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .pp-guest .pp-verified-code { gap: 8px; }
+  .pp-guest .pp-verified-code button { min-height: 44px; }
 }
 @media (max-width: 360px) {
   .pp-guest .pp-shortcuts { grid-template-columns: 1fr; }

@@ -28,3 +28,5 @@ verify('migrations/0006_shared_login.sql', 'Portal login names and shared access
   statements('LOGIN_SCHEMA', 'app/lib/portal/auth.ts'));
 verify('migrations/0007_indefinite_jobs.sql', 'Requeue expired claims and preserve active assignments without deadlines.',
   statements('INDEFINITE_JOBS', 'app/lib/portal/schema.ts'));
+verify('migrations/0008_org_logins.sql', 'Scope login names to a bureau and division, retaining existing user IDs.',
+  statements('ORG_LOGIN_SCHEMA', 'app/lib/portal/auth.ts'));

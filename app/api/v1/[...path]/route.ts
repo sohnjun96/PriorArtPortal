@@ -44,7 +44,7 @@ async function route(request:Request) {
   const path = url.pathname.slice('/api/v1'.length).replace(/\/$/,'');
   const method = request.method;
   // The unscoped start page cannot serve any bureau's data.
-  if (bureau === 'portal' && !['GET /me','POST /auth/login','POST /auth/register','POST /auth/logout'].includes(method + ' ' + path))
+  if (bureau === 'portal' && !['GET /me','POST /auth/check-code','POST /auth/login','POST /auth/register','POST /auth/logout'].includes(method + ' ' + path))
     throw notFound();
   const db = database();
   const body = await parse(request,url);

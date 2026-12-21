@@ -17,7 +17,7 @@ export async function monthlyStats(c:Ctx) {
   if (c.query.get('model')) { filters.push('j.model=?'); args.push(value(c.query.get('model'))); }
   if (c.query.get('examiner')) {
     c.allow(c.admin);
-    filters.push('coalesce((SELECT login_id FROM portal_login_ids WHERE user_id=r.owner),r.owner)=?');
+    filters.push('coalesce((SELECT login_id FROM portal_org_logins WHERE user_id=r.owner),r.owner)=?');
     args.push(value(c.query.get('examiner')).normalize('NFKC').toLowerCase());
   }
   if (c.query.get('cpc')) {
@@ -46,7 +46,7 @@ export async function monthlyStats(c:Ctx) {
         coalesce(l.login_id,j.owner) AS examiner,j.evaluated,
         j.state,
         COUNT(a.id) AS documents,${counts}
-      FROM selected j LEFT JOIN portal_login_ids l ON l.user_id=j.owner
+      FROM selected j LEFT JOIN portal_org_logins l ON l.user_id=j.owner
       LEFT JOIN portal_citations a ON a.result_id=j.result_id LEFT JOIN portal_ratings t ON t.citation_id=a.id
       GROUP BY j.id ORDER BY j.created DESC,j.request_id,j.model`,...args,size+1,(page-1)*size);
     return { items: items.slice(0,size), page, hasMore: items.length>size };
@@ -97,9 +97,9 @@ export async function monthlyStats(c:Ctx) {
     GROUP BY p.model,p.peer ORDER BY min(p.model,p.peer),max(p.model,p.peer),p.model`,...args),
     ...(c.admin ? [
       c.sql(totals + `SELECT bureau,division,${progress} FROM totals GROUP BY bureau,division ORDER BY bureau,division`,...args),
-      c.sql(totals + `SELECT bureau,division,coalesce(l.login_id,owner) AS examiner,${progress}
-        FROM totals LEFT JOIN portal_login_ids l ON l.user_id=owner
-        GROUP BY bureau,division,owner ORDER BY bureau,division,examiner`,...args),
+      c.sql(totals + `SELECT t.bureau,t.division,coalesce(l.login_id,t.owner) AS examiner,${progress}
+        FROM totals t LEFT JOIN portal_org_logins l ON l.user_id=t.owner
+        GROUP BY t.bureau,t.division,t.owner ORDER BY t.bureau,t.division,examiner`,...args),
     ] : []),
   ]);
   return {...summary.results[0],month:month||null,asOf,models:models.results,ranks:ranks.results,versions:versions.results,paired:paired.results,

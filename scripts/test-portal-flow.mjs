@@ -61,7 +61,7 @@ function client(key) {
     const type = res.headers.get('content-type') ?? '';
     const data = type.includes('application/json') ? await res.json() : null;
     assert.ok([expected].flat().includes(res.status), method + ' ' + path + ' returned ' + res.status + ' ' + (data?.code ?? ''));
-    if (data?.needsRegistration || !res.ok) {
+    if (path === '/auth/check-code' || data?.needsRegistration || !res.ok) {
       assert.equal(res.headers.has('set-cookie'), false, 'Rejected or incomplete registration must not create a session');
     }
     if (res.headers.has('set-cookie')) {
@@ -76,16 +76,17 @@ function client(key) {
 
 const admin = client(), examiner = client(), frontier = client(), other = client();
 const users = [];
-async function createUser(api) {
-  const loginId = '연습-' + randomUUID().slice(0, 18);
-  const credentials = { sharedCode: 'sample', loginId };
+async function createUser(api, loginId = '연습-' + randomUUID().slice(0, 18), selectedDivision = division) {
+  const { organizations } = await api('/auth/check-code', 'POST', { sharedCode: 'sample' });
+  assert.deepEqual(organizations.map(org => org.bureau), [bureau]);
+  assert.ok(organizations[0].divisions.includes(selectedDivision));
+  await api('/me', 'GET', undefined, 401);
+  const credentials = { sharedCode: 'sample', bureau, division: selectedDivision, loginId };
   const firstVisit = await api('/auth/login', 'POST', credentials);
-  assert.equal(firstVisit.needsRegistration, true);
-  assert.deepEqual(firstVisit.organizations.map(org => org.bureau), [bureau]);
-  assert.ok(firstVisit.organizations[0].divisions.includes(division));
+  assert.deepEqual(firstVisit, { needsRegistration: true, loginId });
   await api('/me', 'GET', undefined, 401);
 
-  const signup = { ...credentials, bureau, division, role: 'admin', frontierBureaus: [bureau] };
+  const signup = { ...credentials, role: 'admin', frontierBureaus: [bureau] };
   const user = await api('/auth/register', 'POST', signup);
   users.push(user.id);
   assert.equal(user.loginId, loginId);
@@ -97,7 +98,7 @@ async function createUser(api) {
   assert.equal(actor.id, user.id);
   assert.equal(actor.loginId, loginId);
   assert.equal(actor.bureau, bureau);
-  assert.equal(actor.division, division);
+  assert.equal(actor.division, selectedDivision);
   assert.equal(actor.role, 'examiner');
   return actor.id;
 }
@@ -106,6 +107,7 @@ async function checkRegistration() {
   const form = { loginId, sharedCode: 'sample', bureau, division };
   const wrong = { ...form, sharedCode: 'wrong' };
   const probe = client();
+  await probe('/auth/check-code', 'POST', { sharedCode: 'wrong' }, 401);
   await probe('/auth/login', 'POST', wrong, 401);
   await probe('/auth/register', 'POST', wrong, 401);
   await probe('/auth/register', 'POST', { ...form, division: '미지정' }, 400);
@@ -119,17 +121,19 @@ async function checkRegistration() {
   assert.equal(attempts.filter(row => row.status === 409).length, 1);
   assert.equal(await count(), initial + 1, 'Concurrent signup left an orphaned account');
   await probe('/auth/login', 'POST', wrong, 401);
+  await probe('/auth/login', 'POST', { loginId, sharedCode: 'sample' }, 400);
+  await probe('/auth/login', 'POST', { ...form, division: '미지정' }, 400);
   await probe('/me', 'GET', undefined, 401);
   await admin('/admin/users/' + created[0].id, 'DELETE');
   users.pop();
-  await probe('/auth/login', 'POST', { loginId, sharedCode: 'sample' }, 401);
+  await probe('/auth/login', 'POST', form, 401);
   await probe('/auth/register', 'POST', form, 409);
   assert.equal(await count(), initial);
   console.log('Passed first login, concurrent signup, shared-code validation and disabled ID checks.');
 }
 const randomNumber = () => '10-2024-' + String(randomInt(1_000_000, 10_000_000));
-async function lookup() {
-  const result = await examiner('/applications/lookup', 'POST', { applicationNumber: randomNumber() });
+async function lookup(api = examiner, applicationNumber = randomNumber()) {
+  const result = await api('/applications/lookup', 'POST', { applicationNumber });
   assert.equal(result.publicationStatus, 'published');
   const [set] = result.claimSets;
   assert.equal(set.source, 'publication');
@@ -204,10 +208,14 @@ try {
   await admin(policyPath, 'PUT', policy, 409);
   const before = await admin('/stats/monthly');
   assert.ok(policy.models.length >= 2 && policy.limit >= 2 && policy.limit <= 10, 'Use an isolated D1 with the default sample policy');
-  await createUser(examiner);
+  const examinerId = await createUser(examiner);
+  const examinerLogin = (await examiner('/me')).loginId;
   const staffId = await createUser(frontier);
-  const otherId = await createUser(other);
+  const otherId = await createUser(other, examinerLogin, '예시심사과');
+  assert.notEqual(otherId, examinerId);
   await admin('/admin/users/' + otherId + '/frontier', 'PUT', { bureaus: [bureau] });
+  assert.equal((await other('/me')).role, 'frontier');
+  assert.equal((await examiner('/me')).role, 'examiner');
   await examiner('/jobs', 'GET', undefined, 403);
   await examiner('/admin/users', 'GET', undefined, 403);
   await examiner('/me/api-keys', 'POST', { label: 'role check', admin: true }, 403);
@@ -234,6 +242,19 @@ try {
   assert.deepEqual(request.jobs.map(job => job.model).sort(), [...policy.models].sort());
   const requestPath = '/requests/' + request.requestId;
   await other(requestPath, 'GET', undefined, 404);
+  // Namesakes can request the same application independently, with distinct quotas and histories.
+  assert.equal((await other('/requests')).used, 0);
+  const parallel = await other('/requests', 'POST', await lookup(other, request.applicationNumber));
+  assert.notEqual(parallel.requestId, request.requestId);
+  assert.equal(parallel.division, '예시심사과');
+  assert.equal((await examiner('/requests')).used, 1);
+  await examiner('/requests/' + parallel.requestId, 'GET', undefined, 404);
+  const namesakes = await admin('/stats/monthly?examiner=' + encodeURIComponent(examinerLogin));
+  assert.equal(namesakes.participants, 2);
+  assert.deepEqual(namesakes.accounts.map(row => row.division).sort(), [division, '예시심사과'].sort());
+  await other('/requests/' + parallel.requestId + '/cancel', 'POST', {});
+  assert.equal((await other('/requests')).used, 0);
+  console.log('Passed division-scoped identity, permissions, request ownership and examiner statistics.');
   const cancelled = await examiner('/requests', 'POST', await lookup());
   await examiner('/requests/' + cancelled.requestId + '/cancel', 'POST', {});
   await pc('/jobs/' + cancelled.jobs[0].jobId + '/claim', 'POST', {}, 409);
@@ -299,7 +320,6 @@ try {
   await examiner(evaluate, 'PUT', { ...rating, resultVersionId: original.resultVersionId }, 409);
   await examiner(evaluate, 'PUT', rating);
   assert.equal((await examiner(evaluate)).evaluation.ratings[0].cited, null);
-  const examinerLogin = (await examiner('/me')).loginId;
   const scope = '/stats/monthly?examiner=' + encodeURIComponent(examinerLogin);
   const partial = await admin(scope);
   assert.equal(partial.partial, 1);

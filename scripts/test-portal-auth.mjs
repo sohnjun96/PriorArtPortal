@@ -21,7 +21,7 @@ async function load(name, dependencies = {}) {
 
 const common = await load('common');
 const aliases = { '@/app/lib/bureaus': bureaus };
-const { authenticate, authEndpoint, productionSession } = await load('auth', {
+const { authenticate, authEndpoint, productionSession, AUTH_SCHEMA, LOGIN_SCHEMA, ORG_LOGIN_SCHEMA } = await load('auth', {
   ...aliases, './common': common,
   './auth-organizations': await load('auth-organizations', aliases),
   '@/app/lib/runtime-env': { envValue() { throw Error('Sample cannot access production secrets'); } },
@@ -31,7 +31,7 @@ const sandbox = new Miniflare({
   modules: true,
   script: 'export default { fetch() { return new Response() } }',
   compatibilityDate: '2026-05-15',
-  d1Databases: { DB: 'portal-auth-qa' }, d1Persist: false,
+  d1Databases: { DB: 'portal-auth-qa', MIGRATION: 'portal-login-upgrade-qa' }, d1Persist: false,
 });
 try {
   const db = await sandbox.getD1Database('DB');
@@ -63,9 +63,18 @@ try {
   }
 
   assert.equal(await api({}, 'GET', '/me'), null);
-  const orgs = await api({}, 'GET', '/organizations');
-  assert.deepEqual(orgs.items.map(org => org.bureau), [scope]);
+  const bad = (status) => error => error instanceof common.PortalError && error.status === status;
+  const checkCode = sharedCode => signInResponse({ sharedCode }, '/auth/check-code');
+  await assert.rejects(() => checkCode('incorrect'), bad(401));
+  const checked = await checkCode('sample');
+  assert.equal(checked.status, 200);
+  assert.equal(checked.headers.has('set-cookie'), false);
+  const { organizations } = await checked.json();
+  assert.deepEqual(organizations.map(org => org.bureau), [scope]);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM portal_users').first()).n, 0);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM portal_sessions').first()).n, 0);
   const [admin, examiner, frontier] = await Promise.all(['admin', 'examiner', 'frontier'].map(sampleRole => login({ sampleRole })));
+  assert.deepEqual((await api(examiner, 'GET', '/organizations')).items, organizations);
   const { patentGuard, legacyEvaluationIdentity } = await load('legacy', {
     ...aliases, '@/app/lib/runtime-env': { database: () => db }, '@/app/lib/evaluation': evaluation,
     './auth': { productionSession },
@@ -83,8 +92,9 @@ try {
   assert.deepEqual(select({admin: true}), {admin: true});
   await assert.rejects(() => legacyEvaluationIdentity(legacy('evaluation', renamed)), {status: 401});
   await assert.rejects(() => legacyEvaluationIdentity(legacy('evaluation', {origin: 'https://external.invalid'}), scope), {status: 403});
-  const bad = (status) => error => error instanceof common.PortalError && error.status === status;
-  const profile = {bureau: scope, division: orgs.items[0].divisions[0]};
+  const profile = {bureau: scope, division: organizations[0].divisions[0]};
+  const alternate = {bureau: scope, division: organizations[0].divisions[1]};
+  assert.ok(alternate.division && alternate.division !== profile.division);
   await assert.rejects(() => api(examiner, 'GET', '/admin/users'), bad(403));
   await assert.rejects(() => api(examiner, 'POST', '/me/api-keys'), bad(403));
   await assert.rejects(() => api(examiner, 'PUT', '/me/profile', {...profile, division: '미지정'}), bad(400));
@@ -93,35 +103,32 @@ try {
   await assert.rejects(() => api(admin, 'POST', '/admin/users', profile), bad(405));
   await assert.rejects(() => login({ code:'잘못된 코드', role:'admin' }), bad(401));
 
-  const credentials = { sharedCode: 'sample', loginId: '심사.ＡBC_01-가' };
+  const credentials = { ...profile, sharedCode: 'sample', loginId: '심사.ＡBC_01-가' };
   const normalized = { ...credentials, loginId: '심사.abc_01-가' };
   const invalidCode = { ...credentials, sharedCode: 'incorrect' };
   const register = body => login(body, '/auth/register');
   const demoUsers = (await api(admin, 'GET', '/admin/users')).items.length;
   await assert.rejects(() => signInResponse(invalidCode), bad(401));
-  await assert.rejects(() => register({ ...invalidCode, ...profile }), bad(401));
+  await assert.rejects(() => register(invalidCode), bad(401));
   for (const loginId of ['a', 'a'.repeat(33), '.abc', 'a b', 'a/b', 'a@b.com']) {
     await assert.rejects(() => signInResponse({ ...credentials, loginId }), bad(400));
   }
   const reserved = { ...credentials, loginId: 'ADMIN' };
   await assert.rejects(() => signInResponse(reserved), bad(401));
-  await assert.rejects(() => register({ ...reserved, ...profile }), bad(401));
+  await assert.rejects(() => register(reserved), bad(401));
   const firstVisit = await signInResponse(credentials);
   assert.equal(firstVisit.status, 200);
   assert.equal(firstVisit.headers.has('set-cookie'), false);
   const pending = await firstVisit.json();
-  assert.equal(pending.needsRegistration, true);
-  assert.equal(pending.loginId, normalized.loginId);
-  assert.deepEqual(pending.organizations, orgs.items);
-  assert.equal(pending.id, undefined);
-  assert.equal(pending.sharedCode, undefined);
-  await assert.rejects(() => register(credentials), bad(400));
-  await assert.rejects(() => register({ ...credentials, ...profile, bureau: '가상국' }), bad(400));
-  await assert.rejects(() => register({ ...credentials, ...profile, division: '미지정' }), bad(400));
+  assert.deepEqual(pending, { needsRegistration: true, loginId: normalized.loginId });
+  for (const invalid of [{bureau: undefined}, {division: undefined}, {bureau:'가상국'}, {division:'미지정'}]) {
+    await assert.rejects(() => signInResponse({ ...credentials, ...invalid }), bad(400));
+    await assert.rejects(() => register({ ...credentials, ...invalid }), bad(400));
+  }
   assert.equal((await api(admin, 'GET', '/admin/users')).items.length, demoUsers);
 
   // The shared code permits self-registration but cannot grant staff permissions.
-  const signup = { ...credentials, ...profile, role:'admin', id:'sample-admin', frontierBureaus: [scope] };
+  const signup = { ...credentials, role:'admin', id:'sample-admin', frontierBureaus: [scope] };
   const firstSession = await register(signup);
   const user = await api(firstSession, 'GET', '/me');
   assert.equal(user.loginId, normalized.loginId);
@@ -129,7 +136,7 @@ try {
   assert.equal(user.role, 'examiner');
   assert.deepEqual(user.frontierBureaus, []);
   assert.equal(user.division, profile.division);
-  await assert.rejects(() => register({ ...normalized, ...profile }), bad(409));
+  await assert.rejects(() => register(normalized), bad(409));
   await assert.rejects(() => signInResponse(invalidCode), bad(401));
   await api(firstSession, 'POST', '/auth/logout');
   const member = await login({ ...normalized, role:'admin', id:'sample-admin' });
@@ -147,7 +154,7 @@ try {
   await assert.rejects(() => login({code}), bad(401));
   const link = { ...profile, sharedCode: 'sample', loginId: 'legacy01', legacyCode: code };
   await assert.rejects(() => register({ ...link, legacyCode: 'pc_' + 'a'.repeat(64) }), bad(401));
-  await assert.rejects(() => register({ ...link, division:orgs.items[0].divisions[1] }), bad(400));
+  await assert.rejects(() => register({ ...link, ...alternate }), bad(400));
   const linked = await register(link);
   const migrated = await api(linked, 'GET', '/me');
   assert.equal(migrated.id, oldId);
@@ -155,16 +162,40 @@ try {
   assert.deepEqual(migrated.frontierBureaus, [scope]);
   assert.equal((await db.prepare('SELECT code_hash FROM portal_users WHERE id=?').bind(oldId).first()).code_hash, null);
   await assert.rejects(() => register({ ...link, loginId: 'legacy02' }), bad(401));
-  const returning = await login({sharedCode: 'sample', loginId: 'legacy01'});
+  const returning = await login({...profile, sharedCode: 'sample', loginId: 'legacy01'});
   assert.deepEqual(await api(returning, 'GET', '/me'), migrated);
 
   const grantUrl = '/admin/users/' + user.id + '/frontier';
   await assert.rejects(() => api(member, 'PUT', grantUrl, {bureaus:[scope]}), bad(403));
   await assert.rejects(() => api(admin, 'PUT', grantUrl, {bureaus:['가상국']}), bad(400));
   assert.equal((await api(admin, 'PUT', grantUrl, {bureaus:[scope]})).role, 'frontier');
-  const changed = await api(member, 'PUT', '/me/profile', {...profile, division:orgs.items[0].divisions[1], role:'admin'});
+  // Moving a user moves the name, not the user's grants or records.
+  const movedCredentials = { ...normalized, ...alternate };
+  const otherDivision = await signInResponse(movedCredentials);
+  assert.equal(otherDivision.headers.has('set-cookie'), false);
+  assert.deepEqual(await otherDivision.json(), pending);
+  const changed = await api(member, 'PUT', '/me/profile', {...alternate, role:'admin'});
+  assert.equal(changed.id, user.id);
+  assert.equal(changed.division, alternate.division);
   assert.equal(changed.role, 'frontier');
   assert.deepEqual(changed.frontierBureaus, [scope]);
+  assert.deepEqual(await api(await login(movedCredentials), 'GET', '/me'), changed);
+  const vacated = await signInResponse(credentials);
+  assert.equal(vacated.headers.has('set-cookie'), false);
+  assert.deepEqual(await vacated.json(), pending);
+
+  // The original division can reuse the same display ID without inheriting the first user's permissions.
+  const namesake = await register(credentials);
+  const secondUser = await api(namesake, 'GET', '/me');
+  assert.notEqual(secondUser.id, user.id);
+  assert.equal(secondUser.loginId, user.loginId);
+  assert.equal(secondUser.role, 'examiner');
+  assert.deepEqual(secondUser.frontierBureaus, []);
+  await assert.rejects(() => api(namesake, 'POST', '/me/api-keys'), bad(403));
+  await assert.rejects(() => api(member, 'PUT', '/me/profile', profile), bad(409));
+  assert.deepEqual(await api(member, 'GET', '/me'), changed);
+  assert.deepEqual(await api(await login(movedCredentials), 'GET', '/me'), changed);
+  assert.deepEqual(await api(await login(normalized), 'GET', '/me'), secondUser);
 
   const makeKey = () => api(member, 'POST', '/me/api-keys');
   const authenticateKey = key => authenticate(request('GET', '/jobs', {authorization: 'Bearer ' + key}), db, scope);
@@ -195,7 +226,7 @@ try {
   assert.equal(await api({cookie:'__Host-portal_sample=root_ps_' + 'a'.repeat(64)}, 'GET', '/me'), null);
   await assert.rejects(() => api(frontier, 'DELETE', '/me/api-keys/' + first.id), bad(404));
   assert.equal((await api(member, 'GET', '/me/api-keys')).items.length, 1);
-  const tables = ['portal_users','portal_sessions','portal_api_keys','portal_auth_events','portal_login_ids'];
+  const tables = ['portal_users','portal_sessions','portal_api_keys','portal_auth_events','portal_org_logins'];
   const stored = JSON.stringify(await db.batch(tables.map(name => db.prepare('SELECT * FROM ' + name))));
   for (const secret of [member.cookie.split('=')[1], code, first.key]) assert(!stored.includes(secret));
   assert(!JSON.stringify(await api(admin, 'GET', '/admin/users')).includes(code));
@@ -211,15 +242,43 @@ try {
   const third = await makeKey();
   await api(admin, 'DELETE', '/admin/users/' + user.id);
   await assert.rejects(() => authenticateKey(third.key), bad(401));
-  await assert.rejects(() => signInResponse(credentials), bad(401));
-  await assert.rejects(() => register(signup), bad(409));
+  await assert.rejects(() => signInResponse(movedCredentials), bad(401));
+  await assert.rejects(() => register(movedCredentials), bad(409));
+  await assert.rejects(() => api(namesake, 'PUT', '/me/profile', alternate), bad(409));
+  assert.deepEqual(await api(await login(credentials), 'GET', '/me'), secondUser);
   assert.equal(await api(member, 'GET', '/me'), null);
   await api(frontier, 'POST', '/auth/logout');
   assert.equal(await api(frontier, 'GET', '/me'), null);
   await db.prepare('UPDATE portal_sessions SET expires_at=? WHERE user_id=?').bind('2000-01-01', 'sample-admin').run();
   assert.equal(await api(admin, 'GET', '/me'), null);
 
-  console.log('Portal auth passed: shared-code registration, normalized ID login, legacy linking, disabled IDs, isolated sample identities, profiles, grants, hashed credentials, logout, expiry, automatic key labels and key revocation.');
+  // Reproduce an installed 0006 database. Upgrade it through the same lazy initialization as Pages.
+  const prior = await sandbox.getD1Database('MIGRATION');
+  await prior.batch([...AUTH_SCHEMA, ...LOGIN_SCHEMA].map(sql => prior.prepare(sql)));
+  const previousUser = 'existing-member';
+  await prior.batch([
+    prior.prepare('INSERT INTO portal_users(id,bureau,division,created_at) VALUES(?,?,?,?)')
+      .bind(previousUser,scope,profile.division,common.iso()),
+    prior.prepare("INSERT INTO portal_login_ids(scope,login_id,user_id) VALUES('sample',?,?)")
+      .bind(normalized.loginId,previousUser),
+    prior.prepare('INSERT INTO portal_grants(user_id,bureau) VALUES(?,?)').bind(previousUser,scope),
+  ]);
+  const loginReq = request('POST', '/auth/login');
+  assert.equal(await authenticate(loginReq, prior, scope), null);
+  const upgraded = await authEndpoint(loginReq, prior, scope, '/auth/login', null, credentials);
+  const existing = await upgraded.json();
+  assert.equal(existing.id, previousUser);
+  assert.equal(existing.role, 'frontier');
+  assert.deepEqual(existing.frontierBureaus, [scope]);
+  const profileReq = request('PUT', '/me/profile', {cookie: upgraded.headers.get('set-cookie').split(';')[0]});
+  await authEndpoint(profileReq, prior, scope, '/me/profile', await authenticate(profileReq, prior, scope), alternate);
+  const replacement = await authEndpoint(request('POST','/auth/register'), prior, scope, '/auth/register', null, credentials);
+  assert.notEqual((await replacement.json()).id, previousUser);
+  await prior.batch(ORG_LOGIN_SCHEMA.map(sql => prior.prepare(sql)));
+  const afterMove = await authEndpoint(loginReq, prior, scope, '/auth/login', null, {...credentials,...alternate});
+  assert.equal((await afterMove.json()).id, previousUser);
+  assert.equal((await prior.prepare('SELECT count(*) AS n FROM portal_org_logins').first()).n, 2);
+  console.log('Portal auth passed: login migration, code check, division-scoped login, profile moves and collisions, legacy linking, disabled IDs, isolated sample identities, grants, hashed credentials, logout, expiry, automatic key labels and key revocation.');
 } finally {
   await sandbox.dispose();
 }

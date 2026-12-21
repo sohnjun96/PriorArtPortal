@@ -28,12 +28,13 @@ try {
   for (const path of [
     '/샘플/portal', '/샘플', '/샘플/rhksfl', '/샘플/portal.rsc',
     '/' + encodeURIComponent(sample) + '/portal', '/evaluation/task?bureau=샘플',
-    '/api/v1/me?bureau=샘플', '/api/v1/auth/login?bureau=샘플', '/api/v1/jobs?bureau=샘플',
+    '/api/v1/me?bureau=샘플', '/api/v1/auth/check-code?bureau=샘플', '/api/v1/auth/login?bureau=샘플',
+    '/api/v1/auth/register?bureau=샘플', '/api/v1/jobs?bureau=샘플',
     '/api/evaluation?bureau=샘플', '/api/evaluation?admin=1&bureau=샘플',
     '/api/patent/fulltext?demo=1&bureau=샘플', '/api/v1/requests?bureau=샘플&bureau=샘플',
   ]) {
     const res = await sandbox.dispatchFetch(new URL(path, origin), {
-      method: path.includes('auth/login') ? 'POST' : 'GET',
+      method: path.includes('/auth/') ? 'POST' : 'GET',
     });
     const text = await res.text();
     assert.doesNotMatch(text, /pp-welcome|sampleRole|pp-sidebar/);
