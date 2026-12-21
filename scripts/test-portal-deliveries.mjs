@@ -277,10 +277,15 @@ try {
   assert.equal(completed.comment,'');
   assert.deepEqual(completed.ratings,undecided);
   assert.equal((await admin(summary)).complete,8);
-  await admin(rootPath + result + '/evaluation','PUT',{resultVersionId,ratings,comment:'데모 평가'});
+  const mixed = [ratings[0], ratings[1], undecided[2]];
+  await admin(evaluation,'PUT',{resultVersionId,ratings:mixed,comment:''});
+  assert.deepEqual((await admin(evaluation)).evaluation.ratings,mixed);
+  await admin(evaluation,'PUT',{resultVersionId,ratings,comment:'데모 평가'});
   await seed();
   assert.equal((await admin(summary + '?all=1')).complete, 8);
-  assert.equal((await admin(rootPath + result + '/evaluation')).evaluation.comment, '데모 평가');
+  const updated = (await admin(evaluation)).evaluation;
+  assert.equal(updated.comment, '데모 평가');
+  assert.deepEqual(updated.ratings, ratings);
   assert.deepEqual(await admin('/requests'), before);
   assert.equal((await admin('/jobs')).items.length, 0);
   assert.equal((await admin('/stats/monthly?all=1')).requests, 0);

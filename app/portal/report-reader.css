@@ -37,19 +37,16 @@
   min-width: 0; grid-column: 1/-1; margin-inline: calc(-1 * var(--reader-pad)); border-top: 1px solid var(--pp-line);
 }
 .pp .pp-reader-stage:not(:has(.pp-reader-tabs)) .pp-reader-session > section:first-child { border-top: 0; border-radius: 12px 12px 0 0; }
-.pp .pp-reader-overall { padding: 10px var(--reader-pad) 14px; background: #f8fafd; }
-.pp .pp-reader-overall .pp-head { align-items: center; gap: 8px; margin-bottom: 8px; }
-.pp .pp-reader-overall h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
-.pp .pp-reader-overall h2 svg { color: var(--pp-blue); }
+.pp .pp-reader-overall { padding: 12px var(--reader-pad) 20px; background: #f8fafd; }
+.pp .pp-reader-overall .pp-head { align-items: center; gap: 8px; margin-bottom: 12px; }
+.pp .pp-reader-overall .pp-head h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
+.pp .pp-reader-overall .pp-head h2 svg { color: var(--pp-blue); }
 .pp .pp-reader-overall .pp-row { gap: 6px; }
-.pp .pp-reader-overall button.pp-reader-expand { border-color: transparent; color: var(--pp-blue); background: transparent; }
-.pp .pp-reader-overview { max-height: clamp(166px, 100dvh - 670px, 310px); overflow: auto; padding-right: 10px; }
-.pp .pp-reader-overview .notice-markdown { font-size: 15px; line-height: 1.6; }
-.pp .pp-reader-overview .notice-markdown p { color: inherit; font-size: inherit; margin-block: .35em !important; }
-.pp .pp-reader-overview .notice-markdown :is(h1,h2,h3,h4,h5,h6) { font-size: 17px; margin-block: .55em .2em !important; }
-.pp .pp-reader-overview .notice-markdown > :first-child { margin-top: 0 !important; }
-.pp .pp-reader-overview .notice-markdown > :last-child { margin-bottom: 0 !important; }
-.pp .pp-reader-overview .notice-markdown table { background: white; table-layout: auto; }
+.pp .pp-reader-overall button.pp-reader-jump { gap: 4px; border-color: transparent; color: var(--pp-blue); background: transparent; }
+.pp .pp-reader-jump svg { transform: rotate(90deg); }
+.pp .pp-reader-overall .notice-markdown p { font-size: inherit; }
+.pp .pp-reader-overall .notice-markdown table { background: white; table-layout: auto; }
+.pp .pp-reader-references { scroll-margin-top: 16px; }
 .pp .pp-reader-references > header { min-height: 52px; padding: 9px var(--reader-pad); gap: 8px; align-items: center; }
 .pp .pp-reader-references h2 { font-size: 18px; }
 .pp .pp-reader-references h2 small { font-weight: 700; font-size: 16px; color: var(--pp-blue); margin-left: 4px; }
@@ -85,9 +82,26 @@
 .pp .pp-reader-scale button[aria-pressed=true], .pp .pp-reader-scale button[aria-pressed=true]:hover:not(:disabled) {
   background: var(--pp-blue); color: white; border-color: var(--pp-blue); font-weight: 700;
 }
-.pp select.pp-reader-cite { width: 100px; padding: 6px 10px; font-size: 15px; min-height: 40px; border-color: var(--pp-line); color: var(--pp-muted); }
-.pp select.pp-reader-cite[data-value=no] { font-weight: 600; color: var(--pp-ink); }
-.pp select.pp-reader-cite[data-value=yes] { font-weight: 600; color: #00634e; background: #ebfaf5; border-color: #8bcebd; }
+.pp button.pp-reader-cite {
+  display: inline-grid; grid-template-columns: 40px 3em; gap: 6px; min-height: 40px; padding: 0 4px;
+  border: 0; background: transparent; color: var(--pp-muted); white-space: nowrap; font-size: 15px; font-weight: 600;
+}
+.pp .pp-reader-cite > span {
+  display: block; height: 24px; padding: 3px; border-radius: 12px;
+  background: var(--krds-gray-50); transition: background-color .15s;
+}
+.pp .pp-reader-cite > span::before {
+  content: ''; display: block; width: 18px; height: 18px; border-radius: 50%;
+  background: white; transition: transform .15s;
+}
+.pp .pp-reader-cite[aria-checked=true] { color: var(--pp-blue); }
+.pp .pp-reader-cite[aria-checked=true] > span { background: var(--pp-blue); }
+.pp .pp-reader-cite[aria-checked=true] > span::before { transform: translateX(16px); }
+@media (forced-colors: active) {
+  .pp .pp-reader-cite > span { forced-color-adjust: none; background: ButtonText; }
+  .pp .pp-reader-cite > span::before { background: ButtonFace; }
+  .pp .pp-reader-cite[aria-checked=true] > span { background: Highlight; }
+}
 .pp .pp-reader-footer {
   justify-content: space-between; scroll-margin-bottom: 12px;
   padding: 12px var(--reader-pad); gap: 14px 24px; font-size: 15px;
@@ -138,7 +152,7 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-list thead th:nth-child(4) { width: 116px; }
   .pp .pp-reader-scale { gap: 4px; }
   .pp .pp-reader-scale button { width: 33px; }
-  .pp select.pp-reader-cite { width: 90px; padding-inline: 6px; }
+  .pp button.pp-reader-cite { font-size: 14px; padding: 0; }
 }
 @container (max-width: 680px) {
   .pp .pp-reader-heading { gap: 10px; }
@@ -155,7 +169,7 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-ref { gap: 9px; }
   .pp .pp-reader-scale { justify-content: flex-start; }
   .pp .pp-reader-scale button { min-height: 44px; width: 44px; }
-  .pp select.pp-reader-cite { font-size: 16px; min-height: 44px; }
+  .pp button.pp-reader-cite { min-height: 44px; }
   .pp .pp-reader-progress progress { display: none; }
 }
 @container (max-width: 600px) {
@@ -170,7 +184,6 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-overall { padding-block: 9px 14px; }
   .pp .pp-reader-overall .pp-row { gap: 2px; }
   .pp .pp-reader-overall button.pp-small { padding-inline: 6px; font-size: 13px; }
-  .pp .pp-reader-overview { max-height: 200px; }
   .pp .pp-reader-list tbody tr { gap: 10px 6px; }
   .pp .pp-reader-ref { gap: 6px; }
   .pp .pp-reader-ref button.pp-reader-title { font-size: 15px; }
@@ -191,7 +204,7 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-overall .pp-head h2 { font-size: 16px; gap: 4px; }
   .pp .pp-reader-scale { gap: 3px; }
   .pp .pp-reader-scale button { width: clamp(30px, 10.6cqw, 42px); }
-  .pp select.pp-reader-cite { width: 86px; padding-inline: 6px; }
+  .pp button.pp-reader-cite { font-size: 14px; padding: 0; gap: 4px; }
   .pp .pp-reader-footer, .pp .pp-reader-footer .pp-row { gap: 5px; }
   .pp .pp-reader-footer button.pp-small { padding-inline: 7px; }
   .pp .pp-reader-progress { font-size: 14px; }

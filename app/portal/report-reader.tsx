@@ -7,7 +7,7 @@ import type { Citation, Evaluation, Go, Job, Rating, Result, View } from './type
 
 type Reader = Extract<View, { page: 'read' }>;
 type Review = Omit<Rating, 'score'> & { score: number | null };
-type Panel = 'overall' | 'downloads' | number;
+type Panel = 'downloads' | number;
 type Update = (index: number, patch: Partial<Pick<Review, 'score' | 'cited'>>) => void;
 type Change = (state: 'draft' | 'saved' | 'clean') => void;
 type Published = Job & { resultId: string };
@@ -68,13 +68,14 @@ function Score({ rating, choose }: { rating: Review; choose: (score: number) => 
   </div>;
 }
 
-function CitationChoice({ rating, choose }: { rating: Review; choose: (cited: Review['cited']) => void }) {
+function CitationSwitch({ rating, choose }: { rating: Review; choose: (cited: boolean) => void }) {
   const { busy } = usePortal();
-  const value = rating.cited === null ? '' : rating.cited ? 'yes' : 'no';
-  return <select className="pp-reader-cite" aria-label={'문헌 ' + rating.rank + ' 인용 여부'}
-    disabled={busy} value={value} data-value={value} onChange={e => choose(e.target.value ? e.target.value === 'yes' : null)}>
-    <option value="">미확정</option><option value="yes">인용</option><option value="no">미인용</option>
-  </select>;
+  return <button type="button" role="switch" className="pp-reader-cite" aria-label={'문헌 ' + rating.rank + ' 인용 여부'}
+    aria-checked={rating.cited === true} aria-description={rating.cited === null ? '미확정' : undefined}
+    disabled={busy} onClick={() => choose(!rating.cited)}>
+    <span aria-hidden="true" />
+    {rating.cited === null ? '미확정' : rating.cited ? '인용' : '미인용'}
+  </button>;
 }
 
 function References({ citations, ratings, update, open }: {
@@ -109,7 +110,7 @@ function References({ citations, ratings, update, open }: {
         <td className="pp-reader-claims">{c.relatedClaims?.length ? '제' + c.relatedClaims.join(', ') + '항' : '—'}</td>
         {update && <>
           <td><Score rating={ratings[i]} choose={score => update(i, { score })} /></td>
-          <td><CitationChoice rating={ratings[i]} choose={cited => update(i, { cited })} /></td>
+          <td><CitationSwitch rating={ratings[i]} choose={cited => update(i, { cited })} /></td>
         </>}
       </tr>;
     })}</tbody>
@@ -166,7 +167,8 @@ function Workspace({ job, result, current, version, changeVersion, change, go, m
   const [panel, setPanel] = useState<Panel | null>(null);
   const [ratings, setRatings] = useState<Review[]>(() => citations.map(c => {
     const rating = current?.ratings.find(r => r.citationId === c.citationId);
-    return { citationId: c.citationId!, rank: c.rank, score: rating?.score ?? null, cited: rating?.cited ?? null };
+    // An existing undecided rating must stay undecided when only the score or comment changes.
+    return { citationId: c.citationId!, rank: c.rank, score: rating?.score ?? null, cited: rating ? rating.cited : false };
   }));
   const [comment, setComment] = useState(current?.comment ?? '');
   const [saved, setSaved] = useState(!!current);
@@ -232,16 +234,16 @@ function Workspace({ job, result, current, version, changeVersion, change, go, m
       <header className="pp-head">
         <h2><AppIcon name="document-text" size={20} />종합보고서</h2>
         <div className="pp-row">
-          <button type="button" className="pp-small pp-reader-expand" aria-haspopup="dialog" aria-label="종합보고서 크게 보기"
-            onClick={() => setPanel('overall')}><AppIcon name="book-open" size={17} />크게 보기</button>
+          {!!citations.length && <button type="button" className="pp-small pp-reader-jump" onClick={() => {
+            list.current?.focus({ preventScroll: true });
+            list.current?.scrollIntoView({ block: 'start' });
+          }}>선행기술로 이동<AppIcon name="arrow-right" size={17} /></button>}
           {!multiple && tools}
         </div>
       </header>
-      <div className="pp-reader-overview" role="region" aria-label="종합보고서 본문" tabIndex={0}>
-        <ReportMarkdown markdown={overall} tableLabel="종합 보고서 표" />
-      </div>
+      <ReportMarkdown markdown={overall} tableLabel="종합 보고서 표" />
     </section>}
-    <section className="pp-reader-references" ref={list} aria-label="선행기술">
+    <section className="pp-reader-references" ref={list} tabIndex={-1} aria-label="선행기술">
       <header className="pp-head">
         <h2>선행기술 <small>{citations.length}건</small></h2>
         {!multiple && !overall && tools}
@@ -267,14 +269,11 @@ function Workspace({ job, result, current, version, changeVersion, change, go, m
     {panel === 'downloads' && <ReaderDialog title="보고서 다운로드" close={close}>
       <ReportFiles result={result} base={base} close={close} />
     </ReaderDialog>}
-    {panel === 'overall' && overall && <ReaderDialog title="종합보고서" close={close}>
-      <article className="pp-reader-paper"><ReportMarkdown markdown={overall} tableLabel="종합 보고서 표" /></article>
-    </ReaderDialog>}
     {typeof panel === 'number' && <ReaderDialog title={'문헌 상세 · ' + (panel + 1) + ' / ' + citations.length} close={close}
       footer={<>
         {evaluate && <div className="pp-row">
           <Score rating={ratings[panel]} choose={score => update(panel, { score })} />
-          <CitationChoice rating={ratings[panel]} choose={cited => update(panel, { cited })} />
+          <CitationSwitch rating={ratings[panel]} choose={cited => update(panel, { cited })} />
         </div>}
         <div className="pp-row">
           {citations.length > 1 && <>
