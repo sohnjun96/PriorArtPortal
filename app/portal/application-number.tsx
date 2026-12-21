@@ -100,7 +100,7 @@ export default function ApplicationNumberForm({ onEdit, onLookup }: {
       onLookup([prefix, year, padded].join('-'));
     }}>
       <fieldset disabled={busy}>
-        <legend>출원번호</legend>
+        <legend>출원번호 {!sample && <small>공개 특허만 가능</small>}</legend>
         <div className="pp-number-parts">
           {fields.map(({ label, length, placeholder }, index) => <span key={label}>
             <input ref={node => { inputs.current[index] = node; }} className="krds-input medium"
@@ -115,13 +115,12 @@ export default function ApplicationNumberForm({ onEdit, onLookup }: {
         </div>
       </fieldset>
       <div className="pp-number-actions">
-        <button type="submit" disabled={busy || !complete || !!error} className="pp-primary"><AppIcon name="search" />출원 조회</button>
+        <button type="submit" disabled={busy || !complete || !!error} className="pp-primary"><AppIcon name="search" />조회</button>
         {sample && <button type="button" disabled={busy} onClick={() =>
           edit(['10', '2024', String(Math.floor(Math.random() * 9999999) + 1).padStart(7, '0')])
         }>다른 연습 번호</button>}
       </div>
     </form>
     {error && <div id="pp-number-error" role="alert" className="pp-alert pp-hint">{error.message}</div>}
-    {!sample && <small>공개된 출원만 의뢰할 수 있습니다.</small>}
   </section>;
 }

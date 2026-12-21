@@ -248,6 +248,15 @@ try {
   assert.equal((await examiner('/requests', 'POST', inputs, success, requestToken)).requestId, request.requestId);
   await examiner('/requests', 'POST', inputs, 409);
   assert.deepEqual(request.jobs.map(job => job.model).sort(), [...policy.models].sort());
+  // The dropdown covers the entire bureau even on a filtered page. Keep the default API response unchanged.
+  const firstModel = policy.models[0];
+  const jobsPage = await pc('/jobs?includeModels=1&limit=1&model=' + encodeURIComponent(firstModel));
+  assert.equal(jobsPage.items.length, 1);
+  assert.equal(jobsPage.items[0].model, firstModel);
+  for (const model of policy.models) assert.ok(jobsPage.models.includes(model));
+  assert.equal(new Set(jobsPage.models).size, jobsPage.models.length);
+  assert.equal((await pc('/jobs')).models, undefined);
+  await examiner('/jobs?includeModels=1', 'GET', undefined, 403);
   const requestPath = '/requests/' + request.requestId;
   await other(requestPath, 'GET', undefined, 404);
   // Namesakes can request the same application independently, with distinct quotas and histories.

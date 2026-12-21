@@ -10,7 +10,13 @@ export async function listJobs(c:Ctx) {
     AND (?='' OR j.state=?)
     AND (?='' OR r.created||j.id>?) ORDER BY r.created,j.id LIMIT ?`,
     c.bureau,model,model,state,state,cursor,cursor,size+1);
-  return {items:rows.slice(0,size).map(row=>jobView(row,c.actor)),nextCursor:rows.length>size ? rows[size-1].created+rows[size-1].id : undefined};
+  // Model names must cover this bureau's full history, even after the policy or page changes.
+  const models = c.query.get('includeModels') === '1'
+    ? (await c.all<{model:string}>(`SELECT DISTINCT j.model FROM portal_jobs j
+        JOIN portal_requests r ON r.id=j.request_id WHERE r.bureau=? ORDER BY j.model COLLATE NOCASE`, c.bureau)).map(row => row.model)
+    : undefined;
+  return {items:rows.slice(0,size).map(row=>jobView(row,c.actor)), models,
+    nextCursor:rows.length>size ? rows[size-1].created+rows[size-1].id : undefined};
 }
 
 export function activeLease(c:Ctx, row:JobRow) {

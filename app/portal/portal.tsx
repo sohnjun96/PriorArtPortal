@@ -106,7 +106,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   let page: ReactNode;
   if (!actor) {
     if (destination === null) page = <div role="alert" className="pp-hint pp-alert">소속 심사국을 확인해 주세요. <button onClick={signOut}>로그아웃</button></div>;
-    else if (!error) page = <div role="status" className="pp-wait">접속 정보를 확인하고 있습니다.</div>;
+    else if (!error) page = <div role="status" className="pp-wait">로그인 확인 중</div>;
     else if (error instanceof ApiError && error.status === 401) page = <SignIn onAuthenticated={signIn} clearNotice={() => setNotice(undefined)} />;
     else page = <div className="pp-hint pp-alert" role="alert">{problem(error)} <button onClick={reload}>다시 시도</button> <button onClick={signOut}>로그아웃</button></div>;
   } else {
@@ -119,7 +119,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'admin': page = <Administration go={go} />; break;
       case 'keys': page = <Accounts />; break;
       case 'profile': page = <Profile actor={actor} reload={reload} />; break;
-      default: page = <Requests go={go} canRequest={actor.bureau === bureau || actor.role === 'admin'} />;
+      default: page = <Requests go={go} actor={actor} />;
     }
   }
   return <PortalContext.Provider value={{ bureau, run, busy, revision, refresh, setDirty, discard }}>
@@ -132,7 +132,7 @@ export default function Portal({ bureau }: { bureau: string }) {
         {page}
       </main>
       {(busy || notice) && <aside className={'pp-message' + (notice?.failed ? ' is-error' : '')} role={notice?.failed ? 'alert' : 'status'}>
-        {busy ? '처리하고 있습니다.' : notice?.text}
+        {busy ? '처리 중' : notice?.text}
         {notice && <button aria-label="알림 닫기" onClick={() => setNotice(undefined)}><AppIcon name="x" size={19} /></button>}
       </aside>}
     </div>

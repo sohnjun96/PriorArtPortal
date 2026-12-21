@@ -39,31 +39,31 @@ export function CitationImportDialog({ existing, limit, append }: {
     } catch { setNotice('클립보드 권한을 확인하세요.'); }
   };
   return <>
-    <button type="button" className="pp-primary" disabled={busy || remaining <= 0} aria-haspopup="dialog"
+    <button type="button" className="pp-primary pp-small" disabled={busy || remaining <= 0} aria-haspopup="dialog"
       onClick={() => {
         setNotice(''); setExample(false); setPosition(0);
         dialog.current?.showModal(); input.current?.focus();
       }}><AppIcon name="clipboard-list" size={19} />JSON 일괄 추가</button>
-    <dialog className="pp-work-dialog pp-import" aria-labelledby={id} ref={dialog}
+    <dialog className="pp-work-dialog pp-import" aria-labelledby={id} ref={dialog} onChange={e => e.stopPropagation()}
       onCancel={e => { e.preventDefault(); close(); }}>
       <div className="pp-head">
-        <h2 id={id}>AI 검색 결과 붙여넣기</h2>
+        <h2 id={id}>선행문헌 일괄 추가</h2>
         <button type="button" onClick={close} aria-label="닫기"><AppIcon name="x" size={20} /></button>
       </div>
       <div className="pp-import-grid">
         <section>
           <div className="pp-import-label">
-            <label htmlFor={id + '-json'}>인용문헌 JSON</label>
+            {example ? <h3>JSON 예시</h3> : <label htmlFor={id + '-json'}>JSON 붙여넣기</label>}
             <button type="button" className="pp-small" aria-pressed={example} onClick={() => setExample(!example)}>
-              {example ? '입력으로' : '예시 보기'}
+              {example ? '입력하기' : '예시 보기'}
             </button>
             <button type="button" className="pp-small" onClick={copyPrompt}>프롬프트 복사</button>
           </div>
           {example ? <pre tabIndex={0}>{LITERATURE_IMPORT_EXAMPLE}</pre> :
             <textarea id={id + '-json'} value={source} ref={input} spellCheck={false} autoComplete="off"
-              placeholder={'{"documents":[...]}'} aria-invalid={!!error}
+              aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined}
               onChange={e => { setSource(e.target.value); setPosition(0); setNotice(''); }} />}
-          {error && <p role="alert" className="pp-hint pp-alert">{error}</p>}
+          {error && !example && <p id={id + '-error'} role="alert" className="pp-hint pp-alert">{error}</p>}
         </section>
         <section>
           <div className="pp-import-label"><h3>추가할 문헌</h3><small>{entries.length} / {remaining}건</small></div>
@@ -90,7 +90,7 @@ export function CitationImportDialog({ existing, limit, append }: {
             append(entries);
             setSource('');
             dialog.current?.close();
-          }}>{entries.length ? entries.length + '건 추가' : '목록에 추가'}</button>
+          }}>{entries.length ? entries.length + '건 추가' : '추가'}</button>
       </div>
     </dialog>
   </>;

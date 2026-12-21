@@ -8,7 +8,7 @@ type Policy = { models: string[]; limit: number; maxCitations: number; version: 
 const roles = { admin: '관리자', frontier: 'AI 프론티어', examiner: '심사관' };
 const constraints = [
   { key: 'limit', label: '심사관별 의뢰 한도', unit: '건', max: 10000 },
-  { key: 'maxCitations', label: '모델별 최대 문헌 수', unit: '건', max: 10 },
+  { key: 'maxCitations', label: '모델별 최대 인용문헌 수', unit: '건', max: 10 },
 ] as const;
 
 function PolicyEditor({ policy, path }: { policy: Policy; path: string }) {
@@ -18,7 +18,7 @@ function PolicyEditor({ policy, path }: { policy: Policy; path: string }) {
     setChanged(next);
     setDirty(next);
   }
-  return <form className="pp-admin-panel" onChange={e => {
+  return <form className="pp-admin-panel" aria-label="조사 운영 기준" onChange={e => {
     const fields = new FormData(e.currentTarget);
     dirty(fields.get('models') !== policy.models.join(', ') ||
       constraints.some(({ key }) => Number(fields.get(key)) !== policy[key]));
@@ -35,9 +35,6 @@ function PolicyEditor({ policy, path }: { policy: Policy; path: string }) {
       refresh();
     }, '운영 기준을 저장했습니다. 다음 의뢰부터 적용됩니다.');
   }}>
-    <div className="pp-admin-heading">
-      <h2>조사 운영 기준</h2>
-    </div>
     <div className="pp-admin-fields">
       <label className="pp-admin-models">AI 모델 (쉼표로 구분)
         <input required name="models" disabled={busy} defaultValue={policy.models.join(', ')} />
@@ -47,9 +44,8 @@ function PolicyEditor({ policy, path }: { policy: Policy; path: string }) {
       </label>)}
     </div>
     <div className="pp-admin-actions">
-      {changed && <small>저장하지 않은 변경 사항이 있습니다.</small>}
-      <button type="reset" disabled={busy || !changed}>변경 취소</button>
-      <button className="pp-primary" disabled={busy || !changed}>운영 기준 저장</button>
+      {changed && <button type="reset" disabled={busy}>변경 취소</button>}
+      <button className="pp-primary" disabled={busy || !changed}>저장</button>
     </div>
   </form>;
 }
@@ -62,6 +58,7 @@ function Permissions({ user, orgs }: { user: Actor; orgs: Organization[] }) {
   const { run, bureau, refresh, busy, setDirty } = usePortal();
   const path = '/admin/users/' + user.id;
   const name = user.loginId || user.id;
+  const account = name + ' (' + user.bureau + ' · ' + user.division + ')';
   const [grants, setGrants] = useState(user.frontierBureaus);
   const removed = user.frontierBureaus.filter(b => !grants.includes(b));
   const changed = removed.length > 0 || grants.length !== user.frontierBureaus.length;
@@ -76,11 +73,11 @@ function Permissions({ user, orgs }: { user: Actor; orgs: Organization[] }) {
       <RoleBadge role={user.role} />
     </div>
     {user.role === 'admin' || user.id.startsWith('sample-') ?
-      <p className="pp-admin-note">기본 계정의 권한은 이곳에서 변경할 수 없습니다.</p> :
+      <p className="pp-admin-note">{user.role === 'admin' ? '관리자' : '샘플'} 계정의 권한은 변경할 수 없습니다.</p> :
       <form onSubmit={e => {
         e.preventDefault();
         if (!changed) return;
-        if (removed.length && !confirm(name + ' 계정에서 ' + removed.join(', ') + ' 담당 권한을 회수하고 해당 심사국의 API 키도 폐기할까요?')) return;
+        if (removed.length && !confirm(account + '의 ' + removed.join(', ') + ' 담당 권한을 회수할까요? 해당 심사국의 API 키도 폐기됩니다.')) return;
         run(async () => {
           await call(bureau, path + '/frontier', grants.length ? 'PUT' : 'DELETE', { bureaus: grants });
           saved();
@@ -96,15 +93,15 @@ function Permissions({ user, orgs }: { user: Actor; orgs: Organization[] }) {
               </label>)}
             </div>
           </fieldset>
-          {removed.length > 0 && <p role="status">담당에서 제외한 심사국의 API 키도 폐기됩니다.</p>}
+          {removed.length > 0 && <p role="status">저장하면 {removed.join(', ')} API 키도 폐기됩니다.</p>}
         </div>
         <div className="pp-admin-actions">
           <button disabled={busy} type="button" className="pp-danger pp-small" onClick={() => {
-            if (confirm(name + ' 계정을 중지하고 모든 세션과 API 키를 폐기할까요?')) run(async () => {
+            if (confirm(account + ' 계정을 중지할까요? 모든 기기에서 로그아웃되고 API 키가 모두 폐기됩니다.')) run(async () => {
               await call(bureau, path, 'DELETE');
               saved();
-            }, '사용자 접근 권한을 회수했습니다.');
-          }}>사용자 중지</button>
+            }, '계정을 중지했습니다.');
+          }}>계정 중지</button>
           {changed && <button type="button" disabled={busy} onClick={() => update(user.frontierBureaus)}>변경 취소</button>}
           <button className="pp-primary" disabled={busy || !changed}>권한 저장</button>
         </div>
@@ -129,12 +126,12 @@ function UserPanel({ users, orgs, selection, select }: {
   return <div className="pp-admin-split">
     <section className="pp-admin-panel">
       <div className="pp-admin-heading">
-        <h2>사용자 목록 <small aria-live="polite">{filtered.length}명</small></h2>
+        <h2>사용자 <small aria-live="polite">{filtered.length}명</small></h2>
         <select aria-label="역할 필터" disabled={busy} value={selection.role} onChange={e => filter({ role: e.target.value })}>
           <option value="">전체 역할</option>
           {Object.entries(roles).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
         </select>
-        <input type="search" aria-label="사용자 검색" placeholder="아이디, 심사국, 심사과 검색" disabled={busy} value={selection.keyword}
+        <input type="search" aria-label="사용자 검색" placeholder="아이디·심사국·심사과 검색" disabled={busy} value={selection.keyword}
           onChange={e => filter({ keyword: e.target.value })} />
       </div>
       <div className="pp-admin-list">
@@ -169,12 +166,12 @@ export function Administration({ go }: { go: Go }) {
         <AppIcon name="clipboard-list" size={20} />조사 운영 기준
       </button>
       <button type="button" disabled={busy} aria-pressed={showUsers} onClick={() => { if (!showUsers && discard()) setShowUsers(true); }}>
-        <AppIcon name="users" size={20} />사용자 권한 {data && <span>{data.items.length}</span>}
+        <AppIcon name="users" size={20} />사용자 권한
       </button>
     </div>
     {!showUsers ? <Data<Policy> path={path}>{policy => <PolicyEditor policy={policy} path={path} />}</Data>
       : error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
-      : !data ? <div className="pp-wait" role="status">사용자를 불러오고 있습니다.</div>
+      : !data ? <div className="pp-wait" role="status">사용자 목록 불러오는 중</div>
       : <Data<{ items: Organization[] }> path="/organizations">{({ items }) =>
         <UserPanel users={data.items} orgs={items} selection={selection} select={select} />}</Data>}
   </>;

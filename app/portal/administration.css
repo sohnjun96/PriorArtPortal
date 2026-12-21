@@ -17,7 +17,6 @@
   background: var(--pp-light);
   font-weight: 700;
 }
-.pp .pp-admin-menu span { font-size: 14px; font-variant-numeric: tabular-nums; }
 .pp .pp-admin-panel {
   min-width: 0;
   background: white;
@@ -40,7 +39,7 @@
 .pp .pp-admin-heading div small,
 .pp .pp-admin-list small { display: block; margin-top: 5px; }
 .pp .pp-admin-actions { border-top: 1px solid var(--krds-gray-10); justify-content: flex-end; }
-.pp .pp-admin-actions :is(small,.pp-danger) { margin-right: auto; }
+.pp .pp-admin-actions .pp-danger { margin-right: auto; }
 .pp .pp-admin-fields {
   display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));
@@ -100,7 +99,7 @@
   .pp .pp-admin-heading h2 { font-size: 19px; }
   .pp .pp-admin-menu button { flex: 1; padding-inline: 5px; font-size: 15px; gap: 5px; }
   .pp .pp-admin-actions { gap: 8px; }
-  .pp .pp-admin-actions :is(small,.pp-danger) { flex-basis: 100%; }
+  .pp .pp-admin-actions .pp-danger { flex-basis: 100%; }
 }
 @container (max-width: 350px) {
   .pp .pp-admin-menu svg { display: none; }

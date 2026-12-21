@@ -25,8 +25,7 @@
 .pp .pp-brand strong { display: block; font-size: 18px; font-weight: 700; line-height: 1.45; letter-spacing: -.5px; word-break: keep-all; }
 .pp .pp-brand small, .pp .pp-side-user small { display: block; margin-top: 4px; line-height: 1.4; color: var(--krds-gray-60); }
 .pp .pp-brand small { font-size: 13px; }
-.pp .pp-nav { display: grid; gap: 6px; margin: 40px 0 24px; }
-.pp .pp-side-label { margin: 0 12px 6px; color: var(--krds-gray-60); font-size: 14px; font-weight: 700; }
+.pp .pp-nav { display: grid; gap: 6px; margin: 32px 0 24px; }
 .pp .pp-nav-item {
   display: flex;
   align-items: center;

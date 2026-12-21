@@ -60,7 +60,6 @@ export default function Navigation({ actor, view, go, signOut }: {
       {compact && <button className="pp-menu-toggle" aria-label="메뉴 닫기" onClick={close}><AppIcon name="x" size={24} /></button>}
     </div>
     <nav className="pp-nav" aria-label="조사 포털">
-      <span className="pp-side-label">업무 메뉴</span>
       {workMenu(actor, bureau).map(item =>
         <button key={item.page} className="pp-nav-item" aria-current={active === item.page ? 'page' : undefined}
           onClick={() => { close(); go({ page: item.page }); }} disabled={busy}>

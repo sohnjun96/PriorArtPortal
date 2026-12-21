@@ -1,4 +1,7 @@
 .pp .pp-citation { scroll-margin-top: 90px; }
+.pp .pp-md-editor > .pp-row { margin-bottom: 8px; gap: 8px; }
+.pp .pp-md-editor small { margin-right: auto; }
+.pp .pp-md-editor textarea { display: block; }
 .pp .pp-work-dialog.pp-md-preview { width: min(calc(100vw - 32px), 780px); }
 .pp .pp-md-preview .pp-head, .pp .pp-import .pp-head {
   position: sticky;

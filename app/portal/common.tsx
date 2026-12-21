@@ -64,7 +64,7 @@ export function Data<T>({ path, children }: { path: string; children: (data: T) 
   const { bureau, revision, refresh } = usePortal();
   const { data, error } = useData<T>(bureau, path, revision);
   if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>;
-  if (!data) return <div className="pp-wait" role="status">자료를 불러오고 있습니다.</div>;
+  if (!data) return <div className="pp-wait" role="status">불러오는 중</div>;
   return children(data);
 }
 

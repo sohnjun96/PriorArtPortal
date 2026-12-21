@@ -132,7 +132,7 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
             </div>
             <div className="form-conts btn-ico-wrap">
               <input id="pp-shared-code" className="krds-input large" ref={codeField} type={showCode ? 'text' : 'password'} value={sharedCode}
-                required pattern=".*\S.*" disabled={busy} maxLength={256} placeholder="공유코드 입력" spellCheck={false} autoCapitalize="none"
+                required pattern=".*\S.*" disabled={busy} maxLength={256} spellCheck={false} autoCapitalize="none"
                 aria-invalid={!!codeError} aria-describedby={codeError ? 'pp-code-error' : sample ? 'pp-code-hint' : undefined}
                 autoComplete="off" enterKeyHint="next" onChange={event => editCode(event.target.value)} />
               <button type="button" className="krds-btn medium icon pp-reveal" aria-label={showCode ? '공유코드 숨기기' : '공유코드 보기'}
@@ -143,11 +143,11 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
             {codeError && <span id="pp-code-error" role="alert">{codeError}</span>}
           </div>
           <button type="submit" className="krds-btn large primary" disabled={busy || checking || !code}>
-            {checking ? '확인 중' : '확인'}<AppIcon name="arrow-right" size={22} />
+            {checking ? '확인 중' : '다음'}<AppIcon name="arrow-right" size={22} />
           </button>
         </> : <>
           <div className="pp-verified-code">
-            <strong>공유코드</strong><span aria-hidden="true">••••••••</span>
+            <strong role="status">공유코드 확인 완료</strong>
             <button type="button" className="krds-btn small tertiary" disabled={busy} aria-label="공유코드 변경" onClick={resetCode}>변경</button>
           </div>
           <div className="pp-login-org">
@@ -158,14 +158,14 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
                   setDivision('');
                   editId('');
                 }}>
-                <option value="">심사국 선택</option>
+                <option value="">선택</option>
                 {organizations.map(item => <option key={item.bureau} value={item.bureau}>{item.bureau}</option>)}
               </select>
             </label>
             <label>심사과
               <select className={'krds-form-select large' + (division ? ' completed' : '')} name="division"
                 value={division} required disabled={!org || busy} onChange={event => { setDivision(event.target.value); editId(''); }}>
-                <option value="">심사과 선택</option>
+                <option value="">선택</option>
                 {org?.divisions.map(name => <option key={name} value={name}>{name}</option>)}
               </select>
             </label>
@@ -174,11 +174,11 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
             <div className="form-group">
               <div className="form-tit pp-code">
                 <label htmlFor="pp-login-id">아이디</label>
-                {registering && <strong role="status">처음 등록</strong>}
+                {registering && <strong role="status">새 아이디</strong>}
               </div>
               <input id="pp-login-id" className="krds-input large" ref={identifier} value={loginId} onChange={event => editId(event.target.value)}
                 required minLength={2} maxLength={32} pattern=".*\S.*" disabled={busy} autoComplete="off" autoCapitalize="none" spellCheck={false}
-                placeholder="한글·영문·숫자 등 2~32자" />
+                placeholder="2~32자" />
             </div>
             {registering && <div className="pp-login-link">
               <label className="pp-check">
@@ -192,7 +192,7 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
                   maxLength={256} required disabled={busy} pattern=".*\S.*" onChange={clearNotice} />
               </label>}
             </div>}
-            <button type="submit" disabled={busy} className="krds-btn large primary">
+            <button type="submit" disabled={busy || !loginId.trim()} className="krds-btn large primary">
               {registering ? (linkAccount ? '연결 후 로그인' : '등록 후 로그인') : '로그인'}<AppIcon name="arrow-right" size={22} />
             </button>
           </>}

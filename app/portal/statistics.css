@@ -14,10 +14,10 @@
 .pp .pp-stat .pp-tools label:has([name=division]) { flex-basis: 160px; }
 .pp .pp-stat .pp-tools :is(input,select) { padding-inline: 11px; font-size: 16px; }
 .pp .pp-stat .pp-tools .pp-row { gap: 8px; }
-.pp .pp-stat button.pp-stat-print:not(:disabled) { color: var(--pp-ink); background: #ffe066; border-color: #896900; font-weight: 700; }
-.pp .pp-stat button.pp-stat-print:hover:not(:disabled) { background: #ffd43b; }
 .pp .pp-stat-pair { grid-template-columns: minmax(0,1fr) minmax(0,1.21fr); }
-.pp .pp-stat-status { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 15px; color: var(--pp-muted); }
+.pp .pp-stat-status, .pp .pp-stat-status > div { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.pp .pp-stat-status { gap: 10px 36px; font-size: 15px; color: var(--pp-muted); }
+.pp .pp-stat-status strong { color: var(--pp-blue); }
 .pp .pp-stat-status b { color: var(--pp-ink); margin-left: 4px; }
 .pp .pp-stat-panel { overflow: hidden; }
 .pp .pp-stat-panel > header { padding: 18px 22px; border-bottom: 1px solid var(--krds-gray-10); }
@@ -45,8 +45,8 @@
 @container (max-width: 735px) {
   .pp .pp-stat-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
   .pp .pp-stat-metrics dd { font-size: 24px; }
-  .pp .pp-stat .pp-tools label, .pp .pp-stat .pp-tools label:has(input) { flex-basis: calc(50% - 8px); }
-  .pp .pp-stat .pp-tools .pp-row { flex: 1 1 100%; }
+  .pp .pp-stat > .pp-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pp .pp-stat .pp-tools .pp-row, .pp .pp-stat .pp-tools label:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
   .pp .pp-stat .pp-tools button { flex: 1; }
 }
 @container (max-width: 460px) {
@@ -55,6 +55,8 @@
   .pp .pp-stat-metrics dd { font-size: 22px; }
   .pp .pp-stat-switch button { padding-inline: 9px; font-size: 14px; }
   .pp .pp-stat .pp-tools input { padding-inline: 6px; }
+  .pp .pp-stat-status > div { display: grid; grid-template-columns: 54px 1fr; gap: 4px 12px; }
+  .pp .pp-stat-status span { grid-column: 2; }
 }
 @media print {
   .pp-workspace:has(.pp-stat), .pp .pp-inner:has(.pp-stat), .pp .pp-stat, .pp .pp-stat-report {

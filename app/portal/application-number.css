@@ -1,6 +1,7 @@
 .pp .pp-number-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
 .pp .pp-number-form fieldset { width: min(100%, 272px); border: 0; padding: 0; }
 .pp .pp-number-form legend { margin-bottom: 8px !important; padding: 0 !important; }
+.pp .pp-number-form legend small { margin-left: 6px; }
 .pp .pp-number-parts {
   display: grid;
   grid-template-columns: 52fr auto 78fr auto 104fr;
