@@ -268,6 +268,15 @@ try {
   assert.match(await admin(rootPath + result + '/download?part=combined'), /납품 데모/);
   const {payload,resultVersionId} = await admin(rootPath + result);
   const ratings = payload.citations.map(({citationId,rank}) => ({citationId,rank,score:4,cited:rank===1}));
+  const evaluation = rootPath + result + '/evaluation';
+  await admin(evaluation,'PUT',{resultVersionId,ratings:ratings.slice(1),comment:'미완료'},400);
+  assert.equal((await admin(evaluation)).evaluation,null);
+  const undecided = ratings.map(r => ({...r,cited:null}));
+  await admin(evaluation,'PUT',{resultVersionId,ratings:undecided,comment:''});
+  const completed = (await admin(evaluation)).evaluation;
+  assert.equal(completed.comment,'');
+  assert.deepEqual(completed.ratings,undecided);
+  assert.equal((await admin(summary)).complete,8);
   await admin(rootPath + result + '/evaluation','PUT',{resultVersionId,ratings,comment:'데모 평가'});
   await seed();
   assert.equal((await admin(summary + '?all=1')).complete, 8);

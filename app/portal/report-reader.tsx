@@ -1,20 +1,20 @@
-import { useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import LiteratureLink from '@/app/components/literature-link';
 import NoticeMarkdown from '@/app/components/notice-markdown';
-import { call, Download, Heading, modelText, numberText, problem, useData, usePortal } from './common';
+import { call, Download, modelText, numberText, problem, useData, usePortal } from './common';
 import type { Citation, Evaluation, Go, Job, Rating, Result, View } from './types';
 
 type Reader = Extract<View, { page: 'read' }>;
 type Review = Omit<Rating, 'score'> & { score: number | null };
-type Page = 'overall' | 'summary' | number;
+type Panel = 'overall' | 'downloads' | number;
+type Update = (index: number, patch: Partial<Pick<Review, 'score' | 'cited'>>) => void;
 type Change = (state: 'draft' | 'saved' | 'clean') => void;
 type Published = Job & { resultId: string };
 
 const kind = (c: Citation) => c.kind === 'patent' ? '특허' : '비특허';
 const name = (c: Citation) => c.documentNumber || c.title || c.bibliography || '문헌 ' + c.rank;
-const scoreText = (r: Review) => r.score === null ? '미평가' : r.score + '점';
-const citeText = (cited: Review['cited']) => cited === null ? '미확정' : cited ? '인용' : '미인용';
+const ReportMarkdown = memo(NoticeMarkdown);
 
 function CitationInfo({ citation: c }: { citation: Citation }) {
   const title = c.title || name(c);
@@ -56,70 +56,114 @@ export function ReportDocument({ result, citation }: { result: Result; citation?
       </div>
     </div>
     {citation && <CitationInfo citation={citation} />}
-    {markdown && <NoticeMarkdown markdown={markdown} tableLabel={citation ? '문헌 ' + citation.rank + ' 보고서 표' : '종합 보고서 표'} />}
+    {markdown && <ReportMarkdown markdown={markdown} tableLabel={citation ? '문헌 ' + citation.rank + ' 보고서 표' : '종합 보고서 표'} />}
   </article>;
 }
 
-function Scores({ citations, ratings, select }: {
-  citations: Citation[]; ratings: Review[]; select: (page: Page) => void;
-}) {
-  return <section className="pp-reader-paper pp-reader-scores">
-    <h2>문헌별 평가</h2>
-    <div className="pp-table" tabIndex={0} role="region" aria-label="문헌별 평가">
-      <table>
-        <thead><tr><th scope="col">문헌</th><th scope="col">점수</th><th scope="col">인용 여부</th></tr></thead>
-        <tbody>{citations.map((c, index) => <tr key={c.citationId}>
-          <th scope="row"><button type="button" onClick={() => select(index)}>{c.rank}. {name(c)}</button></th>
-          <td>{scoreText(ratings[index])}</td><td>{citeText(ratings[index].cited)}</td>
-        </tr>)}</tbody>
-      </table>
-    </div>
-  </section>;
-}
-
-function Inspector({ selected, update, comment, onComment, next }: {
-  selected?: Review; update: (patch: Partial<Pick<Review,'score' | 'cited'>>) => void;
-  comment: string; onComment: (text: string) => void; next: (() => void) | null;
-}) {
+function Score({ rating, choose }: { rating: Review; choose: (score: number) => void }) {
   const { busy } = usePortal();
-  return <aside className="pp-reader-rate" aria-label="심사관 평가">
-    {selected && <>
-      <div>
-        <h2>문헌 {selected.rank} 평가</h2>
-        <div className="pp-reader-scale" role="group" aria-label="문헌 점수">
-          {[1, 2, 3, 4, 5].map(score => <button key={score} type="button" aria-label={score + '점'}
-            aria-pressed={selected.score === score} disabled={busy} onClick={() => update({ score })}>{score}점</button>)}
-        </div>
-      </div>
-      <div>
-        <strong>인용 여부</strong>
-        <div className="pp-reader-cite" role="group" aria-label="인용 여부">
-          {([true, false, null] as const).map(cited => <button type="button" key={String(cited)}
-            aria-pressed={selected.cited === cited} disabled={busy} onClick={() => update({ cited })}>
-            {citeText(cited)}
-          </button>)}
-        </div>
-      </div>
-    </>}
-    <label>전체 의견 (선택)
-      <textarea rows={4} maxLength={6000} disabled={busy} value={comment} onChange={e => onComment(e.target.value)} />
-    </label>
-    {next && <button type="button" className="pp-small" disabled={busy} onClick={next}>
-      {selected ? '다음 문헌' : '첫 문헌 보기'}<AppIcon name="arrow-right" size={17} />
-    </button>}
-  </aside>;
+  return <div className="pp-reader-scale" role="group" aria-label={'문헌 ' + rating.rank + ' 점수'}>
+    {[1, 2, 3, 4, 5].map(score => <button key={score} type="button" aria-label={score + '점'}
+      aria-pressed={rating.score === score} disabled={busy} onClick={() => choose(score)}>{score}</button>)}
+  </div>;
 }
 
-function Workspace({ job, result, current, version, changeVersion, change, go }: {
+function CitationChoice({ rating, choose }: { rating: Review; choose: (cited: Review['cited']) => void }) {
+  const { busy } = usePortal();
+  const value = rating.cited === null ? '' : rating.cited ? 'yes' : 'no';
+  return <select className="pp-reader-cite" aria-label={'문헌 ' + rating.rank + ' 인용 여부'}
+    disabled={busy} value={value} data-value={value} onChange={e => choose(e.target.value ? e.target.value === 'yes' : null)}>
+    <option value="">미확정</option><option value="yes">인용</option><option value="no">미인용</option>
+  </select>;
+}
+
+function References({ citations, ratings, update, open }: {
+  citations: Citation[]; ratings: Review[]; update?: Update; open: (index: number) => void;
+}) {
+  const { dataPrefix } = usePortal();
+  return <table className="pp-reader-list" aria-label="선행기술 목록">
+    <thead><tr>
+      <th scope="col">문헌명 · 서지정보</th><th scope="col">관련 청구항</th>
+      {update && <><th scope="col">점수</th><th scope="col">인용 여부</th></>}
+    </tr></thead>
+    <tbody>{citations.map((c, i) => {
+      const title = c.title || name(c);
+      const source = c.kind === 'patent' ? c.documentNumber : c.publication || c.authors;
+      const meta = [kind(c), source !== title && source, c.publicationDate].filter(Boolean).join(' · ');
+      return <tr key={c.citationId} data-rank={c.rank}>
+        <th scope="row">
+          <div className="pp-reader-ref">
+            <span className="pp-reader-rank">{String(c.rank).padStart(2, '0')}</span>
+            <div>
+              <button type="button" className="pp-reader-title" aria-haspopup="dialog" onClick={() => open(i)}>
+                {title}{c.reportMd?.trim() && <><AppIcon name="document-text" size={17} /><span className="sr-only"> 문헌별 보고서</span></>}
+              </button>
+              <div className="pp-reader-meta"><span>{meta}</span>
+                {!dataPrefix && <LiteratureLink reference={name(c)} url={c.url} className="pp-text">
+                  {c.url ? '원문 열기' : '문헌 검색'}
+                </LiteratureLink>}
+              </div>
+            </div>
+          </div>
+        </th>
+        <td className="pp-reader-claims">{c.relatedClaims?.length ? '제' + c.relatedClaims.join(', ') + '항' : '—'}</td>
+        {update && <>
+          <td><Score rating={ratings[i]} choose={score => update(i, { score })} /></td>
+          <td><CitationChoice rating={ratings[i]} choose={cited => update(i, { cited })} /></td>
+        </>}
+      </tr>;
+    })}</tbody>
+  </table>;
+}
+
+function ReaderDialog({ title, close, children, footer }: {
+  title: string; close: () => void; children: ReactNode; footer?: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className="pp-work-dialog pp-reader-dialog" aria-label={title} onCancel={close}>
+    <header className="pp-head">
+      <h2>{title}</h2>
+      <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
+    </header>
+    <div className="pp-reader-scroll" key={title}>{children}</div>
+    {footer && <footer>{footer}</footer>}
+  </dialog>;
+}
+
+function ReportFiles({ result, base, close }: { result: Result; base: string; close: () => void }) {
+  const { overallReportMd, citations } = result.payload;
+  const files = citations.filter(c => c.reportMd?.trim());
+  const combined = Number(!!overallReportMd?.trim()) + files.length > 1;
+  const url = base + '/download?version=' + result.version;
+  return <div className="pp-reader-files" onClick={event => {
+    if (event.target instanceof Element && event.target.closest('button')) close();
+  }}>
+    {combined && <div className="pp-row">
+      <Download path={url + '&format=md&part=combined'}>통합 MD</Download>
+      <Download path={url + '&format=zip&part=combined'}>전체 ZIP</Download>
+    </div>}
+    {overallReportMd?.trim() && <div><strong>종합보고서</strong>
+      <Download path={url + '&format=md&part=overall'}>종합 MD</Download></div>}
+    {files.map(c => <div key={c.citationId}><span>{c.rank}. {c.title || name(c)}</span>
+      <Download path={url + '&format=md&part=citation&rank=' + c.rank}>문헌별 MD</Download></div>)}
+  </div>;
+}
+
+function Workspace({ job, result, current, version, changeVersion, change, go, multiple }: {
   job: Published; result: Result; current: Evaluation | null; version: number;
-  changeVersion: (n: number) => void; change: Change; go: Go;
+  changeVersion: (n: number) => void; change: Change; go: Go; multiple: boolean;
 }) {
   const { bureau, busy, run, dataPrefix } = usePortal();
   const { citations, overallReportMd, shortfallReason } = result.payload;
-  const hasOverall = !!overallReportMd?.trim();
-  const reportCount = Number(hasOverall) + citations.filter(c => c.reportMd?.trim()).length;
+  const overall = overallReportMd?.trim();
+  const hasReports = !!overall || citations.some(c => c.reportMd?.trim());
   const evaluate = result.canEvaluate && !version;
-  const [page, setPage] = useState<Page>(citations.length ? 0 : 'overall');
+  const [panel, setPanel] = useState<Panel | null>(null);
   const [ratings, setRatings] = useState<Review[]>(() => citations.map(c => {
     const rating = current?.ratings.find(r => r.citationId === c.citationId);
     return { citationId: c.citationId!, rank: c.rank, score: rating?.score ?? null, cited: rating?.cited ?? null };
@@ -127,32 +171,30 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
   const [comment, setComment] = useState(current?.comment ?? '');
   const [saved, setSaved] = useState(!!current);
   const [changed, setChanged] = useState(false);
-  const content = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const footer = useRef<HTMLElement>(null);
   const count = ratings.filter(r => r.score !== null).length;
   const unscored = ratings.findIndex(r => r.score === null);
-  const index = typeof page === 'number' ? page : -1;
-  const selected = citations[index];
+  const complete = unscored === -1;
   const latest = Math.max(job.version || 1, result.version);
   const canEdit = result.canEdit && !version && !saved;
   const base = dataPrefix + '/results/' + result.resultId;
 
-  function select(next: Page) {
-    setPage(next);
-    const area = content.current;
-    if (next !== 'summary') {
-      const button = area?.querySelector<HTMLButtonElement>('[data-page="' + next + '"]');
-      button?.focus({ preventScroll: true });
-      button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
-    if (area && area.getBoundingClientRect().top < 80) area.scrollIntoView({ block: 'start' });
-  }
+  // Reveal the optional comment once, after the final rating or when its dialog closes.
+  const revealComment = useRef(!complete);
+  useLayoutEffect(() => {
+    if (!complete || panel !== null || !revealComment.current) return;
+    revealComment.current = false;
+    footer.current?.scrollIntoView({ block: 'nearest' });
+  }, [complete, panel]);
+
   function edit() { setChanged(true); change('draft'); }
-  function update(patch: Partial<Pick<Review,'score' | 'cited'>>) {
+  const update: Update = (index, patch) => {
     setRatings(prev => prev.map((r,i) => i === index ? { ...r, ...patch } : r));
     edit();
-  }
+  };
   function save() {
-    if (!evaluate || busy || count !== ratings.length) return;
+    if (!evaluate || busy || !complete || (saved && !changed)) return;
     run(async () => {
       await call(bureau, base + '/evaluation', 'PUT', {
         resultVersionId: result.resultVersionId, ratings, comment,
@@ -160,77 +202,94 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
       setChanged(false);
       setSaved(true);
       change('saved');
-    }, '평가를 저장했습니다.');
+    }, saved ? '평가를 수정했습니다.' : '평가를 완료했습니다.');
   }
 
+  function jumpToUnscored() {
+    const button = list.current?.querySelector<HTMLButtonElement>('[data-rank="' + ratings[unscored].rank + '"] .pp-reader-scale button');
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }
+  const close = () => setPanel(null);
+  const tools = <div className="pp-reader-tools">
+    {latest > 1 && <select aria-label="납품 버전" value={version} disabled={busy} onChange={e => {
+      if (changed && !confirm('저장하지 않은 평가를 버리고 다른 버전을 열까요?')) return;
+      if (changed) change(saved ? 'saved' : 'clean');
+      changeVersion(Number(e.target.value));
+    }}>
+      <option value={0}>v{latest} (최신)</option>
+      {Array.from({ length: latest - 1 }, (_, i) => <option key={i} value={latest-1-i}>v{latest-1-i}</option>)}
+    </select>}
+    {canEdit && <button className="pp-small" disabled={busy}
+      onClick={() => go({ page: 'deliver', job, result })}>결과 수정</button>}
+    {hasReports && <button type="button" className="pp-small" aria-haspopup="dialog" onClick={() => setPanel('downloads')}>
+      <AppIcon name="document-download" size={18} />다운로드
+    </button>}
+  </div>;
   return <>
-    {(latest > 1 || canEdit || reportCount > 1) && <div className="pp-reader-tools">
-      {latest > 1 && <select aria-label="납품 버전" value={version} disabled={busy} onChange={e => {
-        if (changed && !confirm('저장하지 않은 평가를 버리고 다른 버전을 열까요?')) return;
-        if (changed) change(saved ? 'saved' : 'clean');
-        changeVersion(Number(e.target.value));
-      }}>
-        <option value={0}>v{latest} (최신)</option>
-        {Array.from({ length: latest - 1 }, (_, i) => <option key={i} value={latest-1-i}>v{latest-1-i}</option>)}
-      </select>}
-      {canEdit && <button className="pp-small" disabled={busy}
-        onClick={() => go({ page: 'deliver', job, result })}>결과 수정</button>}
-      {reportCount > 1 && <>
-        <Download path={base + '/download?format=md&part=combined&version=' + result.version}>통합 MD</Download>
-        <Download path={base + '/download?format=zip&part=combined&version=' + result.version}>전체 ZIP</Download>
-      </>}
-    </div>}
-    <div className={'pp-reader-content' + (evaluate ? ' can-evaluate' : '')} ref={content}>
-      {citations.length > 0 && <nav className="pp-reader-nav" aria-label="선행기술 목록">
-        {hasOverall && <button type="button" className="pp-reader-overall" data-page="overall"
-          aria-pressed={page === 'overall'} onClick={() => select('overall')}>
-          <AppIcon name="document-text" size={19} />종합 보고서
-        </button>}
+    {multiple && tools}
+    {overall && <section className="pp-reader-overall" aria-label="종합보고서">
+      <header className="pp-head">
+        <h2><AppIcon name="document-text" size={20} />종합보고서</h2>
+        <div className="pp-row">
+          <button type="button" className="pp-small pp-reader-expand" aria-haspopup="dialog" aria-label="종합보고서 크게 보기"
+            onClick={() => setPanel('overall')}><AppIcon name="book-open" size={17} />크게 보기</button>
+          {!multiple && tools}
+        </div>
+      </header>
+      <div className="pp-reader-overview" role="region" aria-label="종합보고서 본문" tabIndex={0}>
+        <ReportMarkdown markdown={overall} tableLabel="종합 보고서 표" />
+      </div>
+    </section>}
+    <section className="pp-reader-references" ref={list} aria-label="선행기술">
+      <header className="pp-head">
         <h2>선행기술 <small>{citations.length}건</small></h2>
-        {citations.map((c,i) => <button type="button" className="pp-reader-choice" key={c.citationId}
-          data-page={i} aria-pressed={page === i} onClick={() => select(i)}>
-          <small>
-            <span>{String(c.rank).padStart(2,'0')} · {kind(c)}
-              {c.reportMd?.trim() && <><AppIcon name="document-text" size={15} /><span className="sr-only">문헌별 보고서</span></>}
-            </span>
-            {evaluate && <span className={ratings[i].score ? 'is-scored' : ''}>{scoreText(ratings[i])}</span>}
-          </small>
-          <strong>{name(c)}</strong>
-        </button>)}
-      </nav>}
-      <div className="pp-reader-main" aria-live="polite">
-        {page === 'summary' ? <Scores citations={citations} ratings={ratings} select={select} />
-          : <ReportDocument key={page} result={result} citation={selected} />}
-        {!citations.length && <section className="pp-reader-reason">
-          <h2>선행기술 0건</h2>
-          {shortfallReason && <p>{shortfallReason}</p>}
-        </section>}
-      </div>
-      {evaluate && <Inspector selected={ratings[index]} update={update} comment={comment}
-        onComment={text => { setComment(text); edit(); }}
-        next={page !== 'summary' && citations.length && index < citations.length - 1 ? () => select(index+1) : null} />}
-    </div>
-    {!!citations.length && shortfallReason && <div className="pp-reader-reason">
-      <b>문헌 수 미달 사유</b><p>{shortfallReason}</p>
-    </div>}
-    {evaluate && <footer className="pp-reader-footer">
-      <div className="pp-reader-progress" role="status">
-        {citations.length > 0 && <><span>문헌 평가 <b>{count} / {citations.length}</b></span>
-          <progress aria-label="문헌 평가 진행률" max={citations.length} value={count} /></>}
-      </div>
+        {!multiple && !overall && tools}
+      </header>
+      {citations.length > 0 && <References citations={citations} ratings={ratings} update={evaluate ? update : undefined} open={setPanel} />}
+      {shortfallReason && <p className="pp-reader-reason"><strong>문헌 수 미달 사유</strong> {shortfallReason}</p>}
+    </section>
+    {evaluate && <footer ref={footer} className="pp-reader-footer">
+      {!!citations.length && <div className="pp-reader-progress" role="status">
+        <span>평가 <b>{count} / {citations.length}</b></span>
+        <progress aria-label="문헌 평가 진행률" max={citations.length} value={count} />
+      </div>}
+      {complete && <label className="pp-reader-comment">전체 의견 <span>(선택)</span>
+        <textarea aria-label="전체 의견 (선택)" rows={2} maxLength={6000} disabled={busy} value={comment}
+          onChange={e => { setComment(e.target.value); edit(); }} />
+      </label>}
       <div className="pp-row">
-        {!!citations.length && <button type="button" className="pp-small" disabled={busy}
-          onClick={() => select(page === 'summary' ? Math.max(0, unscored) : 'summary')}>
-          {page !== 'summary' ? '평가표 보기' : unscored < 0 ? '첫 문헌 보기' : '미평가 문헌 보기'}
-        </button>}
-        <button type="button" className="pp-primary pp-small" disabled={busy || count !== ratings.length || (saved && !changed)}
-          onClick={save}>{saved && !changed ? '평가 완료' : '평가 저장'}</button>
+        {!complete && <button type="button" className="pp-small" disabled={busy} onClick={jumpToUnscored}>미평가로 이동</button>}
+        <button type="button" className="pp-primary pp-small" disabled={busy || !complete || (saved && !changed)}
+          onClick={save}>{saved && changed ? '수정 저장' : '평가 완료'}</button>
       </div>
     </footer>}
+    {panel === 'downloads' && <ReaderDialog title="보고서 다운로드" close={close}>
+      <ReportFiles result={result} base={base} close={close} />
+    </ReaderDialog>}
+    {panel === 'overall' && overall && <ReaderDialog title="종합보고서" close={close}>
+      <article className="pp-reader-paper"><ReportMarkdown markdown={overall} tableLabel="종합 보고서 표" /></article>
+    </ReaderDialog>}
+    {typeof panel === 'number' && <ReaderDialog title={'문헌 상세 · ' + (panel + 1) + ' / ' + citations.length} close={close}
+      footer={<>
+        {evaluate && <div className="pp-row">
+          <Score rating={ratings[panel]} choose={score => update(panel, { score })} />
+          <CitationChoice rating={ratings[panel]} choose={cited => update(panel, { cited })} />
+        </div>}
+        <div className="pp-row">
+          {citations.length > 1 && <>
+            <button className="pp-small" disabled={panel === 0} onClick={() => setPanel(panel - 1)}>이전</button>
+            <button className="pp-small" disabled={panel === citations.length - 1} onClick={() => setPanel(panel + 1)}>다음</button>
+          </>}
+          <button className="pp-small pp-primary" onClick={close}>목록으로</button>
+        </div>
+      </>}>
+      <ReportDocument result={result} citation={citations[panel]} />
+    </ReaderDialog>}
   </>;
 }
 
-function ModelPanel({ job, go, change }: { job: Published; go: Go; change: Change }) {
+function ModelPanel({ job, go, change, multiple }: { job: Published; go: Go; change: Change; multiple: boolean }) {
   const { bureau, dataPrefix } = usePortal();
   const [version, setVersion] = useState(0);
   const [retry, setRetry] = useState(0);
@@ -244,7 +303,7 @@ function ModelPanel({ job, go, change }: { job: Published; go: Go; change: Chang
   if (error) return <div className="pp-hint pp-alert" role="alert">{problem(error)}
     <button type="button" onClick={() => setRetry(n => n+1)}>다시 시도</button></div>;
   if (!result || (needsEvaluation && !evaluation.data)) return <div className="pp-wait" role="status">검색 결과 불러오는 중</div>;
-  return <Workspace key={result.resultVersionId} result={result} job={job} go={go}
+  return <Workspace key={result.resultVersionId} result={result} job={job} go={go} multiple={multiple}
     current={evaluation.data?.evaluation ?? null} change={change} version={version} changeVersion={setVersion} />;
 }
 
@@ -260,14 +319,23 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     setActive(id);
   }
   return <>
-    <Heading title={dataPrefix ? '데모 · AI 검색 결과' : 'AI 검색 결과'} info={[numberText(view.job.applicationNumber), view.job.versionLabel, view.title].filter(Boolean).join(' · ')}>
+    <header className="pp-head pp-reader-heading">
+      <div>
+        <div className="pp-reader-context">
+          {dataPrefix && <span className="pp-demo-label">데모</span>}AI 검색 결과
+          <strong>{numberText(view.job.applicationNumber)}</strong>
+          {view.job.versionLabel && <span>{view.job.versionLabel}</span>}
+          {jobs.length === 1 && <span className="pp-reader-model">{modelText(jobs[0].model)}</span>}
+        </div>
+        <h1>{view.title}</h1>
+      </div>
       <button className="pp-small" disabled={busy} onClick={() => go({ page: view.from })}
         aria-label={back + (back === '내 의뢰' ? '로' : '으로') + ' 돌아가기'}>
         <AppIcon name="arrow-left" size={18} />{back}
       </button>
-    </Heading>
+    </header>
     <div className="pp-reader-stage">
-      <nav className="pp-reader-tabs" aria-label="AI 모델">
+      {jobs.length > 1 && <nav className="pp-reader-tabs" aria-label="AI 모델">
         {jobs.map(job => {
           const state = states[job.resultId];
           return <button type="button" key={job.resultId} aria-pressed={active === job.resultId}
@@ -276,11 +344,11 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
             {state === 'draft' ? <small>평가 중</small> : (state === 'saved' || job.evaluated) && <small>평가 완료</small>}
           </button>;
         })}
-      </nav>
+      </nav>}
       {/* Mount each report on first visit. Switching models preserves independent, unsaved scores. */}
       {jobs.filter(job => opened.includes(job.resultId)).map(job =>
         <div className="pp-reader-session" key={job.resultId} hidden={active !== job.resultId}>
-          <ModelPanel job={job} go={go} change={state => {
+          <ModelPanel job={job} go={go} multiple={jobs.length > 1} change={state => {
             const next = { ...states, [job.resultId]: state };
             setStates(next);
             setDirty(Object.values(next).includes('draft'));
