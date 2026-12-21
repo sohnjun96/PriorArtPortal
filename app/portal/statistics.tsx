@@ -18,8 +18,8 @@ function Metrics({ stats: s }: { stats: Progress }) {
   </dl>;
 }
 
-export function OperationsSummary({ go }: { go: Go }) {
-  const { bureau, revision, discard, refresh, busy } = usePortal();
+export function OperationsSummary({ go, bureau }: { go: Go; bureau: string }) {
+  const { bureau: current, revision, discard, refresh, busy } = usePortal();
   const { data, error } = useData<Progress>(bureau, '/stats/monthly?summary=1', revision);
   if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)}
     <button onClick={() => { if (discard()) refresh(); }}>다시 시도</button></div>;
@@ -27,7 +27,7 @@ export function OperationsSummary({ go }: { go: Go }) {
   return <section className="pp-operation" aria-label="운영 현황">
     <div className="pp-head">
       <h2>{bureau} 운영 현황 <small>전체 기간</small></h2>
-      <button className="pp-small" disabled={busy} onClick={() => go({ page: 'stats' })}>상세 통계<AppIcon name="arrow-right" size={17} /></button>
+      {current === bureau && <button className="pp-small" disabled={busy} onClick={() => go({ page: 'stats' })}>상세 통계<AppIcon name="arrow-right" size={17} /></button>}
     </div>
     {data.requests ? <Metrics stats={data} /> : <p>아직 접수된 의뢰가 없습니다.</p>}
   </section>;

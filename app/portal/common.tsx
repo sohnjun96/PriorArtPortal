@@ -48,7 +48,7 @@ export function useData<T>(bureau: string, path: string, revision = 0): { data?:
   return response?.id === id ? response : {};
 }
 
-export type Run = (action: () => Promise<void>, success?: string) => void;
+export type Run = (action: () => Promise<void>, success?: string, onError?: (message: string) => void) => void;
 export type PortalState = {
   bureau: string; busy: boolean; run: Run; refresh: () => void; revision: number;
   setDirty: (dirty: boolean) => void; discard: () => boolean;

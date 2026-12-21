@@ -38,7 +38,8 @@ async function verifyPageStyles() {
     return result.text();
   }));
   for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown',
-    'pp-admin-panel', 'pp-stat-metrics', 'pp-api', 'pp-reader-stage', 'pp-import', 'pp-work-dialog']) {
+    'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog',
+    'pp-stat-metrics', 'pp-api', 'pp-reader-stage', 'pp-import', 'pp-work-dialog']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
   }
   console.log('Passed initial Pages document and portal stylesheet checks.');
@@ -141,6 +142,47 @@ async function lookup(api = examiner, applicationNumber = randomNumber()) {
   return { lookupId: result.lookupId, claimSetId: set.claimSetId, targetClaimNumbers: [set.claims[0].number],
     searchReferenceDate: result.applicationDate, searchNotes: '샘플 검증' };
 }
+
+async function checkModelPolicy(policy, previous, pc) {
+  for (const api of [examiner, frontier, pc]) {
+    await api(policyPath, 'GET', undefined, 403);
+    await api(policyPath, 'PUT', policy, 403);
+  }
+  const models = Array.from({ length: 8 }, (_, i) => '테스트 AI-' + (i + 1));
+  for (const invalid of [
+    { models: [] }, { models: [...models, '초과'] }, { models: ['Demo', 'demo'] },
+    { inactiveModels: null }, { inactiveModels: 'Demo' }, { inactiveModels: [false] },
+    { inactiveModels: [' AI'] }, { inactiveModels: ['AI/1'] }, { inactiveModels: ['a'.repeat(41)] },
+    { inactiveModels: ['Demo', 'demo'] }, { models: ['Demo'], inactiveModels: ['demo'] },
+  ]) await admin(policyPath, 'PUT', { ...policy, ...invalid }, 400);
+
+  // Deactivate the originals. The eight-model limit applies only to new jobs.
+  let current = await admin(policyPath, 'PUT', { ...policy, models, inactiveModels: policy.models });
+  try {
+    assert.deepEqual(current.inactiveModels, policy.models);
+    assert.deepEqual(await admin(policyPath), current);
+    await admin(policyPath, 'PUT', policy, 409);
+    const maxCitations = policy.maxCitations === 1 ? 2 : 1;
+    current = await admin(policyPath, 'PUT', { models, maxCitations, limit: policy.limit, version: current.version });
+    assert.deepEqual(current.inactiveModels, policy.models, 'Saving limits dropped the inactive catalog');
+    const originalJobs = (await examiner('/requests/' + previous.requestId)).jobs;
+    assert.deepEqual(originalJobs.map(job => job.jobId), previous.jobs.map(job => job.jobId));
+    assert.deepEqual(originalJobs.map(job => job.model), policy.models);
+    assert.ok(originalJobs.every(job => job.maxCitations === policy.maxCitations));
+    const next = await examiner('/requests', 'POST', await lookup());
+    assert.deepEqual(next.jobs.map(job => job.model), models);
+    assert.ok(next.jobs.every(job => job.maxCitations === maxCitations));
+    await examiner('/requests/' + next.requestId + '/cancel', 'POST', {});
+  } finally {
+    const restored = await admin(policyPath, 'PUT', {
+      ...policy, inactiveModels: policy.inactiveModels ?? [], version: current.version,
+    });
+    assert.deepEqual(restored, { ...policy, version: current.version + 1 });
+    assert.deepEqual(await admin(policyPath), restored);
+  }
+  console.log('Passed admin-only AI catalog, activation limits, duplicate names and unchanged historical jobs.');
+}
+
 async function checkLastSlot(limit) {
   // The first request remains in use. Fill the remaining quota except for one slot.
   const pending = [];
@@ -248,6 +290,7 @@ try {
   assert.equal((await examiner('/requests', 'POST', inputs, success, requestToken)).requestId, request.requestId);
   await examiner('/requests', 'POST', inputs, 409);
   assert.deepEqual(request.jobs.map(job => job.model).sort(), [...policy.models].sort());
+  await checkModelPolicy(saved, request, pc);
   // The dropdown covers the entire bureau even on a filtered page. Keep the default API response unchanged.
   const firstModel = policy.models[0];
   const jobsPage = await pc('/jobs?includeModels=1&limit=1&model=' + encodeURIComponent(firstModel));

@@ -36,11 +36,15 @@ const sandbox = new Miniflare({
 try {
   const db = await sandbox.getD1Database('DB');
   const scope = bureaus.SAMPLE_BUREAU;
-  const request = (method, path, headers) => new Request('https://test.invalid/api/v1' + path + '?bureau=' + encodeURIComponent(scope), { method, headers });
+  const request = (method, path, headers) => {
+    const url = new URL('https://test.invalid/api/v1' + path);
+    url.searchParams.set('bureau', scope);
+    return new Request(url, { method, headers });
+  };
   async function api(headers, method, path, body = {}) {
     const req = request(method, path, headers);
     const actor = await authenticate(req, db, scope);
-    const response = await authEndpoint(req, db, scope, path, actor, body);
+    const response = await authEndpoint(req, db, scope, path.split('?')[0], actor, body);
     if (!response) return null;
     assert(response.ok);
     return response.json();
@@ -247,6 +251,66 @@ try {
   await assert.rejects(() => api(namesake, 'PUT', '/me/profile', alternate), bad(409));
   assert.deepEqual(await api(await login(credentials), 'GET', '/me'), secondUser);
   assert.equal(await api(member, 'GET', '/me'), null);
+
+  // Only the administrator can see stopped accounts or explicitly restore the exact suspension.
+  const allUsers = '/admin/users?includeDisabled=1';
+  const restore = '/admin/users/' + user.id + '/restore';
+  const adminKey = { authorization: 'Bearer ' + adminKeys[0].key };
+  const activeOnly = (await api(admin, 'GET', '/admin/users')).items;
+  assert(!activeOnly.some(row => row.id === user.id));
+  assert.deepEqual((await api(admin, 'GET', '/admin/users?includeDisabled=0')).items, activeOnly);
+  const directory = (await api(admin, 'GET', allUsers)).items;
+  assert.deepEqual(directory.filter(row => !('disabledAt' in row)), activeOnly);
+  const stopped = directory.find(row => row.id === user.id);
+  assert.equal(stopped.loginId, normalized.loginId);
+  assert.equal(stopped.division, alternate.division);
+  assert.equal(stopped.disabledAt, new Date(stopped.disabledAt).toISOString());
+  const stamp = { disabledAt: stopped.disabledAt };
+  for (const viewer of [examiner, frontier]) {
+    await assert.rejects(() => api(viewer, 'GET', allUsers), bad(403));
+    await assert.rejects(() => api(viewer, 'POST', restore, stamp), bad(403));
+  }
+  assert.equal(await api(adminKey, 'GET', allUsers), null);
+  assert.equal(await api(adminKey, 'POST', restore, stamp), null);
+  await assert.rejects(() => api(admin, 'POST', restore), bad(400));
+  await assert.rejects(() => api(admin, 'POST', restore, { disabledAt: '2000-01-01T00:00:00.000Z' }), bad(409));
+  await assert.rejects(() => login(movedCredentials), bad(401));
+  await assert.rejects(() => api(admin, 'PUT', grantUrl, { bureaus: [scope] }), bad(404));
+  for (const [target, bureau, isAdmin, status] of [
+    ['unlinked', scope, 0, 403], ['protected', scope, 1, 403], ['out-of-scope', '가상국', 0, 404],
+  ]) {
+    await db.prepare('INSERT INTO portal_users (id,bureau,division,is_admin,disabled_at,created_at) VALUES (?,?,?,?,?,?)')
+      .bind(target, bureau, profile.division, isAdmin, stopped.disabledAt, common.iso()).run();
+    await assert.rejects(() => api(admin, 'POST', '/admin/users/' + target + '/restore', stamp), bad(status));
+  }
+  assert(!(await api(admin, 'GET', allUsers)).items.some(row => row.id === 'out-of-scope'));
+  await assert.rejects(() => api(admin, 'POST', '/admin/users/sample-examiner/restore', stamp), bad(403));
+
+  // Concurrent restores must have a single winner, and cannot restore the previous grants.
+  const attempts = await Promise.allSettled([0, 1].map(() =>
+    api(admin, 'POST', restore, { ...stamp, role: 'admin', bureaus: [scope] })));
+  assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
+  assert.ok(bad(409)(attempts.find(result => result.status === 'rejected').reason));
+  const restored = attempts.find(result => result.status === 'fulfilled').value;
+  assert.deepEqual(restored, { id: user.id, loginId: user.loginId, ...alternate, role: 'examiner', frontierBureaus: [] });
+  assert.deepEqual((await api(admin, 'GET', '/admin/users')).items.find(row => row.id === user.id), restored);
+  assert.equal(await api(member, 'GET', '/me'), null);
+  const fresh = await login(movedCredentials);
+  assert.deepEqual(await api(fresh, 'GET', '/me'), { ...restored, via: 'session' });
+  await assert.rejects(() => api(fresh, 'POST', '/me/api-keys'), bad(403));
+  assert.deepEqual(await api(namesake, 'GET', '/me'), secondUser);
+  await api(admin, 'PUT', grantUrl, { bureaus: [scope] });
+  await assert.rejects(() => authenticateKey(third.key), bad(401));
+  const freshKey = await api(fresh, 'POST', '/me/api-keys');
+  await assert.rejects(() => api(admin, 'POST', restore, stamp), bad(409));
+  assert.equal((await authenticateKey(freshKey.key)).id, user.id);
+  assert.equal((await api(fresh, 'GET', '/me')).role, 'frontier');
+  await api(admin, 'DELETE', '/admin/users/' + user.id);
+  await assert.rejects(() => api(admin, 'POST', restore, stamp), bad(409));
+  await assert.rejects(() => login(movedCredentials), bad(401));
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM portal_auth_events WHERE action='user.restore' AND target_id=?")
+    .bind(user.id).first()).n, 1);
+
   await api(frontier, 'POST', '/auth/logout');
   assert.equal(await api(frontier, 'GET', '/me'), null);
   await db.prepare('UPDATE portal_sessions SET expires_at=? WHERE user_id=?').bind('2000-01-01', 'sample-admin').run();
@@ -278,7 +342,7 @@ try {
   const afterMove = await authEndpoint(loginReq, prior, scope, '/auth/login', null, {...credentials,...alternate});
   assert.equal((await afterMove.json()).id, previousUser);
   assert.equal((await prior.prepare('SELECT count(*) AS n FROM portal_org_logins').first()).n, 2);
-  console.log('Portal auth passed: login migration, code check, division-scoped login, profile moves and collisions, legacy linking, disabled IDs, isolated sample identities, grants, hashed credentials, logout, expiry, automatic key labels and key revocation.');
+  console.log('Portal auth passed: login migration, code check, division-scoped login, profile moves and collisions, legacy linking, suspension and administrator-only restoration, isolated sample identities, grants, hashed credentials, logout, expiry, automatic key labels and key revocation.');
 } finally {
   await sandbox.dispose();
 }

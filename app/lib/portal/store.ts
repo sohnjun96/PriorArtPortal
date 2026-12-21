@@ -1,7 +1,7 @@
 import type { Actor } from './auth';
 import { PortalError, conflict, digest, id, iso, required, value } from './common';
 
-export type Policy = { models: string[]; limit: number; maxCitations: number; version: number };
+export type Policy = { models: string[]; inactiveModels?: string[]; limit: number; maxCitations: number; version: number };
 export type Body = Record<string, unknown>;
 export type Ctx = ReturnType<typeof context>;
 
@@ -20,10 +20,12 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
   }
   const event = (resource: string, detail = '') => sql('INSERT INTO portal_events VALUES(?,?,?,?,?,?,?)',
     id(), actor.id, bureau, operation, resource, iso(), detail);
-  async function policy(): Promise<Policy> {
+  async function policy({ includeInactive = false } = {}): Promise<Policy> {
     const row = await first<{policy:string}>('SELECT policy FROM portal_policies WHERE bureau=?', bureau);
     if (!row) return { models:['chatgpt','claude'], limit:4, maxCitations:5, version:0 };
-    const { models, limit, maxCitations, version } = JSON.parse(row.policy) as Policy;
+    const { models, inactiveModels, limit, maxCitations, version } = JSON.parse(row.policy) as Policy;
+    // Only the admin catalog needs inactive names. Request snapshots keep the active policy.
+    if (includeInactive && inactiveModels?.length) return { models, inactiveModels, limit, maxCitations, version };
     return { models, limit, maxCitations, version };
   }
   async function commit(statements: D1PreparedStatement[]) {

@@ -134,14 +134,19 @@ export async function cancelRequest(c:Ctx, requestId:string) {
 
 export async function policyEndpoint(c:Ctx) {
   c.allow(c.admin);
-  const current = await c.policy();
+  const current = await c.policy({ includeInactive: true });
   if (c.method === 'GET') return current;
-  const {models,limit,maxCitations,version} = c.body;
-  required(Array.isArray(models) && models.length>0 && models.length<=8 &&
-    models.every(m => typeof m==='string' && /^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,39}$/u.test(m) && m===m.trim()) &&
-    new Set(models.map(m=>m.toLowerCase())).size===models.length,'서로 다른 모델 이름을 1~8개 지정해 주세요.');
+  // Older clients omit inactiveModels when saving limits. Only an explicit [] clears the list.
+  const {models, inactiveModels = current.inactiveModels ?? [], limit, maxCitations, version} = c.body;
+  required(Array.isArray(models) && models.length>0 && models.length<=8, '활성 AI 종류는 1~8개로 지정해 주세요.');
+  required(Array.isArray(inactiveModels), '비활성 AI 종류 목록을 확인해 주세요.');
   if (version !== current.version) throw conflict();
+  const names = [...models, ...inactiveModels];
+  required(names.every(m => typeof m==='string' && /^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,39}$/u.test(m) && m===m.trim()),
+    'AI 종류 이름은 한글·영문·숫자 등으로 시작하는 40자 이내로 입력해 주세요.');
+  required(new Set(names.map(m=>m.toLowerCase())).size===names.length, '이미 등록된 AI 종류 이름입니다.');
   const next: Policy = {models,limit:integer(limit,1,10000),maxCitations:integer(maxCitations,1,10),version:current.version+1};
+  if (inactiveModels.length) next.inactiveModels = inactiveModels;
   await c.commit([
     c.sql(`INSERT INTO portal_policies VALUES(?,?,?) ON CONFLICT(bureau) DO UPDATE SET
       policy=excluded.policy,version=excluded.version WHERE portal_policies.version=?`,c.bureau,next.version,JSON.stringify(next),current.version),

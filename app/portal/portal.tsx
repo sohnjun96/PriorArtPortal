@@ -58,7 +58,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   };
   const refresh = () => setRevision(value => value + 1);
   const reload = () => setSession(value => value + 1);
-  const run = async (action: () => Promise<void>, success?: string) => {
+  const run = async (action: () => Promise<void>, success?: string, onError?: (message: string) => void) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -68,8 +68,10 @@ export default function Portal({ bureau }: { bureau: string }) {
       if (success) setNotice({ text: success, failed: false });
     } catch (e) {
       const expired = e instanceof ApiError && e.status === 401 && actor;
-      if (expired && !unsaved.current) reload();
-      setNotice({ text: expired && unsaved.current ? '로그인 시간이 지났습니다. 작성 내용을 따로 보관하고 다시 로그인하세요.' : problem(e), failed: true });
+      if (expired && !unsaved.current && !onError) reload();
+      const message = expired && unsaved.current ? '로그인 시간이 지났습니다. 작성 내용을 따로 보관하고 다시 로그인하세요.' : problem(e);
+      if (onError) onError(message);
+      else setNotice({ text: message, failed: true });
     } finally { pending.current = false; setBusy(false); }
   };
 

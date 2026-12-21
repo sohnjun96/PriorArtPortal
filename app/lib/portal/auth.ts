@@ -141,8 +141,8 @@ function audit(db: D1Database, actor: Actor, action: string, target: string, bur
     .bind(id(), actor.id, action, target, bureau, iso());
 }
 
-type UserRow = { id: string; login_id: string | null; bureau: string; division: string; is_admin: number; scopes: string | null };
-const users = `SELECT u.id,u.bureau,u.division,u.is_admin,l.login_id,
+type UserRow = { id: string; login_id: string | null; bureau: string; division: string; is_admin: number; scopes: string | null; disabled_at: string | null };
+const users = `SELECT u.id,u.bureau,u.division,u.is_admin,u.disabled_at,l.login_id,
   (SELECT group_concat(g.bureau) FROM portal_grants g WHERE g.user_id=u.id) AS scopes FROM portal_users u
   LEFT JOIN portal_org_logins l ON l.user_id=u.id`;
 
@@ -395,17 +395,46 @@ async function apiKeys(db: D1Database, bureau: string, actor: Actor, path: strin
   return null;
 }
 
-async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: string, method: string, body: Record<string, unknown>) {
-  if (actor.role !== 'admin') throw forbidden();
+async function restoreUser(db: D1Database, bureau: string, actor: Actor, userId: string, disabledAt: unknown) {
+  const row = await db.prepare(users + ' WHERE u.id=?').bind(userId).first<UserRow>();
+  if (!row || sample(row.bureau) !== sample(bureau)) throw notFound();
+  if (row.is_admin || userId === ADMIN_ID || userId.startsWith('sample-') || !row.login_id) throw forbidden();
+  required(typeof disabledAt === 'string' && disabledAt.length > 0, '계정 중지 일시를 확인해 주세요.');
+  const stale = () => conflict('계정 상태가 변경되었습니다. 목록을 새로고침해 주세요.');
+  if (row.disabled_at !== disabledAt) throw stale();
+
+  // Match the same suspension throughout the batch so a stale retry cannot revoke fresh access.
+  const stopped = `SELECT u.id FROM portal_users u JOIN portal_org_logins l ON l.user_id=u.id
+    WHERE u.id=? AND u.disabled_at=? AND u.is_admin=0 AND l.scope=? AND l.bureau=u.bureau AND l.division=u.division`;
+  const match = [userId, disabledAt, sample(bureau) ? 'sample' : 'live'];
+  const [, , , restored] = await db.batch([
+    db.prepare(`DELETE FROM portal_grants WHERE user_id IN (${stopped})`).bind(...match),
+    db.prepare(`DELETE FROM portal_sessions WHERE user_id IN (${stopped})`).bind(...match),
+    db.prepare(`UPDATE portal_api_keys SET revoked_at=? WHERE revoked_at IS NULL AND user_id IN (${stopped})`).bind(iso(), ...match),
+    db.prepare(`UPDATE portal_users SET disabled_at=NULL,code_hash=NULL WHERE id IN (${stopped})`).bind(...match),
+    db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
+      SELECT ?,?,'user.restore',?,?,? WHERE changes()=1`).bind(id(), actor.id, userId, bureau, iso()),
+  ]);
+  if (!restored.meta.changes) throw stale();
+  return Response.json(actorOf({ ...row, scopes: null }));
+}
+
+async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: string, request: Request, body: Record<string, unknown>) {
+  if (actor.role !== 'admin' || actor.via !== 'session' || sample(actor.bureau) !== sample(bureau)) throw forbidden();
+  const method = request.method;
   if (path === '/admin/users' && method === 'GET') {
     const scope = sample(bureau) ? '=' : '<>';
-    const rows = await db.prepare(users + ' WHERE u.disabled_at IS NULL AND u.bureau' + scope + '? ORDER BY u.created_at DESC')
-      .bind(SAMPLE_BUREAU).all<UserRow>();
-    return Response.json({ items: rows.results.map(actorOf) });
+    const includeDisabled = new URL(request.url).searchParams.get('includeDisabled') === '1';
+    const rows = await db.prepare(users + ` WHERE (u.disabled_at IS NULL OR ?=1) AND u.bureau${scope}? ORDER BY u.created_at DESC`)
+      .bind(Number(includeDisabled), SAMPLE_BUREAU).all<UserRow>();
+    return Response.json({ items: rows.results.map(row => row.disabled_at
+      ? { ...actorOf(row), disabledAt: row.disabled_at } : actorOf(row)) });
   }
   if (path === '/admin/users' && method === 'POST')
     throw new PortalError(405, '새 사용자는 로그인 화면에서 직접 등록하세요.', 'METHOD_NOT_ALLOWED');
 
+  const restore = /^\/admin\/users\/([^/]+)\/restore$/.exec(path);
+  if (restore && method === 'POST') return restoreUser(db, bureau, actor, restore[1], body.disabledAt);
   const target = /^\/admin\/users\/([^/]+)(\/frontier)?$/.exec(path);
   if (!target) return null;
   const user = await findUser(db, target[1]);
@@ -475,6 +504,6 @@ export async function authEndpoint(
     return Response.json({ ...actor, ...org });
   }
   if (path === '/me/api-keys' || path.startsWith('/me/api-keys/')) return apiKeys(db, bureau, actor, path, method, body);
-  if (path === '/admin/users' || path.startsWith('/admin/users/')) return manageUsers(db, bureau, actor, path, method, body);
+  if (path === '/admin/users' || path.startsWith('/admin/users/')) return manageUsers(db, bureau, actor, path, request, body);
   return null;
 }

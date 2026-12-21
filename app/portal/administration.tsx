@@ -1,178 +1,171 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { call, Data, Heading, problem, useData, usePortal } from './common';
+import type { Policy } from '@/app/lib/portal/store';
+import { AdminDialog } from './admin-dialog';
+import { Examiners } from './admin-examiners';
+import { call, Heading, modelText, problem, useData, usePortal } from './common';
 import { OperationsSummary } from './statistics';
-import type { Actor, Go, Organization } from './types';
+import type { Go, Organization } from './types';
 
-type Policy = { models: string[]; limit: number; maxCitations: number; version: number };
-const roles = { admin: '관리자', frontier: 'AI 프론티어', examiner: '심사관' };
-const constraints = [
-  { key: 'limit', label: '심사관별 의뢰 한도', unit: '건', max: 10000 },
-  { key: 'maxCitations', label: '모델별 최대 인용문헌 수', unit: '건', max: 10 },
+const sections = [
+  { id: 'examiners', label: '심사관 관리', icon: 'users' },
+  { id: 'models', label: 'AI 종류', icon: 'cpu' },
+  { id: 'limits', label: '운영 기준', icon: 'clipboard-list' },
 ] as const;
+type Section = typeof sections[number]['id'];
+type PolicyProps = { policy: Policy; save: (next: Policy) => Promise<unknown>; target: string };
+type Model = { name: string; active: boolean };
 
-function PolicyEditor({ policy, path }: { policy: Policy; path: string }) {
-  const { bureau, run, busy, refresh, setDirty } = usePortal();
-  const [changed, setChanged] = useState(false);
-  function dirty(next: boolean) {
-    setChanged(next);
-    setDirty(next);
+function ModelEditor({ policy, save, target, original, close }: PolicyProps & {
+  original?: Model; close: () => void;
+}) {
+  const { busy } = usePortal();
+  const initial = original ? modelText(original.name) : '';
+  const [text, setText] = useState(initial);
+  const [active, setActive] = useState(original?.active ?? true);
+  const changed = text.trim() !== initial || active !== (original?.active ?? true);
+  // The default labels are capitalized for display. A status change must keep the API model value.
+  const name = original && text.trim() === initial ? original.name : text.trim();
+  const inactive = policy.inactiveModels ?? [];
+  const last = original?.active && policy.models.length === 1;
+  const duplicate = [...policy.models, ...inactive].some(m => m !== original?.name && m.toLowerCase() === name.toLowerCase());
+  const invalid = name && !/^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,39}$/u.test(name);
+  const error = duplicate ? '이미 등록된 AI 이름입니다.'
+    : invalid ? '이름은 문자나 숫자로 시작하고 공백, 점, 밑줄, 하이픈만 함께 쓸 수 있습니다.'
+    : last && !active ? '활성 AI가 한 개 이상 필요합니다.'
+    : !original?.active && active && policy.models.length >= 8 ? 'AI는 최대 8개까지 활성화할 수 있습니다.' : '';
+
+  function update(remove: boolean) {
+    const list = (items: string[], enabled: boolean) => {
+      const next = items.filter(item => item !== original?.name);
+      if (!remove && enabled === active) {
+        const position = original ? items.indexOf(original.name) : -1;
+        next.splice(position === -1 ? next.length : position, 0, name);
+      }
+      return next;
+    };
+    return save({ ...policy, models: list(policy.models, true), inactiveModels: list(inactive, false) });
   }
-  return <form className="pp-admin-panel" aria-label="조사 운영 기준" onChange={e => {
-    const fields = new FormData(e.currentTarget);
-    dirty(fields.get('models') !== policy.models.join(', ') ||
-      constraints.some(({ key }) => Number(fields.get(key)) !== policy[key]));
-  }} onReset={() => dirty(false)} onSubmit={e => {
-    e.preventDefault();
-    if (!changed) return;
-    const fields = new FormData(e.currentTarget);
-    run(async () => {
-      await call(bureau, path, 'PUT', {
-        version: policy.version, models: String(fields.get('models')).split(',').map(m => m.trim()).filter(Boolean),
-        limit: Number(fields.get('limit')), maxCitations: Number(fields.get('maxCitations')),
-      });
-      dirty(false);
-      refresh();
-    }, '운영 기준을 저장했습니다. 다음 의뢰부터 적용됩니다.');
-  }}>
-    <div className="pp-admin-fields">
-      <label className="pp-admin-models">AI 모델 (쉼표로 구분)
-        <input required name="models" disabled={busy} defaultValue={policy.models.join(', ')} />
-      </label>
-      {constraints.map(({ key, label, unit, max }) => <label key={key}>{label} ({unit})
-        <input type="number" name={key} disabled={busy} required min={1} max={max} defaultValue={policy[key]} />
-      </label>)}
-    </div>
-    <div className="pp-admin-actions">
-      {changed && <button type="reset" disabled={busy}>변경 취소</button>}
-      <button className="pp-primary" disabled={busy || !changed}>저장</button>
-    </div>
-  </form>;
+  return <AdminDialog title={target + ' · ' + (original ? initial + ' 수정' : 'AI 종류 추가')} close={close} changed={changed}
+    action={{
+      label: original ? '변경 저장' : 'AI 종류 추가', disabled: !changed || !name || !!error,
+      submit: () => update(false), success: target + ' AI 종류를 저장했습니다.',
+    }}
+    secondary={original && !last ? {
+      label: 'AI 종류 삭제', danger: true, submit: () => update(true), success: 'AI 종류를 삭제했습니다.',
+      confirm: target + ' · ' + initial + '\n목록에서 삭제할까요? 기존 의뢰와 보고서, 평가는 유지됩니다.',
+    } : undefined}>
+    <label>AI 종류 이름
+      <input required data-initial="" maxLength={40} autoComplete="off" value={text} disabled={busy}
+        placeholder="예) Gemini" onChange={e => setText(e.target.value)} />
+    </label>
+    <label>활성 상태
+      <select value={active ? 'active' : 'inactive'} disabled={busy} onChange={e => setActive(e.target.value === 'active')}>
+        <option value="active">활성</option><option value="inactive">비활성</option>
+      </select>
+    </label>
+    {error ? <p role="alert" className="pp-admin-warning">{error}</p>
+      : original && initial !== text.trim() && active ? <p>새 의뢰부터 작업과 API의 모델 이름이 변경됩니다.</p>
+      : !active && <p>새 의뢰에서 제외되며 기존 작업과 보고서는 유지됩니다.</p>}
+  </AdminDialog>;
 }
 
-function RoleBadge({ role }: Pick<Actor, 'role'>) {
-  return <span className="pp-admin-badge" data-role={role}>{roles[role]}</span>;
-}
-
-function Permissions({ user, orgs }: { user: Actor; orgs: Organization[] }) {
-  const { run, bureau, refresh, busy, setDirty } = usePortal();
-  const path = '/admin/users/' + user.id;
-  const name = user.loginId || user.id;
-  const account = name + ' (' + user.bureau + ' · ' + user.division + ')';
-  const [grants, setGrants] = useState(user.frontierBureaus);
-  const removed = user.frontierBureaus.filter(b => !grants.includes(b));
-  const changed = removed.length > 0 || grants.length !== user.frontierBureaus.length;
-  function update(next: string[]) {
-    setGrants(next);
-    setDirty(next.length !== user.frontierBureaus.length || next.some(b => !user.frontierBureaus.includes(b)));
-  }
-  const saved = () => { setDirty(false); refresh(); };
-  return <section className="pp-admin-panel" aria-label="사용자 권한 편집">
-    <div className="pp-admin-heading">
-      <div><h2>{name}</h2><small>{user.bureau} · {user.division}</small></div>
-      <RoleBadge role={user.role} />
+function Models(props: PolicyProps) {
+  const { policy, target } = props;
+  const { busy } = usePortal();
+  const [editing, edit] = useState<Model | 'new'>();
+  const entries = [
+    ...policy.models.map(name => ({ name, active: true })),
+    ...(policy.inactiveModels ?? []).map(name => ({ name, active: false })),
+  ];
+  return <section className="pp-admin-catalog">
+    <header className="pp-head">
+      <h2>{target} AI 종류 <small>활성 {policy.models.length} / 전체 {entries.length}개</small></h2>
+      <button className="pp-primary" disabled={busy} aria-haspopup="dialog" onClick={() => edit('new')}>
+        <AppIcon name="plus" size={19} />AI 종류 추가
+      </button>
+    </header>
+    <div className="pp-admin-models">
+      {entries.map(item => <button className="pp-admin-model" key={item.name} disabled={busy}
+        data-active={item.active} aria-haspopup="dialog" onClick={() => edit(item)}>
+        <span><strong>{modelText(item.name)}</strong>
+          <span className="pp-admin-badge" data-role={item.active ? 'active' : 'inactive'}>{item.active ? '활성' : '비활성'}</span>
+        </span>
+        <span>수정하기 <AppIcon name="arrow-right" size={19} /></span>
+      </button>)}
     </div>
-    {user.role === 'admin' || user.id.startsWith('sample-') ?
-      <p className="pp-admin-note">{user.role === 'admin' ? '관리자' : '샘플'} 계정의 권한은 변경할 수 없습니다.</p> :
-      <form onSubmit={e => {
-        e.preventDefault();
-        if (!changed) return;
-        if (removed.length && !confirm(account + '의 ' + removed.join(', ') + ' 담당 권한을 회수할까요? 해당 심사국의 API 키도 폐기됩니다.')) return;
-        run(async () => {
-          await call(bureau, path + '/frontier', grants.length ? 'PUT' : 'DELETE', { bureaus: grants });
-          saved();
-        }, '담당 심사국을 변경했습니다.');
-      }}>
-        <div className="pp-admin-grants">
-          <fieldset disabled={busy}>
-            <legend>AI 프론티어 담당 심사국</legend>
-            <div className="pp-admin-options">
-              {orgs.map(({ bureau: b }) => <label className="pp-check" key={b}>
-                <input type="checkbox" name="grant" value={b} checked={grants.includes(b)}
-                  onChange={e => update(e.target.checked ? [...grants, b] : grants.filter(v => v !== b))} />{b}
-              </label>)}
-            </div>
-          </fieldset>
-          {removed.length > 0 && <p role="status">저장하면 {removed.join(', ')} API 키도 폐기됩니다.</p>}
-        </div>
-        <div className="pp-admin-actions">
-          <button disabled={busy} type="button" className="pp-danger pp-small" onClick={() => {
-            if (confirm(account + ' 계정을 중지할까요? 모든 기기에서 로그아웃되고 API 키가 모두 폐기됩니다.')) run(async () => {
-              await call(bureau, path, 'DELETE');
-              saved();
-            }, '계정을 중지했습니다.');
-          }}>계정 중지</button>
-          {changed && <button type="button" disabled={busy} onClick={() => update(user.frontierBureaus)}>변경 취소</button>}
-          <button className="pp-primary" disabled={busy || !changed}>권한 저장</button>
-        </div>
-      </form>}
+    {editing && <ModelEditor {...props} original={editing === 'new' ? undefined : editing} close={() => edit(undefined)} />}
   </section>;
 }
 
-type Selection = { keyword: string; role: string; id: string };
+function Limits({ policy, save, target }: PolicyProps) {
+  const { busy } = usePortal();
+  const [editing, edit] = useState(false);
+  const [limit, setLimit] = useState(String(policy.limit));
+  const [maxCitations, setMaxCitations] = useState(String(policy.maxCitations));
+  const changed = Number(limit) !== policy.limit || Number(maxCitations) !== policy.maxCitations;
+  return <section className="pp-admin-panel pp-admin-limits">
+    <header className="pp-head">
+      <h2>{target} 조사 운영 기준</h2>
+      <button disabled={busy} className="pp-small" aria-haspopup="dialog" onClick={() => edit(true)}>기준 수정</button>
+    </header>
+    <dl className="pp-meta">
+      <div><dt>심사관별 의뢰 한도</dt><dd>{policy.limit}건</dd></div>
+      <div><dt>AI별 최대 인용문헌 수</dt><dd>{policy.maxCitations}건</dd></div>
+    </dl>
+    {editing && <AdminDialog title={target + ' 운영 기준 수정'} changed={changed}
+      close={() => {
+        setLimit(String(policy.limit)); setMaxCitations(String(policy.maxCitations)); edit(false);
+      }}
+      action={{
+        label: '변경 저장', disabled: !changed,
+        submit: () => save({ ...policy, limit: Number(limit), maxCitations: Number(maxCitations) }),
+        success: '운영 기준을 저장했습니다. 다음 의뢰부터 적용됩니다.',
+      }}>
+      <label>심사관별 의뢰 한도 (건)
+        <input data-initial="" required disabled={busy} type="number" min={1} max={10000} value={limit} onChange={e => setLimit(e.target.value)} />
+      </label>
+      <label>AI별 최대 인용문헌 수 (건)
+        <input required disabled={busy} type="number" min={1} max={10} value={maxCitations} onChange={e => setMaxCitations(e.target.value)} />
+      </label>
+    </AdminDialog>}
+  </section>;
+}
 
-function UserPanel({ users, orgs, selection, select }: {
-  users: Actor[]; orgs: Organization[]; selection: Selection; select: (next: Selection) => void;
-}) {
-  const { busy, discard } = usePortal();
-  const matches = ({ keyword, role }: Selection) => users.filter(user => (!role || role === user.role) &&
-    [user.loginId || user.id, user.bureau, user.division].some(text => text.toLowerCase().includes(keyword.trim().toLowerCase())));
-  const filtered = matches(selection);
-  const selected = filtered.find(user => user.id === selection.id) ?? filtered[0];
-  function filter(fields: Partial<Selection>) {
-    const next = { ...selection, ...fields, id: selected?.id ?? '' };
-    if (!selected || matches(next).includes(selected) || discard()) select(next);
-  }
-  return <div className="pp-admin-split">
-    <section className="pp-admin-panel">
-      <div className="pp-admin-heading">
-        <h2>사용자 <small aria-live="polite">{filtered.length}명</small></h2>
-        <select aria-label="역할 필터" disabled={busy} value={selection.role} onChange={e => filter({ role: e.target.value })}>
-          <option value="">전체 역할</option>
-          {Object.entries(roles).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-        </select>
-        <input type="search" aria-label="사용자 검색" placeholder="아이디·심사국·심사과 검색" disabled={busy} value={selection.keyword}
-          onChange={e => filter({ keyword: e.target.value })} />
-      </div>
-      <div className="pp-admin-list">
-        {filtered.map(user => <button type="button" key={user.id} disabled={busy}
-          aria-pressed={selected?.id === user.id}
-          onClick={() => { if (selected?.id !== user.id && discard()) select({ ...selection, id: user.id }); }}>
-          <span><strong>{user.loginId || user.id}</strong><small>{user.bureau} · {user.division}</small></span>
-          <RoleBadge role={user.role} />
-        </button>)}
-        {!selected && <p className="pp-admin-note">조건에 맞는 사용자가 없습니다.</p>}
-      </div>
-    </section>
-    {selected && <Permissions key={selected.id} user={selected} orgs={orgs} />}
-  </div>;
+function PolicyPanel({ target, section }: { target: string; section: Section }) {
+  const { revision, refresh } = usePortal();
+  const path = '/admin/bureaus/' + encodeURIComponent(target) + '/policy';
+  const { data, error } = useData<Policy>(target, path, revision);
+  if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>;
+  if (!data) return <div className="pp-wait" role="status">불러오는 중</div>;
+  const Panel = section === 'models' ? Models : Limits;
+  return <Panel policy={data} target={target} save={next => call(target, path, 'PUT', next)} />;
 }
 
 export function Administration({ go }: { go: Go }) {
-  const { bureau, refresh, busy, discard, revision } = usePortal();
-  const [showUsers, setShowUsers] = useState(false);
-  const [selection, select] = useState<Selection>({ keyword: '', role: '', id: '' });
-  const { data, error } = useData<{ items: Actor[] }>(bureau, '/admin/users', revision);
-  const path = '/admin/bureaus/' + encodeURIComponent(bureau) + '/policy';
+  const { bureau, refresh, busy } = usePortal();
+  const [section, setSection] = useState<Section>('examiners');
+  const [target, setTarget] = useState(bureau);
+  const [attempt, retry] = useState(0);
+  const { data, error } = useData<{ items: Organization[] }>(bureau, '/organizations', attempt);
+  const reload = () => error ? retry(n => n + 1) : refresh();
   return <>
     <Heading title="운영 관리">
-      <button type="button" className="pp-small" disabled={busy} onClick={() => { if (discard()) refresh(); }}>
+      <button type="button" className="pp-small" disabled={busy} onClick={reload}>
         <AppIcon name="refresh" size={18} />새로고침
       </button>
     </Heading>
-    <OperationsSummary go={go} />
     <div className="pp-admin-menu" role="group" aria-label="운영 관리 항목">
-      <button type="button" disabled={busy} aria-pressed={!showUsers} onClick={() => { if (showUsers && discard()) setShowUsers(false); }}>
-        <AppIcon name="clipboard-list" size={20} />조사 운영 기준
-      </button>
-      <button type="button" disabled={busy} aria-pressed={showUsers} onClick={() => { if (!showUsers && discard()) setShowUsers(true); }}>
-        <AppIcon name="users" size={20} />사용자 권한
-      </button>
+      {sections.map(({ id, icon, label }) => <button type="button" key={id} disabled={busy} aria-pressed={section === id}
+        onClick={() => setSection(id)}><AppIcon name={icon} size={20} />{label}</button>)}
+      {section !== 'examiners' && data && data.items.length > 1 &&
+        <select aria-label="적용 심사국" value={target} disabled={busy} onChange={e => setTarget(e.target.value)}>
+          {data.items.map(o => <option key={o.bureau}>{o.bureau}</option>)}
+        </select>}
     </div>
-    {!showUsers ? <Data<Policy> path={path}>{policy => <PolicyEditor policy={policy} path={path} />}</Data>
-      : error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
-      : !data ? <div className="pp-wait" role="status">사용자 목록 불러오는 중</div>
-      : <Data<{ items: Organization[] }> path="/organizations">{({ items }) =>
-        <UserPanel users={data.items} orgs={items} selection={selection} select={select} />}</Data>}
+    {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={reload}>다시 시도</button></div>
+      : !data ? <div className="pp-wait" role="status">불러오는 중</div>
+      : section === 'examiners' ? <Examiners orgs={data.items} /> : <PolicyPanel section={section} target={target} />}
+    {section === 'limits' && <OperationsSummary go={go} bureau={target} />}
   </>;
 }
