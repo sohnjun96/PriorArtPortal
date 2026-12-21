@@ -26,7 +26,6 @@ function workMenu(actor: Actor, bureau: string) {
   );
   if (actor.role === 'admin') items.push(
     { page: 'admin', label: '운영 관리', icon: 'shield-user' },
-    { page: 'demo', label: '납품 데모', icon: 'book-open' },
   );
   items.push({ page: 'profile', label: '내 정보', icon: 'user-circle' });
   return items;

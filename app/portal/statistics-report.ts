@@ -31,7 +31,7 @@ const levels = (s: Scores) => [
   ...[s.higher, s.equal, s.lower].map(n => s.ratings ? n + ' (' + percent(n, s.ratings) + ')' : '—'),
   decimal(s.ratings ? s.points / s.ratings : null, '점'),
 ];
-const subject = (r: Division, all: boolean) => all ? r.bureau + ' · ' + r.division : r.division;
+const subject = (r: Division, all: boolean) => r.bureau.endsWith('납품 데모') ? '데모 · ' + r.division : all ? r.bureau + ' · ' + r.division : r.division;
 const progress = (r: Progress) => [r.participants, r.requests, r.partial, r.fullyDelivered, r.complete, done(r)];
 
 export function reportTables(s: Stats, all: boolean) {
@@ -74,9 +74,9 @@ export function reportTables(s: Stats, all: boolean) {
         p.ratings, percent(p.cited, p.confirmed), decimal(p.avgScore, '점')]),
     },
     versions: {
-      name: '모델 및 검색 방법 버전별 성과',
-      columns: ['모델', '모델 버전', '검색 방법', '의뢰', '평가 문헌', '인용 문헌', '전체 인용률', '평균 점수'],
-      rows: s.versions.map(v => [modelText(v.model), v.modelVersion, v.methodVersion, v.requests, v.ratings, v.cited,
+      name: '모델 및 프롬프트 버전별 성과',
+      columns: ['모델', '모델 버전', '프롬프트 버전', '의뢰', '평가 문헌', '인용 문헌', '전체 인용률', '평균 점수'],
+      rows: s.versions.map(v => [modelText(v.model), v.modelVersion || '—', v.methodVersion || '—', v.requests, v.ratings, v.cited,
         percent(v.cited, v.ratings), decimal(v.avgScore, '점')]),
     },
     ranks: {

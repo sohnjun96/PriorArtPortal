@@ -34,7 +34,7 @@ python -X utf8 -B frontier/client.py submit $job
 
 - `claim`이 출력한 폴더의 `job.json`, `claims.json`, `publication.pdf`를 검토하고 같은 폴더에 `result.json`을 UTF-8로 저장한 뒤 검증합니다. 별도 파일을 사용할 때는 검증과 납품 모두 `--file 경로`를 지정합니다.
 - 의뢰자가 선택한 버전은 `claims.json`의 `versionLabel`에서 확인합니다. 조사와 인용에는 이 파일의 청구항 본문과 원래 항 번호를 사용합니다. 공개 이후에 보정된 내용은 `publication.pdf`에 반영되지 않습니다.
-- `result.json` 작성 시 `job.json`의 `model`과 `claimSetId`를 그대로 사용합니다. 실제 모델 버전과 검색 방법 버전을 기록하고 검색 일시에는 시간대를 포함합니다.
+- `result.json` 작성 시 `job.json`의 `model`과 `claimSetId`를 그대로 사용합니다. 접수일에 적용된 모델 버전과 프롬프트 정보는 `job.json`의 `prompt`에서 확인할 수 있습니다. 버전은 서버가 자동으로 기록합니다. `searchedAt`을 생략하면 최초 납품 시각을 사용합니다.
 - 착수한 작업은 납품·반납·실패 처리 또는 관리자 회수 전까지 본인이 맡습니다. 다른 조사자가 맡도록 하려면 `release $job`을 실행합니다. 실패를 기록하려면 `failure $job --reason '공보 판독 실패'`처럼 민감한 정보가 없는 사유를 사용합니다.
 - 착수 응답이나 다운로드가 끊기면 `list --state in_progress`에서 본인의 작업을 확인하고 `download $job`으로 복구합니다. 재배정된 작업은 착수별로 폴더를 분리합니다. 이전 작업 폴더의 결과를 다시 제출하지 마세요.
 - 납품 응답이 끊기면 같은 파일로 `submit`을 다시 실행합니다. 같은 배정과 내용에 같은 요청 키를 사용하며 납품 응답은 `receipt.json`에 저장합니다.
@@ -47,9 +47,6 @@ python -X utf8 -B frontier/client.py submit $job
 {
   "claimSetId": "demo-1020240000001",
   "model": "chatgpt",
-  "modelVersion": "offline-sample",
-  "methodVersion": "training-1",
-  "searchedAt": "2025-07-01T10:00:00+09:00",
   "shortfallReason": "연습용 문헌 2건만 사용했습니다.",
   "citations": [
     {

@@ -68,7 +68,7 @@
   .pp-workspace:has(.pp-stat), .pp .pp-inner:has(.pp-stat), .pp .pp-stat, .pp .pp-stat-report {
     display: block; padding: 0; margin: 0; container-type: normal; background: white;
   }
-  .pp-workspace:has(.pp-stat) :is(.pp-sidebar,.pp-mobile-header,.pp-drawer,.pp-tools,.pp-message,.pp-stat-switch,button,.pp-stat-actions) { display: none !important; }
+  .pp-workspace:has(.pp-stat) :is(.pp-sidebar,.pp-mobile-header,.pp-drawer,.pp-tools,.pp-message,.pp-stat-switch,button,.pp-stat-actions,.pp-data-scope) { display: none !important; }
   .pp .pp-stat-panel, .pp .pp-stat-panel .pp-table { max-height: none; overflow: visible; }
   .pp .pp-stat .pp-table table { white-space: normal; font-size: 10px; }
   .pp .pp-stat .pp-table :is(td,th) { padding: 5px; font-size: 10px; position: static; }

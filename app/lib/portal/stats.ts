@@ -29,9 +29,11 @@ export async function monthlyStats(c:Ctx) {
   const all = c.query.get('all') === '1';
   if (all) c.allow(c.admin);
   const args: string[] = [], filters = ['r.cancelled IS NULL'];
-  if (all && c.bureau!=='샘플' && !c.demo) {
+  const bureaus = all && c.bureau!=='샘플' && !c.demo ? [...PUBLIC_BUREAUS] : [c.bureau];
+  if (c.includeDemo) bureaus.push(c.demoBureau);
+  if (bureaus.length > 1) {
     filters.push('r.bureau IN (SELECT value FROM json_each(?))');
-    args.push(JSON.stringify(PUBLIC_BUREAUS));
+    args.push(JSON.stringify(bureaus));
   }
   else { filters.push('r.bureau=?'); args.push(c.bureau); }
   const month = c.query.get('month');

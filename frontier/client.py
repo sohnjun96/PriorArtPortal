@@ -251,15 +251,16 @@ def validate(payload, job, claims):
     require(isinstance(payload, dict) and payload.get('claimSetId') == claims['claimSetId'] == job['claimSetId']
             and payload.get('model') == job['model'], '작업의 모델·청구범위가 일치하지 않습니다.')
     for name in ('modelVersion', 'methodVersion'):
-        field(payload, name, 120)
+        field(payload, name, 120, optional=True)
     field(payload, 'overallReportMd', 120000, optional=True)
-    try:
-        stamp = field(payload, 'searchedAt', 45)
-        at = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
-        require('T' in stamp and at.tzinfo and at <= datetime.now(timezone.utc) + timedelta(minutes=5),
-                '검색 완료 일시를 시간대와 함께 입력하세요.')
-    except ValueError:
-        raise PortalError('searchedAt 형식을 확인하세요.') from None
+    if 'searchedAt' in payload:
+        try:
+            stamp = field(payload, 'searchedAt', 45)
+            at = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+            require('T' in stamp and at.tzinfo and at <= datetime.now(timezone.utc) + timedelta(minutes=5),
+                    '검색 완료 일시를 시간대와 함께 입력하세요.')
+        except ValueError:
+            raise PortalError('searchedAt 형식을 확인하세요.') from None
     citations = payload.get('citations')
     require(isinstance(citations, list) and len(citations) <= job['maxCitations'], '문헌 수를 확인하세요.')
     field(payload, 'shortfallReason', 1000, len(citations) == job['maxCitations'])

@@ -8,11 +8,6 @@ import type { Citation, Go, Payload, Result, View } from './types';
 
 type Submission = Extract<View, { page: 'deliver' }>;
 
-function localMinute(iso?: string) {
-  const date = iso ? new Date(iso) : new Date();
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
-
 export function Deliver({ view, go }: { view: Submission; go: Go }) {
   const { job, result } = view;
   const { bureau, busy, run, setDirty } = usePortal();
@@ -20,10 +15,7 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   const [citations, setCitations] = useState<Citation[]>(draft?.citations || []);
   const [editing, edit] = useState<{ kind: 'citation' | 'report'; rank: number }>();
   const [overall, setOverall] = useState(draft?.overallReportMd || '');
-  const [modelVersion, setModelVersion] = useState(draft?.modelVersion || '');
-  const [methodVersion, setMethodVersion] = useState(draft?.methodVersion || '');
   const [reason, setReason] = useState(draft?.shortfallReason || '');
-  const [searched, setSearched] = useState(() => localMinute(draft?.searchedAt));
   const [key] = useState(() => crypto.randomUUID());
   const short = citations.length < job.maxCitations;
   function append(entries: Citation[], summary?: string) {
@@ -40,9 +32,7 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   }
   const fillSample = () => {
     if (bureau !== '샘플' || draft) return;
-    if ((citations.length || overall || modelVersion || methodVersion || reason) && !confirm('작성 중인 내용을 연습용 결과로 바꿀까요?')) return;
-    setModelVersion(modelText(job.model) + ' 연습용');
-    setMethodVersion('가상 자료 비교 v1');
+    if ((citations.length || overall || reason) && !confirm('작성 중인 내용을 연습용 결과로 바꿀까요?')) return;
     setOverall('## 조명 제어 장치 조사 결과\n\n연습용 자료입니다. 조도 센서로 밝기를 조절하는 기술을 비교했습니다.');
     setCitations([{
       rank: 1, kind: 'npl', title: '주변 밝기에 따른 조명 제어 실습',
@@ -53,9 +43,8 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
     setDirty(true);
   };
   const submit = () => run(async () => {
-    const payload: Payload = {
-      model: job.model, claimSetId: job.claimSetId, searchedAt: new Date(searched).toISOString(),
-      modelVersion, methodVersion,
+    const payload: Omit<Payload, 'modelVersion' | 'methodVersion' | 'searchedAt'> = {
+      model: job.model, claimSetId: job.claimSetId,
       overallReportMd: overall || undefined,
       citations: citations.map(c => ({ ...c, citationId: undefined, reportMd: c.reportMd || undefined })),
       shortfallReason: short ? reason : undefined,
@@ -84,11 +73,6 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
         </div>
         {job.searchNotes && <p><strong>요청사항</strong> {job.searchNotes}</p>}
         {bureau === '샘플' && !draft && <div className="pp-row"><button type="button" className="pp-small" disabled={busy} onClick={fillSample}>연습용 결과 채우기</button></div>}
-        <div className="pp-grid">
-          <label>모델 버전<input required maxLength={120} name="modelVersion" value={modelVersion} onChange={e => setModelVersion(e.target.value)} /></label>
-          <label>검색 방법 버전<input required maxLength={120} name="methodVersion" value={methodVersion} onChange={e => setMethodVersion(e.target.value)} placeholder="조명 검색 v1.0" /></label>
-          <label>검색 일시<input required type="datetime-local" value={searched} onChange={e => setSearched(e.target.value)} /></label>
-        </div>
       </section>
       <section className="pp-card pp-stack">
         <div className="pp-head">

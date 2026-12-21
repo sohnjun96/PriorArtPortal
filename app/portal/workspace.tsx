@@ -1,7 +1,7 @@
 import { Fragment, useId, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import ApplicationNumberForm from './application-number';
-import { call, Data, Download, Empty, Heading, modelText, numberText, problem, Status, timeText, useData, usePortal } from './common';
+import { call, Data, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, Lookup, RequestRow } from './types';
 
 export function NewRequest({ go }: { go: Go }) {
@@ -104,14 +104,22 @@ function Pager({ stack, update, next }: { stack: string[]; update: (value: strin
 type Case = RequestRow | Job;
 type Action = (job: Job, op: 'claim' | 'release' | 'failure' | 'retry' | 'recall', success: string, reason?: string) => void;
 
-function CaseRow({ item, state, summary, number, children }: {
-  item: Case; state: string; summary: ReactNode; number?: ReactNode; children: ReactNode;
+function CaseRow({ item, state, summary, open, children }: {
+  item: Case; state: string; summary: ReactNode; open?: () => void; children: ReactNode;
 }) {
-  const { dataPrefix } = usePortal();
-  const detail = dataPrefix ? [item.division, item.cpc?.[0]].filter(Boolean).join(' · ') : item.versionLabel;
-  return <tr className="pp-work-row">
-    <th scope="row" className="pp-work-number">{number ?? numberText(item.applicationNumber)}</th>
-    <td className="pp-work-title">{item.title}{detail && <small>{detail}</small>}</td>
+  const { busy } = usePortal();
+  const number = numberText(item.applicationNumber);
+  const detail = item.demo && 'jobs' in item
+    ? [item.division, item.cpc?.[0], item.jobs.map(job => modelText(job.model)).join(', ')].filter(Boolean).join(' · ')
+    : item.versionLabel;
+  return <tr className="pp-work-row" data-clickable={!!open && !busy} onClick={event => {
+    if (!open || busy || event.defaultPrevented || !(event.target instanceof Element)) return;
+    if (event.target.closest('button, a, dialog, input, select, textarea') || window.getSelection()?.type === 'Range') return;
+    open();
+  }}>
+    <th scope="row" className="pp-work-number">{open
+      ? <button className="pp-work-link" type="button" disabled={busy} onClick={open}>{number}</button> : number}</th>
+    <td className="pp-work-title">{item.demo && <span className="pp-demo-label">데모</span>}{item.title}{detail && <small>{detail}</small>}</td>
     <td className="pp-work-summary">{summary}</td>
     <td className="pp-work-state"><Status state={state} /></td>
     <td className="pp-work-action"><div>{children ?? '—'}</div></td>
@@ -119,9 +127,8 @@ function CaseRow({ item, state, summary, number, children }: {
 }
 
 function WorkList({ requests = false, children }: { requests?: boolean; children: ReactNode }) {
-  const { dataPrefix } = usePortal();
-  return <div className="pp-work-list">
-    <table aria-label={dataPrefix ? '데모 납품 목록' : requests ? '내 의뢰 목록' : 'AI 검색 목록'}>
+  return <div className="pp-work-list" data-requests={requests}>
+    <table aria-label={requests ? '내 의뢰 목록' : 'AI 검색 목록'}>
       <thead><tr>
         <th scope="col">출원번호</th><th scope="col">발명의 명칭</th>
         <th scope="col">{requests ? '납품' : 'AI 모델'}</th>
@@ -133,7 +140,7 @@ function WorkList({ requests = false, children }: { requests?: boolean; children
 }
 
 function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
-  const { busy, bureau, run, refresh, dataPrefix } = usePortal();
+  const { busy, bureau, run, refresh } = usePortal();
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
   const number = numberText(item.applicationNumber);
@@ -142,12 +149,13 @@ function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
   const state = item.state !== 'complete' ? item.state
     : item.evaluationState === 'complete' ? 'evaluated' : item.evaluationState === 'partial' ? 'rating' : 'waiting';
   const close = () => dialog.current?.close();
+  const showDetails = () => dialog.current?.showModal();
+  const open = (job: Job) => {
+    if (!job.resultId) return;
+    go({ page: 'read', from: 'requests', demo: item.demo, title: item.title, resultId: job.resultId, job, jobs: item.jobs });
+  };
   const read = (job: Job) => <button className={job.evaluated ? 'pp-small' : 'pp-primary pp-small'} disabled={busy}
-    onClick={event => {
-      if (!job.resultId) return;
-      event.currentTarget.closest('dialog')?.close();
-      go({ page: 'read', from: 'requests', title: item.title, resultId: job.resultId, job, jobs: item.jobs });
-    }}>{job.evaluated ? '결과 보기' : '결과 평가'}</button>;
+    onClick={event => { event.currentTarget.closest('dialog')?.close(); open(job); }}>{job.evaluated ? '결과 보기' : '결과 평가'}</button>;
   const cancel = item.canCancel ? <button className="pp-danger pp-small" disabled={busy} onClick={() => {
     if (!confirm([number, item.versionLabel].filter(Boolean).join(' · ') + '\n이 의뢰를 취소할까요?')) return;
     close();
@@ -155,9 +163,13 @@ function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
       await call(bureau, '/requests/' + item.requestId + '/cancel', 'POST', {}); refresh();
     }, '의뢰를 취소했습니다.');
   }}>의뢰 취소</button> : null;
-  const details = <>
-    <button className="pp-work-link" type="button" aria-haspopup="dialog" disabled={busy}
-      onClick={() => dialog.current?.showModal()}>{number}</button>
+  return <CaseRow item={item} state={state} open={next ? () => open(next) : showDetails}
+    summary={item.state === 'cancelled' ? '—' : <><span className="pp-work-mobile">납품 </span>{results.length} / {item.jobs.length}건</>}>
+    {next && read(next)}
+    <button type="button" className={'pp-small' + (next ? ' pp-case-info' : '')} disabled={busy}
+      aria-label={number + ' 상세 보기'} title="상세 보기" aria-haspopup="dialog" onClick={showDetails}>
+      {next ? <AppIcon name="info-circle" size={19} /> : '상세 보기'}
+    </button>
     <dialog ref={dialog} aria-labelledby={label} className="pp-work-dialog pp-work-request">
       <div className="pp-head">
         <h2 id={label}>{number}</h2>
@@ -165,7 +177,7 @@ function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
       </div>
       <h3>{item.title}</h3>
       <dl>
-        {dataPrefix && <><dt>심사과</dt><dd>{item.division}</dd><dt>CPC</dt><dd>{item.cpc?.join(', ')}</dd></>}
+        {item.demo && <><dt>심사과</dt><dd>{item.division}</dd><dt>CPC</dt><dd>{item.cpc?.join(', ')}</dd></>}
         <dt>의뢰 일시</dt><dd>{timeText(item.requestedAt)}</dd>
         <dt>검색 기준일</dt><dd>{item.searchReferenceDate}</dd>
         {item.versionLabel && <><dt>청구범위</dt><dd>{item.versionLabel}</dd></>}
@@ -178,44 +190,30 @@ function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
       </div>)}
       {cancel && <div className="pp-work-options">{cancel}</div>}
     </dialog>
-  </>;
-  return <CaseRow item={item} state={state} number={details}
-    summary={dataPrefix ? results.map(job => modelText(job.model)).join(', ') :
-      item.state === 'cancelled' ? '—' : <><span className="pp-work-mobile">납품 </span>{results.length} / {item.jobs.length}건</>}>
-    {next ? read(next) : <button type="button" className="pp-small" disabled={busy} aria-haspopup="dialog"
-      onClick={() => dialog.current?.showModal()}>상세 보기</button>}
   </CaseRow>;
 }
 
-export function DemoRequests({ go }: { go: Go }) {
-  const { dataPrefix } = usePortal();
-  return <Data<{ items: RequestRow[] }> path={dataPrefix + '/requests'}>
-    {({ items }) => items.length ? <>
-      <div className="pp-work-limit">
-        납품 완료 <strong>{items.length}건</strong> · 평가 대기 <strong>{items.filter(item => item.evaluationState === 'waiting').length}건</strong>
-      </div>
-      <WorkList>{items.map(item => <RequestItem key={item.requestId} item={item} go={go} />)}</WorkList>
-    </>
-      : <Empty>등록된 데모가 없습니다.</Empty>}
-  </Data>;
-}
-
 export function Requests({ go, actor }: { go: Go; actor: Actor }) {
-  const { busy, refresh, bureau } = usePortal();
+  const { busy, refresh, bureau, scope, dataPrefix } = usePortal();
   const canRequest = actor.bureau === bureau || actor.role === 'admin';
   const [stack, update] = useState<string[]>([]);
+  const query = new URLSearchParams();
+  if (scope === 'combined') query.set('includeDemo', '1');
+  if (stack.length) query.set('cursor', stack.at(-1)!);
   return <>
     <Heading title="내 의뢰">
       <div className="pp-row">
+        {actor.role === 'admin' && <ScopePicker />}
         <button onClick={refresh} disabled={busy}><AppIcon name="refresh" />새로고침</button>
         {canRequest ? <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
           <AppIcon name="plus" />새 의뢰
         </button> : <a className="pp-text" href={'/' + encodeURIComponent(actor.bureau) + '/portal'}>소속 심사국으로 이동</a>}
       </div>
     </Heading>
-    <Data<{ items: RequestRow[]; used: number; limit: number; nextCursor?: string }> path={'/requests' + (stack.length ? '?cursor=' + encodeURIComponent(stack.at(-1)!) : '')}>
+    <Data<{ items: RequestRow[]; used?: number; limit?: number; nextCursor?: string }> path={dataPrefix + '/requests' + (query.size ? '?' + query : '')}>
       {data => <>
-        {canRequest && <div className="pp-work-limit">남은 의뢰 <strong>{Math.max(0, data.limit - data.used)}건</strong> / 총 {data.limit}건</div>}
+        {canRequest && data.limit !== undefined && data.used !== undefined &&
+          <div className="pp-work-limit">남은 의뢰 <strong>{Math.max(0, data.limit - data.used)}건</strong> / 총 {data.limit}건</div>}
         {data.items.length ? <WorkList requests>{data.items.map(item =>
           <RequestItem key={item.requestId} item={item} go={go} />)}</WorkList>
           : <Empty>의뢰 내역이 없습니다.</Empty>}
@@ -239,6 +237,11 @@ function JobActions({ job, act }: { job: Job; act: Action }) {
         <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
       </div>
       {job.versionLabel && <small>{job.versionLabel}</small>}
+      {job.prompt && <div className="pp-job-prompt">
+        <strong>{job.prompt.modelVersion} · 프롬프트 {job.prompt.version}</strong>
+        <small>적용일 {job.prompt.effectiveDate}</small>
+        {job.prompt.description && <p>{job.prompt.description}</p>}
+      </div>}
       <div className="pp-work-options" onClick={event => {
         if (event.target instanceof Element && event.target.closest('button')) close();
       }}>
@@ -271,17 +274,17 @@ function JobActions({ job, act }: { job: Job; act: Action }) {
 function JobItem({ job, go, admin, act }: { job: Job; go: Go; admin: boolean; act: Action }) {
   const { busy } = usePortal();
   const active = job.state === 'in_progress' && job.mine && job.leaseId;
+  const open = active ? () => go({ page: 'deliver', job })
+    : job.resultId ? () => go({ page: 'read', resultId: job.resultId!, title: job.title, from: 'jobs', job }) : undefined;
   let action: ReactNode;
   if (job.state === 'queued') action = <button className="pp-primary pp-small" disabled={busy} onClick={() =>
     act(job, 'claim', '조사를 시작했습니다.')}>조사 시작</button>;
-  else if (active) action = <button className="pp-primary pp-small" disabled={busy} onClick={() =>
-    go({ page: 'deliver', job })}>결과 납품</button>;
-  else if (job.resultId) action = <button className="pp-small" disabled={busy} onClick={() =>
-    go({ page: 'read', resultId: job.resultId!, title: job.title, from: 'jobs', job })}>결과 보기</button>;
+  else if (open) action = <button className={active ? 'pp-primary pp-small' : 'pp-small'} disabled={busy} onClick={open}>
+    {active ? '결과 납품' : '결과 보기'}</button>;
   else if (admin && job.state === 'failed') action = <button className="pp-small" disabled={busy} onClick={() =>
     act(job, 'retry', '대기 목록으로 옮겼습니다.')}>대기로 전환</button>;
   const canManage = admin || active;
-  return <CaseRow item={job} state={job.state} summary={modelText(job.model)}>
+  return <CaseRow item={job} state={job.state} summary={modelText(job.model)} open={open}>
     {action || canManage ? <>{action}{canManage && <JobActions job={job} act={act} />}</> : null}
   </CaseRow>;
 }

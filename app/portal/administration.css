@@ -5,15 +5,25 @@
   gap: 8px;
   margin-bottom: 20px;
 }
-.pp .pp-admin-menu button {
-  min-height: 48px;
-  padding: 9px 16px;
-  border-radius: 8px;
-  border-color: var(--pp-line);
-  font-size: 16px;
+.pp .pp-admin-tabs { display: flex; flex: 1; border-bottom: 1px solid var(--pp-line); }
+.pp .pp-admin-tabs button {
+  min-height: 54px;
+  padding: 10px 24px;
+  margin-bottom: -1px;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--pp-muted);
+  font-size: 17px;
+  font-weight: 600;
+}
+.pp .pp-admin-tabs button[aria-selected=true] {
+  color: var(--pp-blue);
+  border-bottom-color: currentColor;
+  font-weight: 700;
 }
 .pp .pp-admin-menu select { margin-left: auto; min-width: 150px; }
-.pp .pp-admin-menu button[aria-pressed=true],
 .pp .pp-admin-roles button[aria-pressed=true],
 .pp .pp-admin-options .pp-check:has(input:checked) {
   color: var(--krds-primary-70);
@@ -106,7 +116,7 @@
   grid-template-columns: minmax(0,1fr);
   align-content: space-between;
   padding: 24px;
-  gap: 32px;
+  gap: 20px;
   border-color: var(--pp-line);
   border-radius: 12px;
   text-align: left;
@@ -116,6 +126,32 @@
 .pp .pp-admin-model > span { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pp .pp-admin-model strong { font-size: 23px; overflow-wrap: anywhere; }
 .pp .pp-admin-model > span:last-child { color: var(--pp-blue); font-size: 16px; font-weight: 600; }
+.pp .pp-admin-model .pp-prompt-summary {
+  display: grid;
+  gap: 4px;
+  justify-content: start;
+  color: var(--pp-muted);
+  font-size: 15px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.pp .pp-prompt-summary b { color: var(--pp-ink); font-weight: 600; font-size: 16px; }
+.pp .pp-prompt-summary > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pp .pp-model-fields { display: grid; grid-template-columns: minmax(0,1fr) 32%; gap: 12px; }
+.pp .pp-prompt-header { display: flex; align-items: center; justify-content: space-between; padding-top: 16px; border-top: 1px solid var(--pp-line); }
+.pp .pp-prompt-header h3 { font-size: 18px; }
+.pp .pp-prompt-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr) 184px;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--pp-line);
+  border-radius: 10px;
+  background: #f8fafd;
+}
+.pp :is(.pp-model-fields,.pp-prompt-row) :is(label,input,textarea) { min-width: 0; }
+.pp .pp-prompt-row label:last-of-type { grid-column: 1/-1; }
+.pp .pp-prompt-row button { grid-column: 1/-1; justify-self: end; }
 
 body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
 .pp dialog.pp-work-dialog.pp-admin-dialog {
@@ -208,6 +244,7 @@ body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
 }
 @container (max-width: 610px) {
   .pp .pp-admin-menu { gap: 6px; }
+  .pp .pp-admin-tabs { flex-basis: 100%; }
   .pp .pp-admin-menu button { flex: 1 0 auto; font-size: 15px; padding-inline: 6px; gap: 5px; }
   .pp .pp-admin-menu select { width: 100%; }
   .pp .pp-admin-models { grid-template-columns: minmax(0,1fr); gap: 12px; }
@@ -223,6 +260,10 @@ body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
   .pp .pp-admin-filters select:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 540px) {
+  .pp .pp-model-fields { grid-template-columns: minmax(0,1fr) 100px; gap: 8px; }
+  .pp .pp-prompt-row { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; padding: 12px; }
+  .pp .pp-prompt-row label:nth-of-type(3) { grid-column: 1/-1; }
+  .pp .pp-prompt-row input { padding-inline: 8px; }
   .pp dialog.pp-work-dialog.pp-admin-dialog { --pad: 16px; }
   .pp .pp-admin-dialog header.pp-head { padding-block: 12px; }
   .pp dialog.pp-admin-dialog h2 { font-size: 19px; }

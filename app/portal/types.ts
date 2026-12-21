@@ -1,4 +1,5 @@
 import type { Citation } from '@/app/lib/portal/citations';
+import type { ModelPrompt } from '@/app/lib/portal/prompts';
 
 export type { Citation };
 export type Actor = { id: string; loginId?: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
@@ -11,12 +12,14 @@ export type Lookup = {
   warnings: string[]; expiresAt: string;
 };
 export type RequestRow = {
+  demo?: boolean;
   requestId: string; applicationNumber: string; title: string; requestedAt: string; claimSetId: string;
   bureau: string; division: string; searchReferenceDate: string; searchNotes: string;
   targetClaimNumbers: number[]; state: string; jobs: Job[]; canCancel: boolean;
   cpc?: string[]; versionLabel?: string; evaluationState?: 'waiting' | 'pending' | 'partial' | 'complete';
 };
 export type Job = Omit<RequestRow, 'jobs' | 'canCancel' | 'evaluationState'> & {
+  prompt?: ModelPrompt;
   jobId: string; model: string; mine: boolean; leaseId?: string; assignmentRevision?: number;
   resultId?: string; evaluated: boolean; version?: number; failureReason?: string; maxCitations: number;
 };
@@ -31,7 +34,7 @@ export type Result = {
 export type Rating = { citationId: string; rank: number; cited: boolean | null; score: number };
 export type Evaluation = { resultVersionId: string; ratings: Rating[]; comment: string };
 export type View =
-  | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'admin' | 'keys' | 'profile' | 'demo' }
-  | { page: 'read'; resultId: string; from: 'requests' | 'jobs'; title: string; job: Job; jobs?: Job[] }
+  | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'admin' | 'keys' | 'profile' }
+  | { page: 'read'; resultId: string; from: 'requests' | 'jobs'; title: string; job: Job; jobs?: Job[]; demo?: boolean }
   | { page: 'deliver'; job: Job; result?: Result };
 export type Go = (view: View) => void;

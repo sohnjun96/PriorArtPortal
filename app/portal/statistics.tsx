@@ -3,7 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import { currentOperationMonth } from '@/app/lib/evaluation';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
-import { call, Data, Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
+import { call, Data, Empty, Heading, modelText, problem, ScopePicker, timeText, useData, usePortal } from './common';
 import { applicationTable, percent, reportTables, tableRows, type Applications, type Progress, type Stats, type Table } from './statistics-report';
 import type { Actor, Go } from './types';
 
@@ -106,14 +106,14 @@ async function download(bureau: string, filter: string, s: Stats, scope: string,
   await writeChosenFile(destination, await createWorkbookBlob(sheets));
 }
 
-function exportCsv(table: Table, demo: boolean) {
+function exportCsv(table: Table, label: string) {
   const csv = tableRows(table).map(row => row.map(cell => {
     const text = String(cell).replace(/"/g, '""');
     return '"' + (/^[=+@-]/.test(text) ? "'" : '') + text + '"';
   }).join(',')).join('\r\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\ufeff', csv], { type:'text/csv;charset=utf-8' }));
-  link.download = (demo ? '데모_' : '') + '모델별_조사통계.csv';
+  link.download = (label ? label + '_' : '') + '모델별_조사통계.csv';
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
@@ -123,7 +123,8 @@ function Report({ stats: s, filter }: { stats: Stats; filter: string }) {
   if (!s.requests) return <Empty>{filter ? '조건에 맞는 의뢰가 없습니다.' : '아직 접수된 의뢰가 없습니다.'}</Empty>;
   const params = new URLSearchParams(filter);
   const all = params.get('all') === '1';
-  const scope = [dataPrefix ? '납품 데모' : all ? '전체 심사국' : bureau, params.get('month') || '전체 기간', params.get('division'), params.get('examiner'),
+  const label = dataPrefix ? '데모' : params.has('includeDemo') ? '데모 포함' : '';
+  const scope = [!dataPrefix && (all ? '전체 심사국' : bureau), label, params.get('month') || '전체 기간', params.get('division'), params.get('examiner'),
     modelText(params.get('model') || ''), params.get('cpc')].filter(Boolean).join(' · ');
   const tables = reportTables(s, all);
   return <div className="pp-stat-report">
@@ -148,7 +149,7 @@ function Report({ stats: s, filter }: { stats: Stats; filter: string }) {
     {s.divisions && <Panel table={tables.groups} />}
     <div className="pp-stat-pair"><Panel table={tables.performance} /><Panel table={tables.distribution} /></div>
     {s.accounts && <ProgressDetails stats={s} accounts={tables.accounts} filter={filter} />}
-    <Panel table={tables.models}><button className="pp-small" aria-label="모델별 검색 성과 CSV 저장" onClick={() => exportCsv(tables.models, !!dataPrefix)}>CSV 저장</button></Panel>
+    <Panel table={tables.models}><button className="pp-small" aria-label="모델별 검색 성과 CSV 저장" onClick={() => exportCsv(tables.models, label)}>CSV 저장</button></Panel>
     {[tables.paired, tables.versions, tables.ranks].map(table => table.rows.length > 0 && <Panel key={table.name} table={table} />)}
   </div>;
 }
@@ -160,8 +161,9 @@ type FilterOptions = {
 const initialFilters = (demo: boolean) => ({ all: '', month: demo ? '' : currentOperationMonth(), division: '', examiner: '', model: '', cpc: '' });
 type Filters = ReturnType<typeof initialFilters>;
 
-function statsQuery(filters: Partial<Filters>) {
+function statsQuery(filters: Partial<Filters>, combined: boolean) {
   const params = new URLSearchParams();
+  if (combined) params.set('includeDemo', '1');
   for (const [name, value] of Object.entries(filters)) if (value) params.set(name, value);
   if (filters.cpc) params.set('cpcExact', '1');
   return params.toString();
@@ -172,11 +174,12 @@ function monthText(month: string) {
 }
 
 export function Statistics({ actor }: { actor: Actor }) {
-  const { bureau, busy, revision, refresh, dataPrefix } = usePortal();
+  const { bureau, busy, revision, refresh, dataPrefix, scope: selection } = usePortal();
+  const combined = selection === 'combined';
   const [draft, setDraft] = useState(() => initialFilters(!!dataPrefix));
-  const [filter, setFilter] = useState(() => statsQuery(draft));
+  const [filter, setFilter] = useState(() => statsQuery(draft, combined));
   const { all, month, division } = draft;
-  const scope = statsQuery({ all, month, division });
+  const scope = statsQuery({ all, month, division }, combined);
   const options = useData<FilterOptions>(bureau, dataPrefix + '/stats/monthly?detail=filters' + (scope && '&' + scope), revision);
   const lists = options.data;
   const { data, error } = useData<Stats>(bureau, dataPrefix + '/stats/monthly' + (filter && '?' + filter), revision);
@@ -203,13 +206,13 @@ export function Statistics({ actor }: { actor: Actor }) {
   }
 
   return <div className="pp-stat">
-    {!dataPrefix && <Heading title="조사 통계" />}
+    <Heading title="조사 통계">{admin && <ScopePicker />}</Heading>
     <form className="pp-tools" aria-label="통계 조회 조건" onReset={e => {
       e.preventDefault();
       const defaults = initialFilters(!!dataPrefix);
       setDraft(defaults);
-      apply(statsQuery(defaults));
-    }} onSubmit={e => { e.preventDefault(); apply(statsQuery(draft)); }}>
+      apply(statsQuery(defaults, combined));
+    }} onSubmit={e => { e.preventDefault(); apply(statsQuery(draft, combined)); }}>
       {admin && bureau !== '샘플' && !dataPrefix && <label>심사국<select name="all" value={all} disabled={busy} onChange={e => change('all', e.target.value)}>
         <option value="">{bureau}</option><option value="1">전체 심사국</option>
       </select></label>}

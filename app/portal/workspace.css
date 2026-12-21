@@ -31,7 +31,13 @@
 .pp .pp-work-list thead th:nth-child(3) { width: 14%; }
 .pp .pp-work-list thead th:nth-child(4) { width: 122px; }
 .pp .pp-work-list thead th:last-child { width: 246px; }
-.pp .pp-work-list:has(.pp-work-link) thead th:last-child { width: 158px; }
+.pp .pp-work-list[data-requests=true] thead th:last-child { width: 184px; }
+.pp .pp-work-row[data-clickable=true] { cursor: pointer; }
+.pp .pp-work-row button.pp-case-info { padding: 6px 8px; color: var(--pp-muted); border-color: var(--pp-line); }
+.pp .pp-work-row dialog { cursor: auto; }
+.pp .pp-demo-label { display: inline-block; margin-right: 7px; padding: 1px 6px; font-size: 13px; font-weight: 600; border-radius: 4px; background: #eeedff; color: #504498; }
+.pp .pp-job-prompt { display: grid; gap: 4px; margin-top: 12px; overflow-wrap: anywhere; }
+.pp .pp-job-prompt p { white-space: pre-wrap; }
 .pp .pp-work-row + .pp-work-row { border-top: 1px solid var(--krds-gray-10); }
 .pp .pp-work-row:is(:hover,:focus-within) { background: var(--pp-light); }
 .pp .pp-work-title small { display: block; margin-top: 3px; }

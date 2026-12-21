@@ -1,5 +1,6 @@
 import { validApplicationYear } from '@/app/lib/patent-number';
-import { conflict, day, id, integer, iso, PortalError, required, value } from './common';
+import { conflict, day, id, integer, iso, object, PortalError, required, value } from './common';
+import { promptConflict } from './prompts';
 import { lookupApplication, lookupByteLimit } from './kipris';
 import { jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow, type Policy } from './store';
 
@@ -70,8 +71,9 @@ export async function createRequest(c:Ctx) {
     const targets = c.body.targetClaimNumbers ?? [];
     required(Array.isArray(targets) && new Set(targets).size === targets.length &&
       targets.every(number => selected.claims.some(claim => claim.number === number)), '조사 대상 청구항을 확인해 주세요.');
-    const policy = await c.policy();
-    const row = {id:id(),number:info.applicationNumber,title:info.title,created:iso(),claim_id:selected.claimSetId,
+    const created = iso();
+    const policy = await c.policy({ at: Date.parse(created) });
+    const row = {id:id(),number:info.applicationNumber,title:info.title,created,claim_id:selected.claimSetId,
       cpc:JSON.stringify(info.cpc),version_label:selected.versionLabel,
       bureau:c.bureau,division:c.actor.division, reference_date:day(c.body.searchReferenceDate || info.applicationDate),
       notes:value(c.body.searchNotes,2000,true),targets:JSON.stringify(targets),cancelled:null};
@@ -91,7 +93,7 @@ export async function createRequest(c:Ctx) {
       const jobId = id();
       statements.push(c.sql("INSERT INTO portal_jobs(id,request_id,model,state) VALUES(?,?,?,'queued')",jobId,row.id,model));
       return {jobId,requestId:row.id,model,claimSetId:row.claim_id,title:row.title,applicationNumber:row.number,
-        cpc:info.cpc,versionLabel:row.version_label,
+        cpc:info.cpc,versionLabel:row.version_label,prompt:c.staff ? policy.prompts?.find(item=>item.model===model) : undefined,
         requestedAt:row.created,division:row.division,bureau:row.bureau,searchReferenceDate:row.reference_date,searchNotes:row.notes,
         targetClaimNumbers:targets, maxCitations:policy.maxCitations,state:'queued',mine:false,evaluated:false,untouched:true,
         leaseId:undefined,assignmentRevision:undefined,resultId:undefined,version:undefined,failureReason:undefined};
@@ -107,20 +109,25 @@ export async function createRequest(c:Ctx) {
 
 export async function requests(c:Ctx, requestId?:string) {
   const size = pageSize(c), cursor = c.query.get('cursor') || '';
+  const scope = c.demo ? 'bureau=?' : c.includeDemo ? '((owner=? AND bureau=?) OR bureau=?)' : 'owner=? AND bureau=?';
+  const args = c.demo ? [c.bureau] : [c.actor.id, c.bureau, ...(c.includeDemo ? [c.demoBureau] : [])];
   const rows = await c.all<RequestRow>(`SELECT id,number,title,created,claim_id,bureau,division,reference_date,notes,targets,cancelled,
     cpc,json_extract(claims,'$.versionLabel') AS version_label
-    FROM portal_requests WHERE ${c.demo ? '' : 'owner=? AND '}bureau=? AND (?='' OR id=?) AND (?='' OR created||id < ?)
-    ORDER BY created DESC,id DESC LIMIT ?`,...(c.demo ? [] : [c.actor.id]),c.bureau,requestId||'',requestId||'',cursor,cursor,size+1);
+    FROM portal_requests WHERE ${scope} AND (?='' OR id=?) AND (?='' OR created||id < ?)
+    ORDER BY created DESC,id DESC LIMIT ?`,...args,requestId||'',requestId||'',cursor,cursor,size+1);
   if (requestId && !rows.length) throw notFound();
   const page = rows.slice(0,size);
   const jobs = page.length ? await c.all<JobRow>(jobSelect + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
     JSON.stringify(page.map(row => row.id))) : [];
-  const items = page.map(row => withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor))));
+  const items = page.map(row => {
+    const item = withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor)));
+    return row.bureau === c.demoBureau ? { ...item, demo:true, canCancel:false } : item;
+  });
   if (requestId) return items[0];
-  if (c.demo) return { items };
+  const nextCursor = rows.length>size ? page[size-1].created + page[size-1].id : undefined;
+  if (c.demo) return { items, nextCursor };
   const total = await c.first<{used:number}>('SELECT COUNT(*) AS used FROM portal_requests WHERE owner=? AND cancelled IS NULL',c.actor.id);
-  return {items,limit:(await c.policy()).limit,used:total?.used ?? 0,
-    nextCursor:rows.length>size ? page[size-1].created + page[size-1].id : undefined};
+  return {items,limit:(await c.policy()).limit,used:total?.used ?? 0,nextCursor};
 }
 
 export async function cancelRequest(c:Ctx, requestId:string) {
@@ -148,6 +155,19 @@ export async function policyEndpoint(c:Ctx) {
   required(new Set(names.map(m=>m.toLowerCase())).size===names.length, '이미 등록된 AI 종류 이름입니다.');
   const next: Policy = {models,limit:integer(limit,1,10000),maxCitations:integer(maxCitations,1,10),version:current.version+1};
   if (inactiveModels.length) next.inactiveModels = inactiveModels;
+  const entries = c.body.prompts === undefined ? (current.prompts ?? []).filter(p => names.includes(p.model)) : c.body.prompts;
+  required(Array.isArray(entries), '프롬프트 목록을 확인해 주세요.');
+  if (entries.length) {
+    next.prompts = entries.map(entry => {
+      const item = object(entry);
+      const model = value(item.model, 40);
+      required(names.includes(model), '프롬프트를 적용할 AI 종류를 확인해 주세요.');
+      return { model, modelVersion:value(item.modelVersion, 120), version:value(item.version, 80),
+        description:value(item.description, 1000, true), effectiveDate:day(item.effectiveDate) };
+    });
+    const issue = promptConflict(next.prompts);
+    required(!issue, issue);
+  }
   await c.commit([
     c.sql(`INSERT INTO portal_policies VALUES(?,?,?) ON CONFLICT(bureau) DO UPDATE SET
       policy=excluded.policy,version=excluded.version WHERE portal_policies.version=?`,c.bureau,next.version,JSON.stringify(next),current.version),

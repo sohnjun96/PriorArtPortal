@@ -250,7 +250,7 @@ function ModelPanel({ job, go, change }: { job: Published; go: Go; change: Chang
 
 export function Read({ view, go }: { view: Reader; go: Go }) {
   const { busy, setDirty, dataPrefix } = usePortal();
-  const back = dataPrefix ? '납품 목록' : view.from === 'requests' ? '내 의뢰' : 'AI 검색';
+  const back = view.from === 'requests' ? '내 의뢰' : 'AI 검색';
   const [active, setActive] = useState(view.resultId);
   const [opened, setOpened] = useState([view.resultId]);
   const [states, setStates] = useState<Record<string, 'draft' | 'saved' | 'clean'>>({});
@@ -260,7 +260,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     setActive(id);
   }
   return <>
-    <Heading title={dataPrefix ? '납품 데모 · AI 검색 결과' : 'AI 검색 결과'} info={[numberText(view.job.applicationNumber), view.job.versionLabel, view.title].filter(Boolean).join(' · ')}>
+    <Heading title={dataPrefix ? '데모 · AI 검색 결과' : 'AI 검색 결과'} info={[numberText(view.job.applicationNumber), view.job.versionLabel, view.title].filter(Boolean).join(' · ')}>
       <button className="pp-small" disabled={busy} onClick={() => go({ page: view.from })}
         aria-label={back + (back === '내 의뢰' ? '로' : '으로') + ' 돌아가기'}>
         <AppIcon name="arrow-left" size={18} />{back}

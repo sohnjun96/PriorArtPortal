@@ -38,14 +38,11 @@ $lease.jobId`;
 const materials = `$claims = Invoke-RestMethod @options -Headers $auth -Uri "$path/claims?$scope"
 $claims | ConvertTo-Json -Depth 10
 Invoke-RestMethod @options -Headers $auth -Uri "$path/publication?$scope" -OutFile "$jobId.pdf"
-$job | Select-Object model, versionLabel, claimSetId, maxCitations`;
+$job | Select-Object model, prompt, versionLabel, claimSetId, maxCitations`;
 
 const report = `{
   "model": "<작업의 model>",
   "claimSetId": "<작업의 claimSetId>",
-  "modelVersion": "<모델 버전>",
-  "methodVersion": "<검색 방법 버전>",
-  "searchedAt": "<검색 완료 일시>",
   "shortfallReason": "<문헌 수가 상한보다 적은 이유>",
   "citations": [
     {
@@ -84,7 +81,7 @@ function Workflow() {
       <p>예시를 실제 조사 결과로 바꿔 현재 폴더에 <code>result.json</code>으로 저장하세요. <code>payload</code> 내용만 담습니다.</p>
       <Example label="3. result.json 작성" code={report} />
       <ul>
-        <li><code>searchedAt</code>에는 <code>2026-01-15T14:30:00+09:00</code>처럼 시간대를 포함합니다.</li>
+        <li>모델과 프롬프트 버전은 작업의 <code>prompt</code>에서 가져옵니다. <code>searchedAt</code>을 생략하면 최초 납품 시각을 사용합니다.</li>
         <li>순위는 1부터 매깁니다. 특허는 <code>documentNumber</code>에 국가코드·번호·공보종류 기호를, 비특허는 <code>title</code>에 논문명이나 문서 제목을 넣습니다. 원문은 <code>url</code>로 연결합니다.</li>
         <li>비특허는 발행장소·발행처(<code>publicationPlace</code>, <code>publisher</code>), 권·호(<code>volume</code>, <code>issue</code>)도 지원합니다. 발행일을 모르면 입수일 <code>acquiredDate</code>와 사유 <code>dateNote</code>를 사용하세요.</li>
         <li>문헌 수가 <code>maxCitations</code>보다 적으면 <code>shortfallReason</code>을 적습니다. 문헌이 없으면 <code>citations</code>에 빈 배열 <code>[]</code>을 넣습니다.</li>

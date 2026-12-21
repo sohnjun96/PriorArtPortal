@@ -37,17 +37,24 @@ export async function deliver(c:Ctx,jobId:string,edit=false) {
     } else activeLease(c,row);
     const data = object(c.body.payload);
     required(data.model===row.model && data.claimSetId===row.claim_id,'작업의 모델과 청구범위가 일치하지 않습니다.');
-    const modelVersion = value(data.modelVersion,120), methodVersion = value(data.methodVersion,120);
-    const searchedAt = value(data.searchedAt,45);
+    const {maxCitations, prompts} = JSON.parse(row.policy) as Policy;
+    const prompt = prompts?.find(entry => entry.model === row.model);
+    const deliveredAt = iso();
+    const previous = edit ? await c.first<Pick<Saved,'model_version'|'method_version'|'searched'>>(
+      'SELECT model_version,method_version,searched FROM portal_results WHERE id=?',row.result_id) : null;
+    if (edit && !previous) throw notFound();
+    // A revision keeps its original metadata. Older API clients may supply versions for uncatalogued jobs.
+    const modelVersion = previous?.model_version ?? prompt?.modelVersion ?? value(data.modelVersion,120,true);
+    const methodVersion = previous?.method_version ?? prompt?.version ?? value(data.methodVersion,120,true);
+    const searchedAt = previous?.searched ?? value(data.searchedAt ?? deliveredAt,45);
     required(/^\d{4}-\d{2}-\d{2}T/.test(searchedAt) && Number.isFinite(Date.parse(searchedAt)) &&
       Date.parse(searchedAt)<=Date.now()+300000,'검색 완료 일시를 확인해 주세요.');
     const overallReport = value(data.overallReportMd,120000,true);
     const claims = await c.first<{claims:string}>('SELECT claims FROM portal_requests WHERE id=?',row.request_id);
     if (!claims) throw notFound();
-    const {maxCitations} = JSON.parse(row.policy) as Policy;
     const citations = citationList(data.citations,maxCitations,JSON.parse(claims.claims));
     const shortfall = value(data.shortfallReason,1000,citations.length===maxCitations);
-    const version = row.version+1, resultVersionId = id(), deliveredAt = iso();
+    const version = row.version+1, resultVersionId = id();
     const update = edit
       ? c.sql(`UPDATE portal_jobs SET result_id=?,version=version+1,revision=revision+1
         WHERE id=? AND revision=? AND state='delivered' AND assignee=? AND NOT EXISTS

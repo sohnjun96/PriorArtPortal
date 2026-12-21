@@ -1,7 +1,8 @@
 import type { Actor } from './auth';
 import { PortalError, conflict, digest, id, iso, required, value } from './common';
+import { activePrompt, koreaDate, type ModelPrompt } from './prompts';
 
-export type Policy = { models: string[]; inactiveModels?: string[]; limit: number; maxCitations: number; version: number };
+export type Policy = { models: string[]; inactiveModels?: string[]; prompts?: ModelPrompt[]; limit: number; maxCitations: number; version: number };
 export type Body = Record<string, unknown>;
 export type Ctx = ReturnType<typeof context>;
 
@@ -9,13 +10,16 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
   const admin = actor.role === 'admin';
   // The reserved datasets are never valid login bureaus or automation-key scopes.
   const demo = path.startsWith('/admin/deliveries/');
-  if (demo) {
-    if (!admin || actor.via !== 'session') throw new PortalError(403, '관리자만 사용할 수 있습니다.', 'FORBIDDEN');
-    bureau = bureau === '샘플' ? '샘플 납품 데모' : '납품 데모';
-  }
-  const staff = admin || actor.frontierBureaus.includes(bureau);
+  const demoBureau = bureau === '샘플' ? '샘플 납품 데모' : '납품 데모';
   const query = new URL(request.url).searchParams;
   const method = request.method;
+  const includeDemo = query.get('includeDemo') === '1';
+  if (demo || includeDemo) {
+    if (!admin || actor.via !== 'session') throw new PortalError(403, '관리자만 사용할 수 있습니다.', 'FORBIDDEN');
+    if (includeDemo) allow(method === 'GET' && (path === '/requests' || path === '/stats/monthly'));
+    if (demo) bureau = demoBureau;
+  }
+  const staff = admin || actor.frontierBureaus.includes(bureau);
   const operation = method + ' ' + path;
   const sql = (source: string, ...params: (string | number | null)[]) => db.prepare(source).bind(...params);
   const first = <T>(source: string, ...params: (string | number | null)[]) => sql(source, ...params).first<T>();
@@ -26,13 +30,15 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
   }
   const event = (resource: string, detail = '') => sql('INSERT INTO portal_events VALUES(?,?,?,?,?,?,?)',
     id(), actor.id, bureau, operation, resource, iso(), detail);
-  async function policy({ includeInactive = false } = {}): Promise<Policy> {
+  async function policy({ includeInactive = false, at = Date.now() } = {}): Promise<Policy> {
     const row = await first<{policy:string}>('SELECT policy FROM portal_policies WHERE bureau=?', bureau);
     if (!row) return { models:['chatgpt','claude'], limit:4, maxCitations:5, version:0 };
-    const { models, inactiveModels, limit, maxCitations, version } = JSON.parse(row.policy) as Policy;
-    // Only the admin catalog needs inactive names. Request snapshots keep the active policy.
-    if (includeInactive && inactiveModels?.length) return { models, inactiveModels, limit, maxCitations, version };
-    return { models, limit, maxCitations, version };
+    const catalog = JSON.parse(row.policy) as Policy;
+    if (includeInactive) return catalog;
+    const { models, limit, maxCitations, version, prompts = [] } = catalog;
+    const date = koreaDate(at);
+    const selected = models.flatMap(model => activePrompt(prompts, model, date) ?? []);
+    return { models, limit, maxCitations, version, ...(selected.length && { prompts: selected }) };
   }
   async function commit(statements: D1PreparedStatement[]) {
     try { await db.batch(statements); }
@@ -66,7 +72,7 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
       throw error;
     }
   }
-  return { db, actor, bureau, admin, staff, demo, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, once };
+  return { db, actor, bureau, admin, staff, demo, includeDemo, demoBureau, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, once };
 }
 
 export type JobRow = {
@@ -83,13 +89,16 @@ export const jobSelect = `SELECT j.*,r.number,r.title,r.owner,r.bureau,r.divisio
   LEFT JOIN portal_evaluations e ON e.result_id=j.result_id`;
 export function jobView(row: JobRow, actor: Actor) {
   const { state } = row;
+  const policy = JSON.parse(row.policy) as Policy;
   const mine = row.assignee === actor.id && (state === 'in_progress' || state === 'delivered');
   return {
     jobId:row.id, requestId:row.request_id, applicationNumber:row.number,title:row.title,
     bureau:row.bureau,division:row.division,claimSetId:row.claim_id,model:row.model,
     cpc:JSON.parse(row.cpc) as string[],versionLabel:row.version_label,
     requestedAt:row.created, searchReferenceDate:row.reference_date, searchNotes:row.notes,
-    targetClaimNumbers:JSON.parse(row.targets) as number[], maxCitations:(JSON.parse(row.policy) as Policy).maxCitations,
+    targetClaimNumbers:JSON.parse(row.targets) as number[], maxCitations:policy.maxCitations,
+    prompt:actor.role === 'admin' || actor.frontierBureaus.includes(row.bureau)
+      ? policy.prompts?.find(item => item.model === row.model) : undefined,
     state, mine, evaluated:!!row.evaluated, untouched:row.revision===0,
     leaseId:mine && state === 'in_progress' ? row.lease : undefined,
     assignmentRevision:actor.role === 'admin' && state === 'in_progress' ? row.revision : undefined,
