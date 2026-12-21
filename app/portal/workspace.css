@@ -31,6 +31,8 @@
 .pp .pp-work-list:has(.pp-work-link) thead th:last-child { width: 158px; }
 .pp .pp-work-row + .pp-work-row { border-top: 1px solid var(--krds-gray-10); }
 .pp .pp-work-row:is(:hover,:focus-within) { background: var(--pp-light); }
+.pp .pp-work-title small { display: block; margin-top: 3px; }
+.pp .pp-claims .pp-check span { min-width: 0; white-space: pre-line; }
 .pp .pp-work-list .pp-work-number {
   font-size: 16px;
   font-weight: 700;
@@ -123,6 +125,7 @@
   .pp .pp-work-model button { width: 100%; }
 }
 @container (max-width: 340px) {
+  .pp label select.pp-claim-version { padding-inline: 6px; font-size: 14px; }
   .pp .pp-work-row { padding-inline: 12px; gap: 6px; }
   .pp .pp-work-list .pp-work-number { font-size: 14px; gap: 4px; }
   .pp .pp-work-row .pp-status { font-size: 13px; padding-inline: 7px; }

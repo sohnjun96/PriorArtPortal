@@ -5,7 +5,7 @@ const endpoints = [
   ['GET', '/jobs', '작업 목록', 'state, model, limit(1~80), cursor로 조회합니다. 다음 페이지에는 nextCursor 값을 cursor로 보냅니다.'],
   ['GET', '/jobs/{jobId}', '작업 상세', '모델, 청구범위 ID, 대상 청구항, 문헌 수 상한과 작업 상태를 확인합니다.'],
   ['POST', '/jobs/{jobId}/claim', '작업 착수', '대기 중인 작업을 맡고 응답의 jobId와 leaseId를 보관합니다.'],
-  ['GET', '/jobs/{jobId}/claims', '청구범위 조회', '담당 중인 작업의 청구항, 검색 기준일과 요청 사항을 JSON으로 받습니다.'],
+  ['GET', '/jobs/{jobId}/claims', '청구범위 조회', '의뢰자가 선택한 버전의 청구항, 검색 기준일과 요청 사항을 JSON으로 받습니다.'],
   ['GET', '/jobs/{jobId}/publication', '공개공보 받기', '담당 중인 작업의 공개공보를 PDF로 받습니다.'],
   ['POST', '/jobs/{jobId}/release', '작업 반납', 'leaseId를 보내 작업을 대기 상태로 되돌립니다.'],
   ['POST', '/jobs/{jobId}/failure', '실패 기록', 'leaseId와 실패 사유 reason(최대 500자)을 보냅니다. 관리자가 재배정할 수 있습니다.'],
@@ -38,7 +38,7 @@ $lease.jobId`;
 const materials = `$claims = Invoke-RestMethod @options -Headers $auth -Uri "$path/claims?$scope"
 $claims | ConvertTo-Json -Depth 10
 Invoke-RestMethod @options -Headers $auth -Uri "$path/publication?$scope" -OutFile "$jobId.pdf"
-$job | Select-Object model, claimSetId, maxCitations`;
+$job | Select-Object model, versionLabel, claimSetId, maxCitations`;
 
 const report = `{
   "model": "<작업의 model>",
@@ -73,7 +73,7 @@ function Workflow() {
     <div className="pp-stack">
       <p>연결을 확인한 PowerShell 창에서 순서대로 실행하세요. 착수한 작업은 납품·반납·실패 처리 또는 관리자 회수 전까지 본인이 맡습니다.</p>
       <Example label="1. 작업 착수" code={start} />
-      <p>공개공보는 현재 폴더에 작업 ID를 이름으로 저장합니다. 같은 이름의 파일이 없는지 확인하세요.</p>
+      <p>조사에는 청구범위 JSON의 항 번호와 본문을 사용하세요. 공개 이후 보정은 PDF에 반영되지 않습니다. 저장 전 같은 이름의 파일이 있는지 확인하세요.</p>
       <Example label="2. 청구항과 공개공보 확인" code={materials} />
       <p>아래 예시의 값을 실제 조사 결과로 바꿔 현재 폴더에 <code>result.json</code>으로 저장하세요. 파일에는 <code>payload</code> 내용만 담습니다.</p>
       <Example label="3. result.json 작성" code={report} />

@@ -5,16 +5,19 @@ import { createPatentDocumentService, validatedDocumentUrl } from '@/app/lib/pat
 import { normalizeApplicationNumber } from '@/app/lib/patent-number';
 import { envValue } from '@/app/lib/runtime-env';
 import { digest, iso, PortalError } from './common';
+import { claimHistory, type ClaimSet } from './claim-history';
 
 const base = 'https://plus.kipris.or.kr';
 const paths = {
   bibliography: '/kipo-api/kipi/patUtiModInfoSearchSevice/getBibliographyDetailInfoSearch',
   document: '/openapi/rest/patUtiModInfoSearchSevice/patentFullTextFileInfo',
   amendments: '/openapi/rest/ClaimsChangeHistoryService/amendmentHistoryInfo',
+  changes: '/openapi/rest/ClaimsChangeHistoryService/amendmentHistoryDetailInfo',
 };
-const labels = { bibliography: '서지상세', document: '공개공보 XML', amendments: '보정이력순서' };
+const labels = { bibliography: '서지상세', document: '공개공보 XML', amendments: '보정이력순서', changes: '보정이력상세내역' };
 const parser = new XMLParser({ parseTagValue: false, trimValues: true, ignoreAttributes: false });
 type Row = Record<string, unknown>;
+export const lookupByteLimit = 1_800_000;
 export type PortalLookup = {
   applicationNumber: string;
   title: string;
@@ -26,15 +29,15 @@ export type PortalLookup = {
   cpc: string[];
   history: { date: string; title: string; status?: string }[];
   warnings: string[];
-  claimSets: {
-    claimSetId: string; source: string; sourceDocumentId?: string; sourceDate: string;
-    versionLabel: string; verifiedAt?: string; claims: { number: number; text: string }[];
-  }[];
+  claimSets: ClaimSet[];
 };
 const row = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
 const list = (v: unknown): unknown[] => Array.isArray(v) ? v : v == null ? [] : [v];
 const text = (v: unknown) => typeof v === 'string' ? v.trim() : '';
 const compact = (v: unknown) => text(v).replace(/[\s-]/g, '');
+const positive = (v: unknown) => /^\d+$/.test(text(v)) ? Number(v) : 0;
+const records = (items: Row | null, key: string) => !items ? [] : [items, ...list(items.item).map(row)]
+  .flatMap(group => list(group[key])).map(row);
 const fail = () => new Error('Invalid KIPRIS response');
 const unverified = () => new PortalError(422, '공개공보의 청구범위를 확인할 수 없어 의뢰할 수 없습니다.', 'UNVERIFIED_CLAIMS');
 
@@ -93,7 +96,8 @@ async function metadata(conn: ReturnType<typeof connection>, endpoint: keyof typ
   if (endpoint === 'bibliography') url.searchParams.set('ServiceKey', conn.serviceKey);
   else url.searchParams.set('accessKey', conn.accessKey);
   await onCall(labels[endpoint]);
-  const root = row(parser.parse(await xml(url, 2 * 1024 * 1024)).response);
+  const source = await xml(url, 2 * 1024 * 1024);
+  const root = row(parser.parse(endpoint === 'changes' ? source.replace(/<br\s*\/\s*>|<br>\s*<\/br>/gi, '\n') : source).response);
   if (text(row(root.header).resultCode) !== '00') throw fail();
   const body = row(root.body);
   return row(body.items ?? body);
@@ -121,7 +125,7 @@ function readPublication(source: string, number: string, open: string, date: str
   return { claims, cpc: [...new Set(codes)] };
 }
 
-/** Only the publication XML supplies claims. Amendment events do not establish which text is in force. */
+/** Validate the publication independently, then reconcile amendments with filing and document records. */
 export async function lookupApplication(applicationNumber: string): Promise<PortalLookup> {
   const conn = connection(applicationNumber);
   let stage = '서지정보';
@@ -150,35 +154,32 @@ export async function lookupApplication(applicationNumber: string): Promise<Port
       .find(f => /\.xml$/i.test(text(f.docName)) && text(f.path));
     if (!file) throw unverified();
     stage = '공개공보 원문';
-    const source = await xml(new URL(validatedDocumentUrl(file.path)), 8 * 1024 * 1024);
+    const events = records(amendments, 'amendmentHistoryInfo');
+    const validEvents = !!amendments && events.every(h => compact(h.applicationNumber) === conn.number);
+    const [source, details] = await Promise.all([
+      xml(new URL(validatedDocumentUrl(file.path)), 8 * 1024 * 1024),
+      validEvents && events.length > 1 ? metadata(conn, 'changes').catch(() => null) : null,
+    ]);
     const { claims, cpc } = readPublication(source, conn.number, publicationNumber, publicationDate);
     const checksum = await digest(JSON.stringify([conn.number, publicationNumber, publicationDate, claims]));
-    const history = list(row(item.legalStatusInfoArray).legalStatusInfo ?? item.legalStatusInfo)
-      .map(row).map(h => ({ date: asDate(h.receiptDate), title: text(h.documentName), status: text(h.commonCodeName) }))
+    const legal = list(row(item.legalStatusInfoArray).legalStatusInfo ?? item.legalStatusInfo)
+      .map(row).map(h => ({ receipt: compact(h.receiptNumber), date: asDate(h.receiptDate),
+        title: text(h.documentName), status: text(h.commonCodeName) }))
       .filter(h => h.title && h.date);
+    const history = [...legal];
     const warnings: string[] = [];
-    const events = list(amendments?.amendmentHistoryInfo).map(row);
-    if (!amendments || events.some(h => compact(h.applicationNumber) !== conn.number)) {
-      warnings.push('청구항 변동 이력 서비스를 확인하지 못했습니다. 보정 여부를 별도로 확인해 주세요.');
-    } else {
-      for (const event of events) {
-        const date = asDate(event.receiptSendDate);
-        const name = text(event.receiptSendDocumentName);
-        if (date && name && !history.some(h => h.date === date && h.title === name)) {
-          history.push({ date, title: name, status: '' });
-        }
+    const filings = validEvents ? events.map(h => ({ serial: positive(h.receiptSendSerialNumber),
+      receipt: compact(h.receiptSendNumber), date: asDate(h.receiptSendDate), title: text(h.receiptSendDocumentName) })) : [];
+    for (const { receipt, date, title } of filings) {
+      if (date && title && !history.some(h => receipt && h.receipt ? h.receipt === receipt : h.date === date && h.title === title)) {
+        history.push({ receipt, date, title, status: '' });
       }
     }
     history.sort((a, b) => b.date.localeCompare(a.date));
-    if (history.some(h => h.title.includes('보정'))) {
-      warnings.push('보정 이력이 있습니다. 보정 후 유효한 전체 청구범위를 확인하지 못해 공개공보 기준으로만 의뢰할 수 있습니다.');
-    } else {
-      warnings.push('공개공보 원문 기준입니다. 보정 이력 반영이 늦을 수 있으니 의뢰 전에 확인해 주세요.');
-    }
     const priorities = list(row(item.priorityInfoArray).priorityInfo ?? item.priorityInfo).map(row)
       .map(p => ({ country: text(p.priorityApplicationCountry), number: text(p.priorityApplicationNumber), date: asDate(p.priorityApplicationDate) }))
       .filter(p => p.date || p.number);
-    return {
+    const snapshot: PortalLookup = {
       applicationNumber: conn.number, title, applicationDate, publicationNumber, publicationDate,
       publicationStatus: 'published' as const, priorities, cpc, history, warnings,
       claimSets: [{
@@ -186,6 +187,27 @@ export async function lookupApplication(applicationNumber: string): Promise<Port
         sourceDate: publicationDate, versionLabel: '공개공보 기준', claims, verifiedAt: iso(),
       }],
     };
+    const rows = records(details, 'amendmentHistoryDetailInfo');
+    if (rows.length && rows.every(h => compact(h.applicationNumber) === conn.number)) {
+      const changes = rows.map(h => ({
+        serial: positive(h.receiptSendSerialNumber), receipt: compact(h.receiptSendNumber),
+        number: positive(h.petitionclauseNumber), code: text(h.changeTypeCode), content: text(h.petitionclause),
+        previousReceipt: compact(h.transferReceiptDocNumber), diff: text(h.transferPetitionclause),
+      }));
+      const versions = await claimHistory({
+        number: conn.number, applicationDate, today, publication: snapshot.claimSets[0], legal, filings, changes,
+        // Reserve space for a warning if all versions won't fit in one lookup.
+        byteBudget: lookupByteLimit - 1000 - new TextEncoder().encode(JSON.stringify(snapshot)).length,
+      });
+      snapshot.claimSets.unshift(...versions);
+    }
+    const verified = new Set(snapshot.claimSets.filter(s => s.source === 'amendment').map(s => s.sourceDocumentId));
+    if (!validEvents) {
+      warnings.push('청구항 변동 이력 서비스를 확인하지 못했습니다. 보정 여부를 별도로 확인해 주세요.');
+    } else if (history.some(h => h.title.includes('보정서') && !verified.has(h.receipt)) || filings.length > verified.size + 1) {
+      warnings.push('보정 이력 중 원문 또는 처리 상태가 확인되지 않은 보정본은 제외했습니다.');
+    }
+    return snapshot;
   } catch (error) {
     if (error instanceof PortalError) throw error;
     // Network and parser exceptions can include private request URLs.

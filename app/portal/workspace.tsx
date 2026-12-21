@@ -57,10 +57,19 @@ export function NewRequest({ go }: { go: Go }) {
       </div>}
       {bureau !== '샘플' && lookup.warnings.map((text, i) => <div className="pp-hint" key={i}>{text}</div>)}
       {set ? <>
-        <label>조사 대상 청구범위<select value={index} onChange={e => { setIndex(Number(e.target.value)); setSelected([]); }}>
-          {lookup.claimSets.map((s, i) => <option key={s.claimSetId} value={i}>{s.versionLabel} · {s.sourceDate} · {s.claims.length}개 항</option>)}
-        </select></label>
-        <fieldset><legend>중점 조사 청구항</legend>
+        <label>
+          <span>조사 대상 청구범위 {lookup.claimSets.length > 1 && <small>({lookup.claimSets.length}개 버전)</small>}</span>
+          <select className="pp-claim-version" value={index} disabled={busy} onChange={e => {
+            setIndex(Number(e.target.value));
+            setSelected([]);
+            resetToken(crypto.randomUUID());
+          }}>
+            {lookup.claimSets.map((s, i) => <option key={s.claimSetId} value={i}>
+              {s.versionLabel}{!s.versionLabel.includes(s.sourceDate) && ' · ' + s.sourceDate} · 총 {s.claims.length}항
+            </option>)}
+          </select>
+        </label>
+        <fieldset key={set.claimSetId} disabled={busy}><legend>중점 조사 청구항</legend>
           <small>{selected.length ? selected.length + '개 항 선택' : '미선택 시 전체 청구항 조사'}</small>
           <div className="pp-claims">{set.claims.map(c => <label key={c.number} className="pp-check">
             <input type="checkbox" checked={selected.includes(c.number)} onChange={e => setSelected(e.target.checked ? [...selected, c.number] : selected.filter(n => n !== c.number))} />
@@ -93,7 +102,7 @@ function CaseRow({ item, state, summary, number, children }: {
 }) {
   return <tr className="pp-work-row">
     <th scope="row" className="pp-work-number">{number ?? numberText(item.applicationNumber)}</th>
-    <td className="pp-work-title">{item.title}</td>
+    <td className="pp-work-title">{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}</td>
     <td className="pp-work-summary">{summary}</td>
     <td className="pp-work-state"><Status state={state} /></td>
     <td className="pp-work-action"><div>{children ?? '—'}</div></td>
@@ -148,6 +157,7 @@ function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
       <dl>
         <dt>의뢰일시</dt><dd>{timeText(item.requestedAt)}</dd>
         <dt>검색 기준일</dt><dd>{item.searchReferenceDate}</dd>
+        {item.versionLabel && <><dt>청구범위</dt><dd>{item.versionLabel}</dd></>}
         <dt>조사 대상</dt><dd>{item.targetClaimNumbers?.length ? '제' + item.targetClaimNumbers.join(', ') + '항' : '전체 청구항'}</dd>
         {item.searchNotes && <><dt>요청사항</dt><dd>{item.searchNotes}</dd></>}
       </dl>
@@ -202,6 +212,7 @@ function JobActions({ job, act }: { job: Job; act: Action }) {
         <h2 id={label}>{numberText(job.applicationNumber)} · {modelText(job.model)}</h2>
         <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
       </div>
+      {job.versionLabel && <small>{job.versionLabel}</small>}
       <div className="pp-work-options" onClick={event => {
         if (event.target instanceof Element && event.target.closest('button')) close();
       }}>

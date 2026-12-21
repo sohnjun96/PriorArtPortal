@@ -1,6 +1,6 @@
 import { validApplicationYear } from '@/app/lib/patent-number';
 import { conflict, day, id, integer, iso, PortalError, required, value } from './common';
-import { lookupApplication } from './kipris';
+import { lookupApplication, lookupByteLimit } from './kipris';
 import { jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow, type Policy } from './store';
 
 type Snapshot = Awaited<ReturnType<typeof lookupApplication>>;
@@ -14,10 +14,15 @@ function sample(number:string): Snapshot {
   return {
     applicationNumber, title:'센서 정보를 이용한 조명 제어 장치', publicationNumber:'DEMO-'+number,
     publicationDate:'2025-07-01',applicationDate:'2024-01-02',cpc:['H05B 47/10'],
-    history:[{date:'2025-07-01',title:'공개공보 발행 (연습용)'}],
-    claimSets:[{claimSetId:'demo-'+number,source:'publication',sourceDate:'2025-07-01',versionLabel:'공개공보 기준 · 연습용',
-      claims:[{number:1,text:'조도 센서와, 센서값에 따라 조명 출력을 제어하는 제어부를 포함하는 조명 장치.'},
-        {number:2,text:'제1항에 있어서, 상기 제어부가 재실 센서의 신호를 함께 이용하는 조명 장치.'}]}],
+    history:[{date:'2025-12-01',title:'명세서 등 보정서 (연습용)'},{date:'2025-07-01',title:'공개공보 발행 (연습용)'}],
+    claimSets:[
+      {claimSetId:'demo-'+number+'-amendment-1',source:'amendment',sourceDocumentId:'DEMO-'+number+'-A1',
+        sourceDate:'2025-12-01',versionLabel:'1차 보정 · 2025-12-01',
+        claims:[{number:1,text:'조도 센서와, 재실 센서와, 두 센서의 신호에 따라 조명 출력을 제어하는 제어부를 포함하는 조명 장치.'}]},
+      {claimSetId:'demo-'+number,source:'publication',sourceDate:'2025-07-01',versionLabel:'공개공보 기준 · 연습용',
+        claims:[{number:1,text:'조도 센서와, 센서값에 따라 조명 출력을 제어하는 제어부를 포함하는 조명 장치.'},
+          {number:2,text:'제1항에 있어서, 상기 제어부가 재실 센서의 신호를 함께 이용하는 조명 장치.'}]},
+    ],
     warnings:['가상 출원입니다. 실제 특허 자료와 외부 서비스는 사용하지 않습니다.'],
   };
 }
@@ -31,7 +36,7 @@ export async function lookup(c:Ctx) {
   const snapshot = c.bureau === '샘플' ? sample(number) : await lookupApplication(number);
   required(snapshot.publicationNumber && snapshot.publicationDate && snapshot.claimSets.length,'공개 여부 및 청구범위를 확인할 수 없습니다.');
   const lookupId = id(), expiresAt = iso(900_000), data = JSON.stringify(snapshot);
-  required(new TextEncoder().encode(data).length < 1_800_000,'조회 자료가 너무 큽니다. 관리 담당자에게 문의해 주세요.');
+  required(new TextEncoder().encode(data).length < lookupByteLimit,'조회 자료가 너무 큽니다. 관리 담당자에게 문의해 주세요.');
   await c.commit([
     c.sql('DELETE FROM portal_lookups WHERE expires <= ?',iso()),
     c.sql('INSERT INTO portal_lookups VALUES(?,?,?,?,?)',lookupId,c.actor.id,c.bureau,data,expiresAt),

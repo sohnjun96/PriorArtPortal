@@ -18,6 +18,8 @@ async function moduleFor(name, dependencies = {}) {
   return exports;
 }
 const live = process.argv.includes('--live');
+const common = await moduleFor('portal/common');
+const revisions = await moduleFor('portal/claim-history', { './common': common });
 const provider = await moduleFor('portal/kipris', {
   'fast-xml-parser': xml,
   '@/app/lib/patent-number': await moduleFor('patent-number'),
@@ -25,20 +27,27 @@ const provider = await moduleFor('portal/kipris', {
   '@/app/lib/db': { recordApiUsage: async () => {}, WORKSPACE_USER_ID: '샘플' },
   '@/app/lib/kipris-usage': { recordKiprisApiCall() {} },
   '@/app/lib/runtime-env': { envValue: name => live ? process.env[name] : 'test-only-key' },
-  './common': await moduleFor('portal/common'),
+  './common': common,
+  './claim-history': revisions,
 });
 const application = '1020200093844';
 if (live) {
   assert.ok(process.env.KIPRIS_API_KEY, 'Configure KIPRIS_API_KEY before --live');
   const data = await provider.lookupApplication(application);
   assert.equal(data.publicationNumber, '1020220014141');
-  assert.equal(data.claimSets.length, 1);
-  assert.equal(data.claimSets[0].claims.length, 20);
+  assert.deepEqual(data.claimSets.slice(-3).map(s => [s.source, s.sourceDate, s.claims.length]), [
+    ['amendment', '2026-10-15', 13], ['amendment', '2025-12-01', 15], ['publication', '2022-02-04', 20],
+  ]);
+  const [second, first, publication] = data.claimSets.slice(-3);
+  assert.deepEqual(second.claims.map(c => c.number), [1, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20]);
+  assert.deepEqual(first.claims.filter(c => [2, 19].includes(c.number)), publication.claims.filter(c => [2, 19].includes(c.number)));
+  assert.equal(new Set(data.claimSets.map(s => s.claimSetId)).size, data.claimSets.length);
+  assert.ok(!second.claims.some(c => /<\/?(br|ins|del)\b/i.test(c.text)));
   assert.ok(data.history.some(h => h.title.includes('보정')));
   const pdf = await provider.publicationPdf(application);
   assert.equal(pdf.headers.get('Content-Type'), 'application/pdf');
   assert.ok((await pdf.arrayBuffer()).byteLength > 5);
-  console.log('Verified public sample XML, amendment history warnings, and publication PDF.');
+  console.log('Verified public sample XML, filing versions, claim numbers and publication PDF.');
 } else {
   const originalFetch = globalThis.fetch;
   const summary = '<applicationNumber>10-2020-0093844</applicationNumber><applicationDate>2020.07.28</applicationDate>' +
@@ -57,6 +66,10 @@ if (live) {
   const fileInfo = '<fullTextFileInfo><docName>pub.xml</docName><path>https://plus.kipris.or.kr/openapi/fileToss.jsp?arg=xml</path></fullTextFileInfo>';
   let files = fileInfo;
   let historyAvailable = true;
+  let legal = '';
+  let events = '<amendmentHistoryInfo><applicationNumber>' + application + '</applicationNumber>' +
+    '<receiptSendDate>20251201</receiptSendDate><receiptSendDocumentName>보정서</receiptSendDocumentName></amendmentHistoryInfo>';
+  let details = '';
   const calls = [];
   const ok = body => new Response('<response><header><resultCode>00</resultCode></header><body>' + body + '</body></response>');
   globalThis.fetch = async (input, options) => {
@@ -68,12 +81,15 @@ if (live) {
     assert.equal(url.searchParams.get('applicationNumber'), application);
     if (url.pathname.endsWith('getBibliographyDetailInfoSearch')) {
       return ok('<item><biblioSummaryInfoArray><biblioSummaryInfo>' + fields + '</biblioSummaryInfo></biblioSummaryInfoArray>' +
-        '<claimInfoArray><claimInfo><claim>Unverified text</claim></claimInfo></claimInfoArray></item>');
+        '<claimInfoArray><claimInfo><claim>Unverified text</claim></claimInfo></claimInfoArray>' + legal + '</item>');
     }
     if (url.pathname.endsWith('amendmentHistoryInfo')) {
       if (!historyAvailable) throw Error('test-only-key');
-      return ok('<items><amendmentHistoryInfo><applicationNumber>' + application + '</applicationNumber>' +
-        '<receiptSendDate>20251201</receiptSendDate><receiptSendDocumentName>보정서</receiptSendDocumentName></amendmentHistoryInfo></items>');
+      return ok('<items>' + events + '</items>');
+    }
+    if (url.pathname.endsWith('amendmentHistoryDetailInfo')) {
+      if (!details) throw Error('test-only-key');
+      return ok('<items>' + details + '</items>');
     }
     if (url.pathname.endsWith('getPubFullTextInfoSearch')) {
       return ok('<item><path>https://plus.kipris.or.kr/openapi/fileToss.jsp?arg=pdf</path></item>');
@@ -105,6 +121,55 @@ if (live) {
     assert.match(partial.warnings.join(' '), /이력 서비스/);
     assert.equal(partial.claimSets[0].claimSetId, found.claimSets[0].claimSetId);
     assert.ok(!JSON.stringify(partial).includes('test-only-key'));
+    // Same-day amendments can arrive out of order. The document identifiers determine the chain.
+    historyAvailable = true;
+    const eventKey = n => `<applicationNumber>${application}</applicationNumber>
+      <receiptSendSerialNumber>${n}</receiptSendSerialNumber><receiptSendNumber>110${n}</receiptSendNumber>`;
+    const filing = n => n === 1 ? ['20200728', '특허출원서', '수리'] : ['20251201', '보정서', '보정승인간주'];
+    events = [3, 1, 2].map(n => `<amendmentHistoryInfo>${eventKey(n)}
+      <receiptSendDate>${filing(n)[0]}</receiptSendDate><receiptSendDocumentName>${filing(n)[1]}</receiptSendDocumentName>
+      </amendmentHistoryInfo>`).join('');
+    legal = '<legalStatusInfoArray>' + [3, 2, 1].map(n => `<legalStatusInfo><receiptNumber>1-1-0${n}</receiptNumber>
+      <receiptDate>${filing(n)[0]}</receiptDate><documentName>${filing(n)[1]}</documentName>
+      <commonCodeName>${filing(n)[2]} (status)</commonCodeName></legalStatusInfo>`).join('') + '</legalStatusInfoArray>';
+    const change = (n, number, code, content, previous = '', diff = '') =>
+      `<amendmentHistoryDetailInfo>${eventKey(n)}<petitionclauseNumber>${number}</petitionclauseNumber>
+      <changeTypeCode>${code}</changeTypeCode><petitionclause>${content}</petitionclause>
+      <transferReceiptDocNumber>${previous}</transferReceiptDocNumber><transferPetitionclause>${diff}</transferPetitionclause>
+      </amendmentHistoryDetailInfo>`;
+    const start = change(1, 2, 'I', '두 번째 공개 원문') + change(1, 1, 'I', '첫 번째&lt;br /&gt;공개 원문');
+    const first = change(2, 2, 'D', '') + change(2, 3, 'I', '추가항');
+    const second = change(3, 3, 'A', '수정항', '1102', '&lt;Del&gt;추가&lt;/Del&gt;&lt;Ins&gt;수정&lt;/Ins&gt;항');
+    details = second + start + first;
+    const versions = await provider.lookupApplication(application);
+    assert.deepEqual(versions.warnings, []);
+    assert.deepEqual(versions.claimSets.map(s => s.sourceDocumentId), ['1103', '1102', '1020220014141']);
+    assert.deepEqual(versions.claimSets.map(s => s.claims.map(c => c.number)), [[1, 3], [1, 3], [1, 2]]);
+    assert.equal(versions.claimSets[0].claims[1].text, '수정항');
+    assert.equal(versions.claimSets[1].claims[1].text, '추가항');
+    assert.equal(versions.claimSets[0].claims[0].text, '첫 번째\n공개 원문');
+    assert.equal(versions.claimSets[2].claimSetId, found.claimSets[0].claimSetId);
+    assert.equal(versions.history.length, 3);
+    details = start + first + second;
+    const ids = async () => (await provider.lookupApplication(application)).claimSets.map(s => s.claimSetId);
+    const expected = versions.claimSets.map(s => s.claimSetId);
+    assert.deepEqual(await ids(), expected);
+    const accepted = legal;
+    legal = accepted.replace('보정승인간주', '보정각하');
+    assert.deepEqual(await ids(), expected.slice(1));
+    legal = accepted;
+    for (const bad of ['', second + second, second.replace('1102', '1101'), second.replace('수정항', '불일치'),
+      second.replace('수정항', '<img/>'), change(3, 2, 'D', ''), change(3, 1, 'X', '의미 불명')]) {
+      details = start + first + bad;
+      assert.deepEqual(await ids(), expected.slice(1));
+    }
+    for (const bad of ['', start + second, start.replace('첫 번째', '불일치') + first + second,
+      (start + first + second).replace(application, '1020200000001')]) {
+      details = bad;
+      const fallback = await provider.lookupApplication(application);
+      assert.deepEqual(fallback.claimSets.map(s => s.claimSetId), expected.slice(2));
+      assert.ok(fallback.warnings.length && !JSON.stringify(fallback).includes('test-only-key'));
+    }
     file = sampleXml.replace('첫 번째', '변경');
     assert.notEqual((await provider.lookupApplication(application)).claimSets[0].claimSetId, found.claimSets[0].claimSetId);
     for (const bad of [sampleXml.replace(application, '1020200000000'), sampleXml.replace('1020220014141', '1020220000000'),

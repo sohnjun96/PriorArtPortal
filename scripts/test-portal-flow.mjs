@@ -136,7 +136,7 @@ async function lookup(api = examiner, applicationNumber = randomNumber()) {
   const result = await api('/applications/lookup', 'POST', { applicationNumber });
   assert.equal(result.publicationStatus, 'published');
   const [set] = result.claimSets;
-  assert.equal(set.source, 'publication');
+  assert.equal(set.source, 'amendment');
   assert.ok(set.claims.length > 0);
   return { lookupId: result.lookupId, claimSetId: set.claimSetId, targetClaimNumbers: [set.claims[0].number],
     searchReferenceDate: result.applicationDate, searchNotes: '샘플 검증' };
@@ -241,6 +241,7 @@ try {
   const inputs = await lookup(examiner, example);
   await other('/requests', 'POST', inputs, [403, 410]);
   await examiner('/requests', 'POST', { ...inputs, claimSetId: 'missing' }, 400);
+  await examiner('/requests', 'POST', { ...inputs, targetClaimNumbers: [2] }, 400);
   const requestToken = randomUUID();
   const request = await examiner('/requests', 'POST', inputs, success, requestToken);
   assert.equal(request.applicationNumber, example);
@@ -262,7 +263,25 @@ try {
   await other('/requests/' + parallel.requestId + '/cancel', 'POST', {});
   assert.equal((await other('/requests')).used, 0);
   console.log('Passed division-scoped identity, permissions, request ownership and examiner statistics.');
-  const cancelled = await examiner('/requests', 'POST', await lookup());
+  const versions = await examiner('/applications/lookup', 'POST', { applicationNumber: example });
+  const [amendment, publication] = versions.claimSets;
+  assert.equal(amendment.claimSetId, request.claimSetId);
+  assert.equal(request.versionLabel, amendment.versionLabel);
+  assert.equal(publication.source, 'publication');
+  assert.notEqual(publication.claimSetId, amendment.claimSetId);
+  assert.notEqual(publication.claims[0].text, amendment.claims[0].text);
+  assert.deepEqual(amendment.claims.map(c => c.number), [1]);
+  assert.deepEqual(publication.claims.map(c => c.number), [1, 2]);
+  await examiner('/requests', 'POST', { ...inputs, lookupId: versions.lookupId }, 409);
+  const publicationInput = { lookupId: versions.lookupId, claimSetId: publication.claimSetId, targetClaimNumbers: [2] };
+  const cancelled = await examiner('/requests', 'POST', publicationInput);
+  assert.equal(cancelled.applicationNumber, request.applicationNumber);
+  assert.equal(cancelled.versionLabel, publication.versionLabel);
+  const priorClaims = await admin('/jobs/' + cancelled.jobs[0].jobId + '/claims');
+  assert.equal(priorClaims.claimSetId, publication.claimSetId);
+  assert.deepEqual(priorClaims.claims, publication.claims);
+  assert.deepEqual(priorClaims.targetClaimNumbers, [2]);
+  await examiner('/requests', 'POST', publicationInput, 409);
   await examiner('/requests/' + cancelled.requestId + '/cancel', 'POST', {});
   await pc('/jobs/' + cancelled.jobs[0].jobId + '/claim', 'POST', {}, 409);
   assert.equal((await examiner('/requests')).used, 1);
@@ -289,6 +308,11 @@ try {
   await winner(job + '/results', 'POST', { ...oldLease, payload: payload(a) }, 409);
   const claims = await pc(job + '/claims');
   assert.equal(claims.claimSetId, inputs.claimSetId);
+  assert.equal(claims.source, amendment.source);
+  assert.equal(claims.sourceDocumentId, amendment.sourceDocumentId);
+  assert.equal(claims.sourceDate, amendment.sourceDate);
+  assert.equal(claims.versionLabel, amendment.versionLabel);
+  assert.deepEqual(claims.claims, amendment.claims);
   assert.deepEqual(claims.targetClaimNumbers, inputs.targetClaimNumbers);
   const pdf = await pc(job + '/publication');
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
@@ -299,6 +323,9 @@ try {
   const delivery = { leaseId, payload: payload(a) };
   await pc(job + '/results', 'POST', delivery, 400, null);
   await pc(job + '/results', 'POST', { leaseId, payload: { ...delivery.payload, model: b.model } }, 400);
+  await pc(job + '/results', 'POST', { leaseId, payload: { ...delivery.payload, claimSetId: publication.claimSetId } }, 400);
+  const deletedClaim = { ...delivery.payload.citations[0], relatedClaims: [2] };
+  await pc(job + '/results', 'POST', { leaseId, payload: { ...delivery.payload, citations: [deletedClaim] } }, 400);
   const bad = { ...delivery.payload, citations: [delivery.payload.citations[0], { ...delivery.payload.citations[0], rank: 2 }] };
   await pc(job + '/results', 'POST', { leaseId, payload: bad }, 400);
   const replay = randomUUID();

@@ -230,7 +230,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     setActive(id);
   }
   return <>
-    <Heading title="조사 보고서" info={numberText(view.job.applicationNumber) + ' · ' + view.title}>
+    <Heading title="조사 보고서" info={[numberText(view.job.applicationNumber), view.job.versionLabel, view.title].filter(Boolean).join(' · ')}>
       <button className="pp-small" disabled={busy} onClick={() => go({ page: view.from })}>
         <AppIcon name="arrow-left" size={18} />{view.from === 'requests' ? '내 의뢰' : 'AI 검색'}
       </button>
