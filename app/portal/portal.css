@@ -115,7 +115,6 @@
 .pp .pp-claims .pp-check:has(input:checked) { background: #edf6ff; }
 .pp .pp-upload { position: relative; overflow: hidden; align-self: flex-start; }
 .pp .pp-upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.pp .pp-citation { padding: 22px; background: #f5f9fd; border-radius: 12px; border: 1px solid var(--pp-line); min-width: 0; }
 .pp .pp-table { width: 100%; overflow-x: auto; }
 .pp .pp-table table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 15px; }
 .pp .pp-table th, .pp .pp-table td { padding: 12px; border-bottom: 1px solid var(--pp-line); text-align: right; }
@@ -147,7 +146,6 @@
   .pp .pp-stack { gap: 16px; }
   .pp .pp-row, .pp .pp-line { gap: 9px; }
   .pp .pp-line > strong { min-width: 0; }
-  .pp .pp-citation { padding: 14px 12px; }
   .pp .pp-head { align-items: flex-start; }
   .pp .pp-tools > label { flex-basis: 100%; }
   .pp .pp-tools > button { width: 100%; }

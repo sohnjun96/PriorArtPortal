@@ -4,16 +4,22 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import * as rules from '../app/lib/evaluation.ts';
 
-const source = await readFile(new URL('../app/portal/citation-import.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText;
-const mod = {};
-vm.runInThisContext('(function(require,exports){' + compiled + '\n})')(id => {
-  assert.equal(id, '@/app/lib/evaluation');
-  return rules;
-}, mod);
-const { parseCitationImport: parse } = mod;
+const modules = new Map([['@/app/lib/evaluation', rules]]);
+async function load(path) {
+  const source = await readFile(new URL('../' + path + '.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const mod = {};
+  vm.runInThisContext('(function(require,exports){' + compiled + '\n})')(id => {
+    assert.ok(modules.has(id), 'Unmapped import ' + id);
+    return modules.get(id);
+  }, mod);
+  modules.set('@/' + path, mod);
+  return mod;
+}
+await load('app/lib/portal/citations');
+const { parseCitationImport: parse, parseResultImport } = await load('app/portal/citation-import');
 const example = rules.LITERATURE_IMPORT_EXAMPLE;
 const { documents } = JSON.parse(example);
 const [patent, paper] = parse(example, [], 5);
@@ -25,7 +31,9 @@ assert.equal(paper.rank, 2);
 assert.equal(paper.kind, 'npl');
 assert.equal(paper.bibliography, rules.formatNonPatentCitation(documents[1]));
 assert.match(paper.bibliography, /2020-03/);
-assert.equal(paper.publicationDate, undefined);
+assert.equal(paper.publicationDate, '2020-03');
+for (const key of ['authors','publication','publicationPlace','publisher','volume','issue','pages'])
+  assert.equal(paper[key], documents[1][key]);
 assert.equal(paper.url, documents[1].url);
 const fenced = input => '결과입니다.\n```json\n' + input + '\n```\n검토해 주세요.';
 assert.deepEqual(parse(fenced(example), [], 2), [patent, paper]);
@@ -45,9 +53,26 @@ assert.throws(() => parse(example + '\n' + payload, [], 5), /여러 개/);
 for (const invalid of ['', '{broken JSON', '[]', '{"citations":[]}', '{"documents":[false]}', 'x'.repeat(600001)]) {
   assert.throws(() => parse(invalid, [], 5));
 }
-assert.throws(() => parse(JSON.stringify([{ ...documents[0], reportMarkdown: ' ' }]), [], 5), /보고서/);
+const bare = [{kind:'patent', number:'KR20100001234A'}, {kind:'non-patent', title:'문헌 제목', reportMarkdown:' '}];
+const list = parse(JSON.stringify({documents:bare}), [], 5);
+assert.deepEqual(list.map(c => c.reportMd), ['', '']);
+assert.equal(list[0].title, 'KR20100001234A');
+assert.equal(list[1].bibliography, '문헌 제목');
+const combined = parseResultImport(fenced(JSON.stringify({documents:bare,overallReportMd:'## 결과'})), [], 5);
+assert.equal(combined.overallReportMd, '## 결과');
+assert.deepEqual(combined.citations, list);
+assert.throws(() => parseResultImport(JSON.stringify({documents:bare,overallReportMd:'x'.repeat(120001)}), [], 5));
+const nativeBare = [{kind:'patent',documentNumber:'KR 2010-0001234 A', reportMd:null}, {kind:'npl',title:'문헌 제목'}];
+assert.deepEqual(parse(JSON.stringify({citations:nativeBare}), [], 5), list);
+const acquired = { kind:'npl', title:'문서명', acquiredDate:'2024-02-29', dateNote:'발행일 불명', reportMd:'## 분석' };
+const [online] = parse(JSON.stringify([acquired]), [], 5);
+assert.equal(online.bibliography, '문서명. 입수일 2024-02-29 (발행일 불명)');
+assert.equal(online.reportMd, acquired.reportMd);
+assert.equal(parse(JSON.stringify([{kind:'npl', title:'제목', bibliography:'기존 서지정보'}]), [], 5)[0].bibliography, '기존 서지정보');
+for (const invalid of [{title:''}, {authors:1}, {publicationDate:'2024-13'}, {acquiredDate:'2023-02-29'}])
+  assert.throws(() => parse(JSON.stringify([{...acquired,...invalid}]), [], 5));
 for (const invalid of [
-  { reportMd:'' }, { reportMd:'x'.repeat(30001) }, { publicationDate:'2023-02-29' },
+  { reportMd:1 }, { reportMd:'x'.repeat(30001) }, { publicationDate:'2023-02-29' },
   { relatedClaims:[1,1] }, { relatedClaims:[0] }, { title:'x'.repeat(601) }, { url:'javascript:alert(1)' },
   { documentNumber:'abc' }, { rank:3 }, { unknown:true },
 ]) assert.throws(() => parse(JSON.stringify({ citations:[{ ...native, ...invalid }] }), [], 5));

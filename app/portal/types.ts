@@ -1,3 +1,6 @@
+import type { Citation } from '@/app/lib/portal/citations';
+
+export type { Citation };
 export type Actor = { id: string; loginId?: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
 export type Organization = { bureau: string; divisions: string[] };
 export type Lookup = {
@@ -17,13 +20,9 @@ export type Job = Omit<RequestRow, 'jobs' | 'canCancel' | 'evaluationState'> & {
   jobId: string; model: string; mine: boolean; leaseId?: string; assignmentRevision?: number;
   resultId?: string; evaluated: boolean; version?: number; failureReason?: string; maxCitations: number;
 };
-export type Citation = {
-  citationId?: string; rank: number; kind: 'patent' | 'npl'; title: string; documentNumber?: string;
-  bibliography?: string; url?: string; publicationDate?: string; relatedClaims?: number[]; reportMd: string;
-};
 export type Payload = {
   model: string; modelVersion: string; methodVersion: string; searchedAt: string; claimSetId: string;
-  overallReportMd: string; citations: Citation[]; shortfallReason?: string;
+  overallReportMd?: string; citations: Citation[]; shortfallReason?: string;
 };
 export type Result = {
   resultId: string; jobId: string; version: number; resultVersionId: string;

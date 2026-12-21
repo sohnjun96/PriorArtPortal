@@ -1,4 +1,5 @@
-import { conflict, day, id, integer, iso, object, required, value } from './common';
+import { conflict, id, integer, iso, object, PortalError, required, value } from './common';
+import { citationKey, normalizeCitation } from './citations';
 import { activeLease } from './jobs';
 import { getJob, notFound, type Ctx, type JobRow, type Policy } from './store';
 
@@ -13,22 +14,15 @@ function citationList(input:unknown, max:number, claims:StoredClaim) {
   return input.map((entry, index) => {
     const item = object(entry);
     required(item.rank===index+1,'문헌을 1위부터 순서대로 입력해 주세요.');
-    const kind = item.kind;
-    required(kind==='patent'||kind==='npl','문헌 구분을 확인해 주세요.');
-    const title = value(item.title,600);
-    const documentNumber = kind==='patent' ? value(item.documentNumber,60).toUpperCase().replace(/[-\s./]/g,'') : '';
-    if (kind==='patent') required(/^[A-Z]{2}(?=.*\d)[A-Z0-9]{5,35}$/.test(documentNumber),'국가코드를 포함한 특허 문헌번호를 입력해 주세요.');
-    const bibliography = kind==='npl' ? value(item.bibliography,3000) : '';
-    const signature = documentNumber || (title + bibliography).normalize('NFKC').toLowerCase().replace(/\s/g,'');
+    let citation;
+    try { citation = normalizeCitation(item, index + 1); }
+    catch (error) { throw new PortalError(400, error instanceof Error ? error.message : '문헌 정보를 확인해 주세요.'); }
+    const signature = citationKey(citation);
     required(!seen.has(signature),'같은 모델의 납품 목록 안에 중복 문헌이 있습니다.');
     seen.add(signature);
-    const url = value(item.url,2048,true);
-    if (url) required(URL.canParse(url) && ['https:','http:'].includes(new URL(url).protocol),'문헌 링크를 확인해 주세요.');
-    const relatedClaims = item.relatedClaims ?? [];
-    required(Array.isArray(relatedClaims) && relatedClaims.every(n=>claims.claims.some(claim=>claim.number===n)) &&
-      new Set(relatedClaims).size===relatedClaims.length,'관련 청구항 번호를 확인해 주세요.');
-    return {citationId:id(),rank:index+1,kind,title,documentNumber,bibliography,url,relatedClaims,
-      publicationDate:item.publicationDate ? day(item.publicationDate) : '',reportMd:value(item.reportMd,30000)};
+    const relatedClaims = citation.relatedClaims ?? [];
+    required(relatedClaims.every(n=>claims.claims.some(claim=>claim.number===n)), '관련 청구항 번호를 확인해 주세요.');
+    return {citationId:id(),documentNumber:'',bibliography:'',url:'',publicationDate:'',...citation,relatedClaims};
   });
 }
 
@@ -47,7 +41,7 @@ export async function deliver(c:Ctx,jobId:string,edit=false) {
     const searchedAt = value(data.searchedAt,45);
     required(/^\d{4}-\d{2}-\d{2}T/.test(searchedAt) && Number.isFinite(Date.parse(searchedAt)) &&
       Date.parse(searchedAt)<=Date.now()+300000,'검색 완료 일시를 확인해 주세요.');
-    const overallReport = value(data.overallReportMd,120000);
+    const overallReport = value(data.overallReportMd,120000,true);
     const claims = await c.first<{claims:string}>('SELECT claims FROM portal_requests WHERE id=?',row.request_id);
     if (!claims) throw notFound();
     const {maxCitations} = JSON.parse(row.policy) as Policy;
@@ -78,9 +72,12 @@ async function exportReports(c:Ctx, saved:Saved, citations:StoredCitation[]) {
   const documents = [{file:'overall.md',md:saved.overall_md}, ...citations.map(row => ({
     file:'citation-'+row.rank+'.md',md:row.report_md,
   }))];
-  const selected = part==='combined' ? documents : part==='overall' ? [documents[0]] :
+  const requested = part==='combined' ? documents : part==='overall' ? [documents[0]] :
     part==='citation' && Number.isInteger(rank) && rank>0 && rank<documents.length ? [documents[rank]] : [];
-  required(selected.length && ['md','zip'].includes(format),'다운로드 형식이나 문헌 순위를 확인해 주세요.');
+  required(requested.length && ['md','zip'].includes(format),'다운로드 형식이나 문헌 순위를 확인해 주세요.');
+  // Filter after rank selection so a missing report never shifts the file for a later citation.
+  const selected = requested.filter(item => item.md.trim());
+  if (!selected.length) throw notFound();
   const headers = {'Content-Disposition':'attachment; filename="report-'+saved.job_id+'-v'+saved.version+'-'+
     (part==='citation'?'citation-'+rank:part)+'.'+format+'"'};
   if (format==='zip') {

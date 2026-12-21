@@ -144,7 +144,7 @@ function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
       if (!job.resultId) return;
       event.currentTarget.closest('dialog')?.close();
       go({ page: 'read', from: 'requests', title: item.title, resultId: job.resultId, job, jobs: item.jobs });
-    }}>{job.evaluated ? '보고서 보기' : '보고서 평가'}</button>;
+    }}>{job.evaluated ? '결과 보기' : '결과 평가'}</button>;
   const cancel = item.canCancel ? <button className="pp-danger pp-small" disabled={busy} onClick={() => {
     if (!confirm([number, item.versionLabel].filter(Boolean).join(' · ') + '\n이 의뢰를 취소할까요?')) return;
     close();
@@ -259,7 +259,7 @@ function JobItem({ job, go, admin, act }: { job: Job; go: Go; admin: boolean; ac
   else if (active) action = <button className="pp-primary pp-small" disabled={busy} onClick={() =>
     go({ page: 'deliver', job })}>결과 납품</button>;
   else if (job.resultId) action = <button className="pp-small" disabled={busy} onClick={() =>
-    go({ page: 'read', resultId: job.resultId!, title: job.title, from: 'jobs', job })}>보고서 보기</button>;
+    go({ page: 'read', resultId: job.resultId!, title: job.title, from: 'jobs', job })}>결과 보기</button>;
   else if (admin && job.state === 'failed') action = <button className="pp-small" disabled={busy} onClick={() =>
     act(job, 'retry', '대기 목록으로 옮겼습니다.')}>대기로 전환</button>;
   const canManage = admin || active;

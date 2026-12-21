@@ -91,6 +91,70 @@ class ClientTest(unittest.TestCase):
             self.assertEqual(len(tokens), 1)
             self.assertNotIn(None, tokens)
 
+    def test_list_only_and_optional_reports_keep_wire_payload(self):
+        path = self.folder / 'result.json'
+        payload = read(path)
+        del payload['overallReportMd']
+        payload['citations'] = [
+            {'rank': 1, 'kind': 'patent', 'documentNumber': 'KR20100001234A'},
+            {'rank': 2, 'kind': 'npl', 'title': '가상 자료집'},
+            {'rank': 3, 'kind': 'npl', 'title': '기술 문서', 'authors': '연구팀', 'publication': '학회지',
+             'publicationPlace': '서울', 'publisher': '학회', 'publicationDate': '2020-03', 'volume': '제10권',
+             'issue': '제2호', 'pages': 'pp 101-110', 'url': 'https://example.com/paper'},
+        ]
+        del payload['shortfallReason']
+        with patch.object(self.pc, 'api', return_value={}) as send:
+            for variant in ('missing', None, '', '  ', '# 개별 보고서', '# 종합 보고서'):
+                with self.subTest(variant=variant):
+                    if variant != 'missing':
+                        payload['overallReportMd'] = '' if variant == '# 개별 보고서' else variant
+                        payload['citations'][2]['reportMd'] = '' if variant == '# 종합 보고서' else variant
+                    write(path, payload)
+                    self.pc.submit(self.job)
+                    self.assertEqual(send.call_args.args[1]['payload'], payload)
+
+    def test_citation_formats(self):
+        path = self.folder / 'result.json'
+        payload = read(path)
+        patent = {'rank': 1, 'kind': 'patent', 'documentNumber': 'KR 2010-000,1234 A'}
+        paper = {'rank': 1, 'kind': 'npl', 'title': '기술 문서'}
+        for item in (patent, dict(patent, title='기존 특허', publicationDate='2024-02-29'),
+                     dict(paper, bibliography='옛 서지정보', publicationDate='2020-01-01'),
+                     dict(paper, publicationDate='2020'), dict(paper, acquiredDate='2020-02', dateNote='발행일 불명')):
+            with self.subTest(item=item):
+                write(path, dict(payload, citations=[item]))
+                self.assertTrue(self.pc.submit(self.job, check_only=True)['validated'])
+        for entries in (
+            [patent, dict(patent, rank=2, documentNumber='kr20100001234a')],
+            [paper, dict(paper, rank=2, title=' 기술문서 ', reportMd='다른 보고서')],
+            [dict(paper, authors='연구팀', publicationDate='2020-03'),
+             dict(paper, rank=2, bibliography='연구팀. 기술 문서. 2020-03')],
+        ):
+            write(path, dict(payload, citations=entries))
+            with self.assertRaisesRegex(PortalError, '중복'):
+                self.pc.submit(self.job, check_only=True)
+
+    def test_result_validation_limits(self):
+        path = self.folder / 'result.json'
+        payload = read(path)
+        paper = {'rank': 1, 'kind': 'npl', 'title': '자료집'}
+        patent = {'rank': 1, 'kind': 'patent', 'documentNumber': 'TWM627458U'}
+        for item in (dict(patent, documentNumber=''), dict(patent, publicationDate='2020'),
+                     dict(patent, authors='연구팀'), dict(paper, documentNumber='TWM627458U'),
+                     dict(paper, title=' '), dict(paper, reportMd='가' * 30001), dict(paper, reportMd=False),
+                     dict(paper, authors='a' * 2001), dict(paper, authors='a' * 2000, publication='b' * 1000),
+                     dict(paper, pages=12), dict(paper, publicationDate='2020-13'),
+                     dict(paper, acquiredDate='2023-02-29'), dict(paper, url='https://user:pw@site.test'),
+                     dict(paper, url='file:///private'), dict(paper, url='https://[oops'),
+                     dict(paper, url='https://foo.test/not a URL')):
+            write(path, dict(payload, citations=[item]))
+            with self.assertRaises(PortalError):
+                self.pc.submit(self.job, check_only=True)
+        for report in (False, 'a' * 120001):
+            write(path, dict(payload, overallReportMd=report))
+            with self.assertRaises(PortalError):
+                self.pc.submit(self.job, check_only=True)
+
     def test_untrusted_input(self):
         with self.assertRaises(PortalError):
             NoRedirect().redirect_request()

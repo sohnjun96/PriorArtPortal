@@ -239,6 +239,83 @@ function payload(job) {
       relatedClaims: [1], reportMd: '## 문헌별 검토\n샘플 내용' }] };
 }
 
+async function checkOptionalReports(pc) {
+  const { jobs: [first, second] } = await examiner('/requests', 'POST', await lookup());
+  assert.ok(first.maxCitations >= 2, 'Use the default sample policy for mixed citations');
+  const job = '/jobs/' + first.jobId;
+  const { leaseId } = await pc(job + '/claim', 'POST', {});
+  const patent = { rank: 1, kind: 'patent', documentNumber: 'KR20100001234A' };
+  const paper = {
+    rank: 2, kind: 'npl', title: '조도 제어', authors: '가상 연구자', publication: '조명학회지',
+    publicationPlace: '서울', publisher: '가상 학회', publicationDate: '2020-03',
+    volume: '제10권', issue: '제2호', pages: 'pp 101-110', url: 'https://example.com/paper',
+  };
+  const list = { ...payload(first), citations: [patent, paper] };
+  delete list.overallReportMd;
+  for (const invalid of [
+    { citations: [{ rank: 1, kind: 'patent', title: '번호 없음' }] },
+    { citations: [{ rank: 1, kind: 'npl', authors: '제목 없음' }] },
+    { citations: [{ ...patent, reportMd: 'x'.repeat(30001) }] },
+    { overallReportMd: 'x'.repeat(120001) },
+  ]) await pc(job + '/results', 'POST', { leaseId, payload: { ...list, ...invalid } }, 400);
+
+  const delivered = await pc(job + '/results', 'POST', { leaseId, payload: list });
+  const result = '/results/' + delivered.resultId;
+  const download = result + '/download?';
+  const initial = (await examiner(result)).payload;
+  assert.equal(initial.overallReportMd, '');
+  assert.deepEqual(initial.citations.map(c => c.reportMd), ['', '']);
+  assert.equal(initial.citations[0].title, patent.documentNumber);
+  for (const [key, value] of Object.entries(paper)) assert.equal(initial.citations[1][key], value, key);
+  assert.equal(initial.citations[1].bibliography, '가상 연구자. 조도 제어. 조명학회지. 서울 : 가상 학회. 2020-03, 제10권, 제2호, pp 101-110');
+  for (const query of ['part=overall', 'part=citation&rank=1', 'part=combined&format=md', 'part=combined&format=zip']) {
+    await examiner(download + query, 'GET', undefined, 404);
+  }
+
+  // Removing empty reports from downloads must never renumber a later document.
+  const report = '## 두 번째 문헌 분석\n\n가상 근거';
+  const mixed = { ...list, overallReportMd: null, citations: [{ ...patent, reportMd: '  ' }, { ...paper, reportMd: report }] };
+  const edited = await pc(result, 'PUT', { version: delivered.version, payload: mixed });
+  await examiner(download + 'part=overall', 'GET', undefined, 404);
+  await examiner(download + 'part=citation&rank=1', 'GET', undefined, 404);
+  assert.equal(await (await examiner(download + 'part=citation&rank=2')).text(), report);
+  assert.equal(await (await examiner(download + 'part=combined')).text(), report);
+  const zip = await JSZip.loadAsync(await (await examiner(download + 'part=combined&format=zip')).arrayBuffer());
+  assert.deepEqual(Object.keys(zip.files), ['citation-2.md']);
+  assert.equal(await zip.file('citation-2.md').async('text'), report);
+  await examiner(download + 'part=citation&rank=2&version=1', 'GET', undefined, 404);
+
+  // The active revision has no reports, but both documents still require independent ratings.
+  const latest = await frontier(result, 'PUT', { version: edited.version, payload: {
+    ...list, overallReportMd: '  ', citations: [{ ...patent, reportMd: null }, { ...paper, reportMd: '' }],
+  } });
+  await examiner(download + 'part=combined', 'GET', undefined, 404);
+  assert.equal(await (await examiner(download + 'part=citation&rank=2&version=' + edited.version)).text(), report);
+  const current = await examiner(result);
+  assert.equal(current.resultVersionId, latest.resultVersionId);
+  assert.equal(current.payload.overallReportMd, '');
+  assert.deepEqual(current.payload.citations.map(c => c.reportMd), ['', '']);
+  const ratings = current.payload.citations.map(({ citationId, rank }) => ({ citationId, rank, score: rank + 2, cited: rank === 2 }));
+  await examiner(result + '/evaluation', 'PUT', { resultVersionId: latest.resultVersionId, ratings: ratings.slice(1) }, 400);
+  await examiner(result + '/evaluation', 'PUT', { resultVersionId: latest.resultVersionId, ratings });
+  assert.deepEqual((await examiner(result + '/evaluation')).evaluation.ratings, ratings);
+
+  const secondPath = '/jobs/' + second.jobId;
+  const assignment = await pc(secondPath + '/claim', 'POST', {});
+  const overall = { ...payload(second), citations: [
+    { rank: 1, kind: 'npl', title: '제목만 있는 문헌' },
+    { rank: 2, kind: 'npl', title: '온라인 자료', acquiredDate: '2020-03-12', dateNote: '발행일 불명' },
+  ] };
+  const summary = await pc(secondPath + '/results', 'POST', { leaseId: assignment.leaseId, payload: overall });
+  const summaryPath = '/results/' + summary.resultId;
+  const online = (await examiner(summaryPath)).payload.citations[1];
+  assert.equal(online.bibliography, '온라인 자료. 입수일 2020-03-12 (발행일 불명)');
+  assert.equal(online.acquiredDate, '2020-03-12');
+  assert.equal(online.dateNote, '발행일 불명');
+  assert.equal(await (await examiner(summaryPath + '/download?part=combined')).text(), overall.overallReportMd);
+  console.log('Passed list-only delivery and ratings, structured references, sparse reports, versioned downloads and summary-only delivery.');
+}
+
 try {
   await examiner('/requests', 'GET', undefined, 401);
   await admin('/auth/login', 'POST', { sampleRole: 'admin' });
@@ -487,6 +564,7 @@ try {
       assert.equal(current[field], (prior?.[field] ?? 0) + Number(job === a), job.model + ' ' + field);
     }
   }
+  await checkOptionalReports(pc);
   await admin(grant, 'DELETE');
   await pc('/jobs', 'GET', undefined, 401);
   await frontier('/jobs', 'GET', undefined, 403);

@@ -18,7 +18,8 @@ def generate(folder):
         'shortfallReason': '연습용 문헌 한 건으로 자동화 흐름을 확인했습니다.',
         'citations': [{
             'rank': 1, 'kind': 'npl', 'title': '[가상] 조도 감지형 조명 장치',
-            'bibliography': '연습용 연구팀, 조명 장치 실습 자료 1호, 2022년',
+            'authors': '연습용 연구팀', 'publication': '조명 장치 실습 자료',
+            'issue': '제1호', 'publicationDate': '2022',
             'relatedClaims': [claims['claims'][0]['number']],
             'reportMd': '## 연습용 문헌 분석\n\n조도 센서의 값을 읽어 밝기를 바꾸는 구성을 예시로 제시했습니다.',
         }],

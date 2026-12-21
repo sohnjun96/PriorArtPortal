@@ -66,6 +66,12 @@ class LocalTest(unittest.TestCase):
                         self.assertEqual(Path(cli('download', job_id)['directory']), workspace)
                         self.assertEqual(json.loads((workspace.parent / 'lease.json').read_text(encoding='utf8')),
                                          {'jobId': job_id, 'leaseId': workspace.name})
+                        # The second job submits only its structured prior art list.
+                        result = workspace / 'result.json'
+                        payload = json.loads(result.read_text(encoding='utf8'))
+                        del payload['overallReportMd']
+                        del payload['citations'][0]['reportMd']
+                        result.write_bytes(encode(payload))
                         receipt = cli('submit', job_id)
                     self.assertTrue(receipt['resultId'])
                     self.assertTrue(cli('validate', job_id)['validated'])

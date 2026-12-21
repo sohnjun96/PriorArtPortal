@@ -19,6 +19,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 KEY_ENV = 'PRIOR_ART_API_KEY'
 SAMPLE = '샘플'
+NPL_FIELDS = ('authors', 'publication', 'publicationPlace', 'publisher', 'volume', 'issue',
+              'pages', 'acquiredDate', 'dateNote')
 
 
 class PortalError(Exception):
@@ -177,7 +179,7 @@ class Client:
         body = {'leaseId': folder.name, 'payload': payload}
         raw = encode(body)
         require(len(raw) <= 1_750_000, '납품 데이터가 1,750,000바이트를 초과합니다.')
-        require(self.key.encode() not in raw, '보고서에 포털 키가 들어 있습니다.')
+        require(self.key.encode() not in raw, '검색 결과에 포털 키가 들어 있습니다.')
         if check_only:
             return {'validated': True, 'jobId': job}
         # Reuse the exact same request key even after a process restart or a lost response.
@@ -189,9 +191,60 @@ class Client:
 
 def field(obj, name, limit, optional=False):
     val = obj.get(name, '')
+    if optional and val is None:
+        return ''
     require(isinstance(val, str) and '\0' not in val and (optional or val.strip())
             and len(val.encode('utf-16-le')) <= 2 * limit, f'{name} 항목을 확인하세요. 최대 {limit}자입니다.')
     return val.strip()
+
+
+def check_date(stamp, partial=False):
+    if not stamp:
+        return
+    pattern = r'[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?' if partial else r'[0-9]{4}-[0-9]{2}-[0-9]{2}'
+    require(re.fullmatch(pattern, stamp), '문헌 날짜 형식을 확인하세요.')
+    try:
+        # Check the calendar without filling in unknown month/day values in the payload.
+        date.fromisoformat(stamp + {4: '-01-01', 7: '-01'}.get(len(stamp), ''))
+    except ValueError:
+        raise PortalError('문헌 날짜를 확인하세요.') from None
+
+
+def bibliography(title, details, published, legacy):
+    """Mirror formatNonPatentCitation for duplicate and length checks only."""
+    if legacy and not any(details.values()):
+        return legacy
+    place, publisher = details['publicationPlace'], details['publisher']
+    imprint = (re.sub(r'\s*[:：]$', '', place) + ' : ' + publisher) if place and publisher else place or publisher
+    if not published and details['acquiredDate']:
+        published = '입수일 ' + details['acquiredDate']
+        if details['dateNote']:
+            published += ' (' + details['dateNote'] + ')'
+    issue = (published, details['volume'], details['issue'], details['pages'])
+    issue_text = ', '.join(filter(None, (re.sub(r'[,，]$', '', part).rstrip() for part in issue)))
+    text = ''
+    for part in (details['authors'], title, details['publication'], imprint, issue_text):
+        if part:
+            if text:
+                text += ' ' if text.endswith(('.', '!', '?', '。')) else '. '
+            text += part
+    require(len(text.encode('utf-16-le')) <= 2 * 3000, '서지정보는 3,000자 이내로 입력하세요.')
+    return text
+
+
+def check_link(item):
+    link = field(item, 'url', 2048, True)
+    if not link:
+        return
+    message = '문헌 URL은 로그인 정보가 없는 HTTP(S) 주소를 사용하세요.'
+    require(not re.search(r'\s|[\x00-\x1f\x7f-\x9f]', link), message)
+    try:
+        parts = urlsplit(link)
+        _ = parts.port  # Invalid ports raise ValueError on access.
+        require(parts.scheme in ('http', 'https') and parts.hostname and parts.username is None
+                and parts.password is None, message)
+    except ValueError:
+        raise PortalError(message) from None
 
 
 def validate(payload, job, claims):
@@ -199,7 +252,7 @@ def validate(payload, job, claims):
             and payload.get('model') == job['model'], '작업의 모델·청구범위가 일치하지 않습니다.')
     for name in ('modelVersion', 'methodVersion'):
         field(payload, name, 120)
-    field(payload, 'overallReportMd', 120000)
+    field(payload, 'overallReportMd', 120000, optional=True)
     try:
         stamp = field(payload, 'searchedAt', 45)
         at = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
@@ -215,25 +268,31 @@ def validate(payload, job, claims):
     for rank, item in enumerate(citations, 1):
         require(isinstance(item, dict) and type(item.get('rank')) is int and item['rank'] == rank,
                 '1위부터 순서대로 입력하세요.')
-        title = field(item, 'title', 600)
-        field(item, 'reportMd', 30000)
-        if item.get('kind') == 'patent':
-            signature = re.sub(r'[-\s./]', '', field(item, 'documentNumber', 60).upper())
-            require(re.fullmatch(r'[A-Z]{2}(?=.*\d)[A-Z0-9]{5,35}', signature), '특허 문헌번호를 확인하세요.')
+        kind = item.get('kind')
+        require(kind in ('patent', 'npl'), '문헌 구분은 patent 또는 npl입니다.')
+        title = field(item, 'title', 600, optional=kind == 'patent')
+        field(item, 'reportMd', 30000, optional=True)
+        check_link(item)
+        published = field(item, 'publicationDate', 2000, optional=True)
+        check_date(published, partial=kind == 'npl')
+        details = {key: field(item, key, 2000, optional=True) for key in NPL_FIELDS}
+        legacy = field(item, 'bibliography', 3000, optional=True)
+        if kind == 'patent':
+            require(not item.get('bibliography') and not any(details.values()), '특허문헌에는 비특허 서지정보를 입력할 수 없습니다.')
+            signature = re.sub(r'[-\s,./]', '', field(item, 'documentNumber', 60).upper())
+            require(re.fullmatch(r'[A-Z]{2}(?=.*[0-9])[A-Z0-9]{5,35}', signature), '특허 문헌번호를 확인하세요.')
         else:
-            require(item.get('kind') == 'npl', '문헌 구분은 patent 또는 npl입니다.')
-            signature = ''.join(unicodedata.normalize('NFKC', title + field(item, 'bibliography', 3000)).lower().split())
+            require(not item.get('documentNumber'), '비특허문헌에는 특허 문헌번호를 입력할 수 없습니다.')
+            check_date(details['acquiredDate'], partial=True)
+            citation = bibliography(title, details, published, legacy)
+            signature = ''.join(unicodedata.normalize('NFKC', title + citation).lower().split())
         require(signature not in seen, '중복 문헌이 있습니다.')
         seen.add(signature)
-        related = item.get('relatedClaims', [])
+        related = item.get('relatedClaims')
+        if related is None:
+            continue
         require(isinstance(related, list) and all(type(n) is int and n in numbers for n in related)
                 and len(set(related)) == len(related), '관련 청구항을 확인하세요.')
-        link = field(item, 'url', 2048, True)
-        if link:
-            require(urlsplit(link).scheme in ('http', 'https') and urlsplit(link).hostname, '문헌 URL을 확인하세요.')
-        if item.get('publicationDate'):
-            stamp = field(item, 'publicationDate', 10)
-            require(date.fromisoformat(stamp).isoformat() == stamp, '문헌 공개일을 확인하세요.')
 
 
 def run_plugin(client, job, folder, program):

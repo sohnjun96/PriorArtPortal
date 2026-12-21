@@ -9,8 +9,8 @@ const endpoints = [
   ['GET', '/jobs/{jobId}/publication', '공개공보 받기', '담당 작업의 공개공보 원문(PDF)'],
   ['POST', '/jobs/{jobId}/release', '작업 반납', 'leaseId를 보내면 작업이 대기 상태로 돌아갑니다.'],
   ['POST', '/jobs/{jobId}/failure', '실패 기록', 'leaseId와 실패 사유 reason(최대 500자)을 보내세요. 관리자가 재배정할 수 있습니다.'],
-  ['POST', '/jobs/{jobId}/results', '보고서 납품', 'leaseId와 payload를 보내고 응답의 resultId와 version을 저장하세요.'],
-  ['PUT', '/results/{resultId}', '수정 납품', '본인이 납품한 보고서만 평가 전에 수정할 수 있습니다. 현재 version과 전체 payload를 보내세요.'],
+  ['POST', '/jobs/{jobId}/results', '검색 결과 납품', 'leaseId와 payload를 보내고 응답의 resultId와 version을 저장하세요.'],
+  ['PUT', '/results/{resultId}', '수정 납품', '본인이 납품한 결과만 평가 전에 수정할 수 있습니다. 현재 version과 전체 payload를 보내세요.'],
 ] as const;
 
 function Example({ label, code }: { label: string; code: string }) {
@@ -46,16 +46,22 @@ const report = `{
   "modelVersion": "<모델 버전>",
   "methodVersion": "<검색 방법 버전>",
   "searchedAt": "<검색 완료 일시>",
-  "overallReportMd": "# 종합 보고서\\n\\n<검색 결과>",
   "shortfallReason": "<문헌 수가 상한보다 적은 이유>",
   "citations": [
     {
       "rank": 1,
       "kind": "patent",
-      "title": "<문헌 제목>",
-      "documentNumber": "<국가 코드가 포함된 문헌번호>",
-      "relatedClaims": [1],
-      "reportMd": "## 문헌 분석\\n\\n<관련 청구항 분석>"
+      "documentNumber": "KR20100001234A",
+      "relatedClaims": [1]
+    },
+    {
+      "rank": 2,
+      "kind": "npl",
+      "title": "<논문명·문서 제목>",
+      "authors": "<저자명>",
+      "publication": "<간행물명>",
+      "publicationDate": "2020-03",
+      "pages": "pp 101-110"
     }
   ]
 }`;
@@ -79,12 +85,13 @@ function Workflow() {
       <Example label="3. result.json 작성" code={report} />
       <ul>
         <li><code>searchedAt</code>에는 <code>2026-01-15T14:30:00+09:00</code>처럼 시간대를 포함합니다.</li>
-        <li>문헌 순위는 1부터 매깁니다. 비특허 문헌은 <code>kind</code>에 <code>npl</code>을 쓰고 <code>documentNumber</code> 대신 <code>bibliography</code>에 서지정보를 적습니다.</li>
+        <li>순위는 1부터 매깁니다. 특허는 <code>documentNumber</code>에 국가코드·번호·공보종류 기호를, 비특허는 <code>title</code>에 논문명이나 문서 제목을 넣습니다. 원문은 <code>url</code>로 연결합니다.</li>
+        <li>비특허는 발행장소·발행처(<code>publicationPlace</code>, <code>publisher</code>), 권·호(<code>volume</code>, <code>issue</code>)도 지원합니다. 발행일을 모르면 입수일 <code>acquiredDate</code>와 사유 <code>dateNote</code>를 사용하세요.</li>
         <li>문헌 수가 <code>maxCitations</code>보다 적으면 <code>shortfallReason</code>을 적습니다. 문헌이 없으면 <code>citations</code>에 빈 배열 <code>[]</code>을 넣습니다.</li>
-        <li>종합 보고서는 최대 120,000자, 문헌별 보고서는 최대 30,000자입니다. 요청 전체는 UTF-8 기준 1,750,000바이트까지 보낼 수 있습니다.</li>
+        <li>보고서는 선택입니다. 문헌별로 <code>reportMd</code>(최대 30,000자), 최상위에 <code>overallReportMd</code>(최대 120,000자)를 추가할 수 있습니다. 요청 전체는 UTF-8 기준 1,750,000바이트까지 보낼 수 있습니다.</li>
       </ul>
-      <p>실행 즉시 <code>{'{"leaseId": "...", "payload": {...}}'}</code> 형식으로 납품합니다. 검토를 마친 보고서만 전송하세요.</p>
-      <Example label="4. 보고서 납품" code={deliver} />
+      <p>실행 즉시 <code>{'{"leaseId": "...", "payload": {...}}'}</code> 형식으로 납품합니다. 검토를 마친 결과만 전송하세요.</p>
+      <Example label="4. 검색 결과 납품" code={deliver} />
       <p>수정 시 <code>PUT /results/{'{resultId}'}</code>로 <code>{'{"version": 1, "payload": {...}}'}</code>을 보내세요. 직전 응답의 <code>resultId</code>와 <code>version</code>을 사용합니다.</p>
     </div>
   </details>;

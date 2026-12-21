@@ -34,10 +34,51 @@ python -X utf8 -B frontier/client.py submit $job
 
 - `claim`이 출력한 폴더의 `job.json`, `claims.json`, `publication.pdf`를 검토하고 같은 폴더에 `result.json`을 UTF-8로 저장한 뒤 검증합니다. 별도 파일을 사용할 때는 검증과 납품 모두 `--file 경로`를 지정합니다.
 - 의뢰자가 선택한 버전은 `claims.json`의 `versionLabel`에서 확인합니다. 조사와 인용에는 이 파일의 청구항 본문과 원래 항 번호를 사용합니다. 공개 이후에 보정된 내용은 `publication.pdf`에 반영되지 않습니다.
-- `sample_agent.py`의 `payload`가 결과 형식 예시입니다. 작업의 모델과 청구범위 ID를 유지하고 검색 일시에는 시간대를 포함합니다. 특허는 `kind=patent`와 `documentNumber`를, 비특허는 `kind=npl`과 `bibliography`를 기재합니다. 순위는 1부터 연속으로 매기고 문헌 수가 `maxCitations`보다 적으면 `shortfallReason`을 적습니다.
+- `result.json` 작성 시 `job.json`의 `model`과 `claimSetId`를 그대로 사용합니다. 실제 모델 버전과 검색 방법 버전을 기록하고 검색 일시에는 시간대를 포함합니다.
 - 착수한 작업은 납품·반납·실패 처리 또는 관리자 회수 전까지 본인이 맡습니다. 다른 조사자가 맡도록 하려면 `release $job`을 실행합니다. 실패를 기록하려면 `failure $job --reason '공보 판독 실패'`처럼 민감한 정보가 없는 사유를 사용합니다.
 - 착수 응답이나 다운로드가 끊기면 `list --state in_progress`에서 본인의 작업을 확인하고 `download $job`으로 복구합니다. 재배정된 작업은 착수별로 폴더를 분리합니다. 이전 작업 폴더의 결과를 다시 제출하지 마세요.
 - 납품 응답이 끊기면 같은 파일로 `submit`을 다시 실행합니다. 같은 배정과 내용에 같은 요청 키를 사용하며 납품 응답은 `receipt.json`에 저장합니다.
+
+## 검색 결과 형식
+
+선행기술 목록은 `citations`에 순위순으로 입력합니다. 문헌별 보고서와 종합 보고서는 각각 선택 사항입니다. 아래는 두 종류의 문헌을 보고서 없이 등록하는 `result.json` 예시입니다.
+
+```json
+{
+  "claimSetId": "demo-1020240000001",
+  "model": "chatgpt",
+  "modelVersion": "offline-sample",
+  "methodVersion": "training-1",
+  "searchedAt": "2025-07-01T10:00:00+09:00",
+  "shortfallReason": "연습용 문헌 2건만 사용했습니다.",
+  "citations": [
+    {
+      "rank": 1,
+      "kind": "patent",
+      "documentNumber": "KR20100001234A"
+    },
+    {
+      "rank": 2,
+      "kind": "npl",
+      "title": "조도 감지형 조명 장치",
+      "authors": "가상 연구팀",
+      "publication": "조명 장치 실습 자료",
+      "publicationPlace": "서울",
+      "publisher": "가상 학회",
+      "publicationDate": "2020-03",
+      "volume": "제10권",
+      "issue": "제2호",
+      "pages": "pp 101-110",
+      "url": "https://example.com/paper"
+    }
+  ]
+}
+```
+
+- **특허문헌**은 `kind`를 `patent`로 지정하고 `documentNumber`에 국가코드, 번호, 공보종류 기호를 연결해 씁니다. 문헌명은 생략할 수 있습니다.
+- **비특허문헌**은 `kind`를 `npl`로 지정하고 `title`에 논문명이나 문서 제목을 씁니다. 나머지 서지정보는 확인된 항목만 입력합니다. 발행일은 확인한 범위까지 `YYYY`, `YYYY-MM`, `YYYY-MM-DD`로 씁니다. 발행일이 불명확하면 `acquiredDate`에 입수일, `dateNote`에 그 사유를 기록합니다. 기존의 한 줄 서지정보인 `bibliography`도 사용할 수 있습니다.
+- **공통 항목**인 `rank`는 1부터 연속으로 매깁니다. `url`에는 로그인 정보가 없는 HTTP(S) 원문 주소를, `relatedClaims`에는 관련 청구항 번호 배열을 선택적으로 넣습니다. 문헌이 없으면 `citations`를 `[]`로 두고 문헌 수가 `maxCitations`보다 적을 때는 `shortfallReason`을 적습니다.
+- **보고서**는 해당 문헌의 `reportMd`에 최대 30,000자, 결과 최상위의 `overallReportMd`에 최대 120,000자의 Markdown으로 작성합니다. 보고서를 포함한 예시는 [sample_agent.py](sample_agent.py)에 있습니다.
 
 ## 로컬 Python 프로그램 연동
 
