@@ -38,6 +38,7 @@ function CitationInfo({ citation: c }: { citation: Citation }) {
 }
 
 function Document({ result, citation }: { result: Result; citation?: Citation }) {
+  const { dataPrefix } = usePortal();
   const { payload, resultId, version } = result;
   const part = citation ? 'citation&rank=' + citation.rank : 'overall';
   const markdown = (citation ? citation.reportMd : payload.overallReportMd)?.trim();
@@ -46,10 +47,10 @@ function Document({ result, citation }: { result: Result; citation?: Citation })
     <div className="pp-head">
       <span className="pp-eyebrow">{citation ? kind(citation) + '문헌 ' + citation.rank : '종합 보고서'}</span>
       <div className="pp-row">
-        {citation && <LiteratureLink reference={name(citation)} url={citation.url} className="pp-text">
+        {citation && !dataPrefix && <LiteratureLink reference={name(citation)} url={citation.url} className="pp-text">
           {citation.url ? '원문 열기' : '문헌 검색'}
         </LiteratureLink>}
-        {markdown && <Download path={'/results/' + resultId + '/download?version=' + version + '&format=md&part=' + part}>
+        {markdown && <Download path={dataPrefix + '/results/' + resultId + '/download?version=' + version + '&format=md&part=' + part}>
           {citation ? '문헌별 MD' : '종합 MD'}
         </Download>}
       </div>
@@ -113,7 +114,7 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
   job: Published; result: Result; current: Evaluation | null; version: number;
   changeVersion: (n: number) => void; change: Change; go: Go;
 }) {
-  const { bureau, busy, run } = usePortal();
+  const { bureau, busy, run, dataPrefix } = usePortal();
   const { citations, overallReportMd, shortfallReason } = result.payload;
   const hasOverall = !!overallReportMd?.trim();
   const reportCount = Number(hasOverall) + citations.filter(c => c.reportMd?.trim()).length;
@@ -133,7 +134,7 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
   const selected = citations[index];
   const latest = Math.max(job.version || 1, result.version);
   const canEdit = result.canEdit && !version && !saved;
-  const base = '/results/' + result.resultId;
+  const base = dataPrefix + '/results/' + result.resultId;
 
   function select(next: Page) {
     setPage(next);
@@ -230,10 +231,10 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
 }
 
 function ModelPanel({ job, go, change }: { job: Published; go: Go; change: Change }) {
-  const { bureau } = usePortal();
+  const { bureau, dataPrefix } = usePortal();
   const [version, setVersion] = useState(0);
   const [retry, setRetry] = useState(0);
-  const path = '/results/' + job.resultId;
+  const path = dataPrefix + '/results/' + job.resultId;
   const response = useData<Result>(bureau, path + (version ? '?version=' + version : ''), retry);
   const result = response.data;
   const needsEvaluation = result?.canEvaluate && !version;
@@ -248,7 +249,8 @@ function ModelPanel({ job, go, change }: { job: Published; go: Go; change: Chang
 }
 
 export function Read({ view, go }: { view: Reader; go: Go }) {
-  const { busy, setDirty } = usePortal();
+  const { busy, setDirty, dataPrefix } = usePortal();
+  const back = dataPrefix ? '납품 목록' : view.from === 'requests' ? '내 의뢰' : 'AI 검색';
   const [active, setActive] = useState(view.resultId);
   const [opened, setOpened] = useState([view.resultId]);
   const [states, setStates] = useState<Record<string, 'draft' | 'saved' | 'clean'>>({});
@@ -258,10 +260,10 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     setActive(id);
   }
   return <>
-    <Heading title="AI 검색 결과" info={[numberText(view.job.applicationNumber), view.job.versionLabel, view.title].filter(Boolean).join(' · ')}>
+    <Heading title={dataPrefix ? '납품 데모 · AI 검색 결과' : 'AI 검색 결과'} info={[numberText(view.job.applicationNumber), view.job.versionLabel, view.title].filter(Boolean).join(' · ')}>
       <button className="pp-small" disabled={busy} onClick={() => go({ page: view.from })}
-        aria-label={view.from === 'requests' ? '내 의뢰로 돌아가기' : 'AI 검색으로 돌아가기'}>
-        <AppIcon name="arrow-left" size={18} />{view.from === 'requests' ? '내 의뢰' : 'AI 검색'}
+        aria-label={back + (back === '내 의뢰' ? '로' : '으로') + ' 돌아가기'}>
+        <AppIcon name="arrow-left" size={18} />{back}
       </button>
     </Heading>
     <div className="pp-reader-stage">

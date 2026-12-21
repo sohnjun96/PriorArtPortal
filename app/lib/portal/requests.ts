@@ -109,14 +109,15 @@ export async function requests(c:Ctx, requestId?:string) {
   const size = pageSize(c), cursor = c.query.get('cursor') || '';
   const rows = await c.all<RequestRow>(`SELECT id,number,title,created,claim_id,bureau,division,reference_date,notes,targets,cancelled,
     cpc,json_extract(claims,'$.versionLabel') AS version_label
-    FROM portal_requests WHERE owner=? AND bureau=? AND (?='' OR id=?) AND (?='' OR created||id < ?)
-    ORDER BY created DESC,id DESC LIMIT ?`,c.actor.id,c.bureau,requestId||'',requestId||'',cursor,cursor,size+1);
+    FROM portal_requests WHERE ${c.demo ? '' : 'owner=? AND '}bureau=? AND (?='' OR id=?) AND (?='' OR created||id < ?)
+    ORDER BY created DESC,id DESC LIMIT ?`,...(c.demo ? [] : [c.actor.id]),c.bureau,requestId||'',requestId||'',cursor,cursor,size+1);
   if (requestId && !rows.length) throw notFound();
   const page = rows.slice(0,size);
   const jobs = page.length ? await c.all<JobRow>(jobSelect + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
     JSON.stringify(page.map(row => row.id))) : [];
   const items = page.map(row => withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor))));
   if (requestId) return items[0];
+  if (c.demo) return { items };
   const total = await c.first<{used:number}>('SELECT COUNT(*) AS used FROM portal_requests WHERE owner=? AND cancelled IS NULL',c.actor.id);
   return {items,limit:(await c.policy()).limit,used:total?.used ?? 0,
     nextCursor:rows.length>size ? page[size-1].created + page[size-1].id : undefined};

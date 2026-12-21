@@ -31,7 +31,7 @@ export type Result = {
 export type Rating = { citationId: string; rank: number; cited: boolean | null; score: number };
 export type Evaluation = { resultVersionId: string; ratings: Rating[]; comment: string };
 export type View =
-  | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'admin' | 'keys' | 'profile' }
+  | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'admin' | 'keys' | 'profile' | 'demo' }
   | { page: 'read'; resultId: string; from: 'requests' | 'jobs'; title: string; job: Job; jobs?: Job[] }
   | { page: 'deliver'; job: Job; result?: Result };
 export type Go = (view: View) => void;

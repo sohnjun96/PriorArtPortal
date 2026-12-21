@@ -1,4 +1,5 @@
 import { integer, iso, required, value } from './common';
+import { PUBLIC_BUREAUS } from '@/app/lib/bureaus';
 import type { Ctx } from './store';
 
 const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
@@ -28,7 +29,10 @@ export async function monthlyStats(c:Ctx) {
   const all = c.query.get('all') === '1';
   if (all) c.allow(c.admin);
   const args: string[] = [], filters = ['r.cancelled IS NULL'];
-  if (all && c.bureau!=='샘플') filters.push("r.bureau<>'샘플'");
+  if (all && c.bureau!=='샘플' && !c.demo) {
+    filters.push('r.bureau IN (SELECT value FROM json_each(?))');
+    args.push(JSON.stringify(PUBLIC_BUREAUS));
+  }
   else { filters.push('r.bureau=?'); args.push(c.bureau); }
   const month = c.query.get('month');
   if (month) required(/^\d{4}-(0[1-9]|1[0-2])$/.test(month),'의뢰월을 확인해 주세요.');

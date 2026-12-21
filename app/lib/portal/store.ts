@@ -7,6 +7,12 @@ export type Ctx = ReturnType<typeof context>;
 
 export function context(db: D1Database, actor: Actor, bureau: string, request: Request, path: string, body: Body) {
   const admin = actor.role === 'admin';
+  // The reserved datasets are never valid login bureaus or automation-key scopes.
+  const demo = path.startsWith('/admin/deliveries/');
+  if (demo) {
+    if (!admin || actor.via !== 'session') throw new PortalError(403, '관리자만 사용할 수 있습니다.', 'FORBIDDEN');
+    bureau = bureau === '샘플' ? '샘플 납품 데모' : '납품 데모';
+  }
   const staff = admin || actor.frontierBureaus.includes(bureau);
   const query = new URL(request.url).searchParams;
   const method = request.method;
@@ -60,7 +66,7 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
       throw error;
     }
   }
-  return { db, actor, bureau, admin, staff, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, once };
+  return { db, actor, bureau, admin, staff, demo, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, once };
 }
 
 export type JobRow = {

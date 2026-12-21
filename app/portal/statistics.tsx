@@ -58,6 +58,7 @@ const applicationPath = (filter: string, page: number) =>
   '/stats/monthly?' + (filter && filter + '&') + 'detail=applications&page=' + page;
 
 function ProgressDetails({ stats: s, accounts, filter }: { stats: Stats; accounts: Table; filter: string }) {
+  const { dataPrefix } = usePortal();
   const [applications, setApplications] = useState(false);
   const [page, setPage] = useState(1);
   return <section className="pp-stat-panel">
@@ -71,7 +72,7 @@ function ProgressDetails({ stats: s, accounts, filter }: { stats: Stats; account
       </div>
     </header>
     {!applications ? <Grid table={accounts} /> :
-      <Data<Applications> path={applicationPath(filter, page)}>{result => <>
+      <Data<Applications> path={dataPrefix + applicationPath(filter, page)}>{result => <>
         <Grid table={applicationTable(result.items)} />
         {(result.hasMore || page > 1) && <div className="pp-row pp-pager">
           <button disabled={page === 1} onClick={() => setPage(page - 1)}>이전</button>{page}
@@ -81,7 +82,7 @@ function ProgressDetails({ stats: s, accounts, filter }: { stats: Stats; account
   </section>;
 }
 
-async function download(bureau: string, filter: string, s: Stats, scope: string, tables: Table[]) {
+async function download(bureau: string, filter: string, s: Stats, scope: string, tables: Table[], dataPrefix: string) {
   const destination = await chooseSaveFile('조사통계_' + scope + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
   if (!destination) return;
   const sheets: ExportSheet[] = [{ name: '운영 현황', rows: [
@@ -94,7 +95,7 @@ async function download(bureau: string, filter: string, s: Stats, scope: string,
   if (s.accounts) {
     const items: Applications['items'] = [];
     for (let page = 1; ; page++) {
-      const data = await call<Applications>(bureau, applicationPath(filter, page));
+      const data = await call<Applications>(bureau, dataPrefix + applicationPath(filter, page));
       items.push(...data.items);
       if (!data.hasMore) break;
     }
@@ -105,24 +106,24 @@ async function download(bureau: string, filter: string, s: Stats, scope: string,
   await writeChosenFile(destination, await createWorkbookBlob(sheets));
 }
 
-function exportCsv(table: Table) {
+function exportCsv(table: Table, demo: boolean) {
   const csv = tableRows(table).map(row => row.map(cell => {
     const text = String(cell).replace(/"/g, '""');
     return '"' + (/^[=+@-]/.test(text) ? "'" : '') + text + '"';
   }).join(',')).join('\r\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\ufeff', csv], { type:'text/csv;charset=utf-8' }));
-  link.download = '모델별_조사통계.csv';
+  link.download = (demo ? '데모_' : '') + '모델별_조사통계.csv';
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
 function Report({ stats: s, filter }: { stats: Stats; filter: string }) {
-  const { bureau, busy, run } = usePortal();
+  const { bureau, busy, run, dataPrefix } = usePortal();
   if (!s.requests) return <Empty>{filter ? '조건에 맞는 의뢰가 없습니다.' : '아직 접수된 의뢰가 없습니다.'}</Empty>;
   const params = new URLSearchParams(filter);
   const all = params.get('all') === '1';
-  const scope = [all ? '전체 심사국' : bureau, params.get('month') || '전체 기간', params.get('division'), params.get('examiner'),
+  const scope = [dataPrefix ? '납품 데모' : all ? '전체 심사국' : bureau, params.get('month') || '전체 기간', params.get('division'), params.get('examiner'),
     modelText(params.get('model') || ''), params.get('cpc')].filter(Boolean).join(' · ');
   const tables = reportTables(s, all);
   return <div className="pp-stat-report">
@@ -131,7 +132,7 @@ function Report({ stats: s, filter }: { stats: Stats; filter: string }) {
       <div className="pp-row pp-stat-actions">
         <button className="pp-small" aria-label="조회 결과 인쇄" disabled={!s.jobs || busy} onClick={() => window.print()}>인쇄</button>
         <button className="pp-small" aria-label="조회 결과 엑셀 저장" disabled={!s.jobs || busy}
-          onClick={() => run(() => download(bureau, filter, s, scope, Object.values(tables)))}>
+          onClick={() => run(() => download(bureau, filter, s, scope, Object.values(tables), dataPrefix))}>
           <AppIcon name="document-download" size={18} />엑셀 저장
         </button>
       </div>
@@ -147,7 +148,7 @@ function Report({ stats: s, filter }: { stats: Stats; filter: string }) {
     {s.divisions && <Panel table={tables.groups} />}
     <div className="pp-stat-pair"><Panel table={tables.performance} /><Panel table={tables.distribution} /></div>
     {s.accounts && <ProgressDetails stats={s} accounts={tables.accounts} filter={filter} />}
-    <Panel table={tables.models}><button className="pp-small" aria-label="모델별 검색 성과 CSV 저장" onClick={() => exportCsv(tables.models)}>CSV 저장</button></Panel>
+    <Panel table={tables.models}><button className="pp-small" aria-label="모델별 검색 성과 CSV 저장" onClick={() => exportCsv(tables.models, !!dataPrefix)}>CSV 저장</button></Panel>
     {[tables.paired, tables.versions, tables.ranks].map(table => table.rows.length > 0 && <Panel key={table.name} table={table} />)}
   </div>;
 }
@@ -156,7 +157,7 @@ type FilterOptions = {
   months: string[]; divisions: string[]; examiners?: string[]; models: string[]; cpcs: string[];
 };
 
-const initialFilters = () => ({ all: '', month: currentOperationMonth(), division: '', examiner: '', model: '', cpc: '' });
+const initialFilters = (demo: boolean) => ({ all: '', month: demo ? '' : currentOperationMonth(), division: '', examiner: '', model: '', cpc: '' });
 type Filters = ReturnType<typeof initialFilters>;
 
 function statsQuery(filters: Partial<Filters>) {
@@ -171,14 +172,14 @@ function monthText(month: string) {
 }
 
 export function Statistics({ actor }: { actor: Actor }) {
-  const { bureau, busy, revision, refresh } = usePortal();
-  const [draft, setDraft] = useState(initialFilters);
+  const { bureau, busy, revision, refresh, dataPrefix } = usePortal();
+  const [draft, setDraft] = useState(() => initialFilters(!!dataPrefix));
   const [filter, setFilter] = useState(() => statsQuery(draft));
   const { all, month, division } = draft;
   const scope = statsQuery({ all, month, division });
-  const options = useData<FilterOptions>(bureau, '/stats/monthly?detail=filters' + (scope && '&' + scope), revision);
+  const options = useData<FilterOptions>(bureau, dataPrefix + '/stats/monthly?detail=filters' + (scope && '&' + scope), revision);
   const lists = options.data;
-  const { data, error } = useData<Stats>(bureau, '/stats/monthly' + (filter && '?' + filter), revision);
+  const { data, error } = useData<Stats>(bureau, dataPrefix + '/stats/monthly' + (filter && '?' + filter), revision);
   const admin = actor.role === 'admin';
   const apply = (next: string) => next === filter ? refresh() : setFilter(next);
   const months = Array.from(new Set([currentOperationMonth(), ...(lists?.months ?? [])])).sort().reverse();
@@ -202,14 +203,14 @@ export function Statistics({ actor }: { actor: Actor }) {
   }
 
   return <div className="pp-stat">
-    <Heading title="조사 통계" />
+    {!dataPrefix && <Heading title="조사 통계" />}
     <form className="pp-tools" aria-label="통계 조회 조건" onReset={e => {
       e.preventDefault();
-      const defaults = initialFilters();
+      const defaults = initialFilters(!!dataPrefix);
       setDraft(defaults);
       apply(statsQuery(defaults));
     }} onSubmit={e => { e.preventDefault(); apply(statsQuery(draft)); }}>
-      {admin && bureau !== '샘플' && <label>심사국<select name="all" value={all} disabled={busy} onChange={e => change('all', e.target.value)}>
+      {admin && bureau !== '샘플' && !dataPrefix && <label>심사국<select name="all" value={all} disabled={busy} onChange={e => change('all', e.target.value)}>
         <option value="">{bureau}</option><option value="1">전체 심사국</option>
       </select></label>}
       {picker('month', '의뢰월', months, monthText)}

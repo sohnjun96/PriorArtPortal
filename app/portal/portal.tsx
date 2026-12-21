@@ -5,12 +5,12 @@ import Navigation from './navigation';
 import AppIcon from '@/app/components/app-icon';
 import { bureauPath, parseBureau, SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import SignIn from './sign-in';
-import { ApiError, call, PortalContext, problem, useData } from './common';
+import { ApiError, call, PortalContext, problem, useData, usePortal } from './common';
 import type { Actor, View } from './types';
 import { Accounts, Profile } from './management';
 import { Administration } from './administration';
 import { Statistics } from './statistics';
-import { Jobs, NewRequest, Requests } from './workspace';
+import { DemoRequests, Jobs, NewRequest, Requests } from './workspace';
 import { Deliver } from './reports';
 import { Read } from './report-reader';
 
@@ -119,12 +119,13 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'deliver': page = <Deliver view={view} go={go} />; break;
       case 'stats': page = <Statistics actor={actor} />; break;
       case 'admin': page = <Administration go={go} />; break;
+      case 'demo': page = actor.role === 'admin' && <DeliveryDemo actor={actor} />; break;
       case 'keys': page = <Accounts />; break;
       case 'profile': page = <Profile actor={actor} reload={reload} />; break;
       default: page = <Requests go={go} actor={actor} />;
     }
   }
-  return <PortalContext.Provider value={{ bureau, run, busy, revision, refresh, setDirty, discard }}>
+  return <PortalContext.Provider value={{ bureau, run, busy, revision, refresh, setDirty, discard, dataPrefix: '' }}>
     <div className={actor ? 'pp pp-workspace' : 'pp pp-guest'}>
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
@@ -138,5 +139,27 @@ export default function Portal({ bureau }: { bureau: string }) {
         {notice && <button aria-label="알림 닫기" onClick={() => setNotice(undefined)}><AppIcon name="x" size={19} /></button>}
       </aside>}
     </div>
+  </PortalContext.Provider>;
+}
+
+function DeliveryDemo({ actor }: { actor: Actor }) {
+  const portal = usePortal();
+  const [page, setPage] = useState<View>({ page: 'requests' });
+  const go = (next: View) => {
+    if (!portal.discard()) return;
+    setPage(next);
+    window.scrollTo(0, 0);
+  };
+  return <PortalContext.Provider value={{ ...portal, dataPrefix: '/admin/deliveries' }}>
+    {page.page === 'read' ? <Read key={page.resultId} view={page} go={go} /> : <>
+      <div className="pp-head">
+        <h1>납품 데모</h1>
+        <div className="pp-stat-switch" role="group" aria-label="데모 보기">
+          <button className="pp-small" aria-pressed={page.page === 'requests'} onClick={() => go({ page: 'requests' })}>납품 목록</button>
+          <button className="pp-small" aria-pressed={page.page === 'stats'} onClick={() => go({ page: 'stats' })}>데모 통계</button>
+        </div>
+      </div>
+      {page.page === 'stats' ? <Statistics actor={actor} /> : <DemoRequests go={go} />}
+    </>}
   </PortalContext.Provider>;
 }

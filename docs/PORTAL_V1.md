@@ -44,6 +44,9 @@ Cloudflare Pages에서 화면과 `/api/v1`을 함께 제공한다. 운영 D1은 
 
 ## 운영 관리
 
+- 총괄 관리자의 **납품 데모**에서 가상 출원 10건의 검색 결과를 열고 문헌별 평가를 저장할 수 있다. **데모 통계**는 데모 자료만 집계하며 처음에는 전체 기간을 보여 준다. 데모 자료는 일반 의뢰 목록, 한도, AI 작업, 운영 통계에서 제외된다. 가상 심사관 ID는 로그인 계정으로 생성하지 않는다.
+- 데모용 원본 SQL은 `node scripts/portal-delivery-demo.mjs sample`로 출력한다. 로컬 샘플과 관리자용(`admin`)은 저장 범위가 다르다. 스크립트는 DB에 접속하지 않는다. 납품본과 평가는 기존 식별자와 충돌하면 건너뛴다.
+
 - **심사관 관리**에서 심사국, 권한, 계정 상태로 목록을 좁히고 아이디를 누른다. AI 프론티어를 선택하면 담당 심사국을 한 곳 이상 지정할 수 있다. 심사관으로 변경하면 모든 담당 권한과 해당 API 키가 폐기된다. 총괄 관리자와 기본 샘플 계정은 수정할 수 없다.
 - **계정 중지** 후 기존 아이디가 연결된 사용자는 목록에서 중지 상태로 검색해 **계정 활성화**를 누르면 심사관으로 다시 로그인할 수 있다. 이전 세션, API 키와 프론티어 권한은 복구되지 않는다.
 - **AI 종류**에서 적용할 심사국을 선택하고 AI를 추가하거나 카드를 눌러 이름과 활성 상태를 저장한다. 활성 AI는 1~8개다. 비활성 AI는 목록에 남아 다시 활성화할 수 있다. 삭제하면 해당 심사국의 목록에서 빠진다. 기존 의뢰의 모델 이름과 보고서, 평가는 유지된다. 이름을 바꾸면 새 작업의 API `model` 값도 바뀌므로 이름으로 작업을 조회하는 자동화 프로그램의 필터를 확인한다.
@@ -104,6 +107,7 @@ node scripts/test-portal-auth.mjs
 node scripts/test-portal-kipris.mjs
 python -X utf8 -B -m unittest discover -s frontier -v
 npm.cmd run build:pages
+node scripts/test-portal-deliveries.mjs
 npx.cmd wrangler pages dev dist/pages --d1 DB --ip 127.0.0.1 --port 8796 --persist-to .wrangler/v1-pages-local
 ```
 

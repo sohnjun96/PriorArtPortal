@@ -90,7 +90,7 @@ async function exportReports(c:Ctx, saved:Saved, citations:StoredCitation[]) {
 }
 
 async function evaluation(c:Ctx, row:JobRow, saved:Saved, citations:StoredCitation[]) {
-  c.allow(row.owner===c.actor.id || (c.admin && c.method==='GET'));
+  c.allow(row.owner===c.actor.id || c.demo || (c.admin && c.method==='GET'));
   if (c.method==='GET') {
     const evaluation = await c.first<{comment:string;updated:string}>('SELECT comment,updated FROM portal_evaluations WHERE result_id=?', saved.id);
     if (!evaluation) return {evaluation:null};
@@ -113,7 +113,7 @@ async function evaluation(c:Ctx, row:JobRow, saved:Saved, citations:StoredCitati
     c.sql(`INSERT INTO portal_evaluations (result_id,owner,comment,updated)
       SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM portal_jobs WHERE id=? AND result_id=? AND state='delivered')
       ON CONFLICT(result_id) DO UPDATE SET comment=excluded.comment,updated=excluded.updated`,
-      saved.id,c.actor.id,value(c.body.comment,6000,true),updated,row.id,saved.id),c.guard(),
+      saved.id,row.owner,value(c.body.comment,6000,true),updated,row.id,saved.id),c.guard(),
     ...ratings.map(r=>c.sql(`INSERT INTO portal_ratings VALUES(?,?,?,?)
       ON CONFLICT(citation_id) DO UPDATE SET score=excluded.score,cited=excluded.cited`,r.citationId,saved.id,r.score,r.cited)),
     c.event(saved.id),
@@ -137,7 +137,7 @@ export async function resultRoute(c:Ctx, resultId:string, part?:string) {
   if (part) throw notFound();
   return {resultId,jobId:row.id,version,resultVersionId:saved.id,deliveredAt:saved.delivered,
     canEdit:version===row.version && c.staff && row.assignee===c.actor.id && !row.evaluated,
-    canEvaluate:version===row.version && row.owner===c.actor.id,
+    canEvaluate:version===row.version && (row.owner===c.actor.id || c.demo),
     payload:{claimSetId:row.claim_id,model:row.model,modelVersion:saved.model_version,methodVersion:saved.method_version,
       searchedAt:saved.searched,overallReportMd:saved.overall_md,shortfallReason:saved.shortfall,
       citations:citations.map(item=>({...JSON.parse(item.citation),citationId:item.id,reportMd:item.report_md}))}};

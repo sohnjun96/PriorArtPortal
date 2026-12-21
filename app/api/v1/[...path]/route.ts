@@ -56,6 +56,14 @@ async function route(request:Request) {
   if (!actor) throw new PortalError(401,'로그인해 주세요.','UNAUTHENTICATED');
   await initPortal(db);
   const c = context(db,actor,bureau,request,path,body);
+  if (c.demo) {
+    if (method==='GET' && path==='/admin/deliveries/requests') return requests(c);
+    if (method==='GET' && path==='/admin/deliveries/stats/monthly') return monthlyStats(c);
+    const result = /^\/admin\/deliveries\/results\/([^/]+)(?:\/(download|evaluation))?$/.exec(path);
+    if (result && (method==='GET' || (method==='PUT' && result[2]==='evaluation')))
+      return resultRoute(c,result[1],result[2]);
+    throw notFound();
+  }
   const [scope,resource,action,extra,...rest] = path.slice(1).split('/');
   if (rest.length) throw notFound();
   if (method==='POST' && path==='/applications/lookup') return lookup(c);

@@ -107,9 +107,11 @@ type Action = (job: Job, op: 'claim' | 'release' | 'failure' | 'retry' | 'recall
 function CaseRow({ item, state, summary, number, children }: {
   item: Case; state: string; summary: ReactNode; number?: ReactNode; children: ReactNode;
 }) {
+  const { dataPrefix } = usePortal();
+  const detail = dataPrefix ? [item.division, item.cpc?.[0]].filter(Boolean).join(' · ') : item.versionLabel;
   return <tr className="pp-work-row">
     <th scope="row" className="pp-work-number">{number ?? numberText(item.applicationNumber)}</th>
-    <td className="pp-work-title">{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}</td>
+    <td className="pp-work-title">{item.title}{detail && <small>{detail}</small>}</td>
     <td className="pp-work-summary">{summary}</td>
     <td className="pp-work-state"><Status state={state} /></td>
     <td className="pp-work-action"><div>{children ?? '—'}</div></td>
@@ -117,8 +119,9 @@ function CaseRow({ item, state, summary, number, children }: {
 }
 
 function WorkList({ requests = false, children }: { requests?: boolean; children: ReactNode }) {
+  const { dataPrefix } = usePortal();
   return <div className="pp-work-list">
-    <table aria-label={requests ? '내 의뢰 목록' : 'AI 검색 목록'}>
+    <table aria-label={dataPrefix ? '데모 납품 목록' : requests ? '내 의뢰 목록' : 'AI 검색 목록'}>
       <thead><tr>
         <th scope="col">출원번호</th><th scope="col">발명의 명칭</th>
         <th scope="col">{requests ? '납품' : 'AI 모델'}</th>
@@ -130,7 +133,7 @@ function WorkList({ requests = false, children }: { requests?: boolean; children
 }
 
 function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
-  const { busy, bureau, run, refresh } = usePortal();
+  const { busy, bureau, run, refresh, dataPrefix } = usePortal();
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
   const number = numberText(item.applicationNumber);
@@ -162,6 +165,7 @@ function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
       </div>
       <h3>{item.title}</h3>
       <dl>
+        {dataPrefix && <><dt>심사과</dt><dd>{item.division}</dd><dt>CPC</dt><dd>{item.cpc?.join(', ')}</dd></>}
         <dt>의뢰 일시</dt><dd>{timeText(item.requestedAt)}</dd>
         <dt>검색 기준일</dt><dd>{item.searchReferenceDate}</dd>
         {item.versionLabel && <><dt>청구범위</dt><dd>{item.versionLabel}</dd></>}
@@ -176,10 +180,24 @@ function RequestItem({ item, go }: { item: RequestRow; go: Go }) {
     </dialog>
   </>;
   return <CaseRow item={item} state={state} number={details}
-    summary={item.state === 'cancelled' ? '—' : <><span className="pp-work-mobile">납품 </span>{results.length} / {item.jobs.length}건</>}>
+    summary={dataPrefix ? results.map(job => modelText(job.model)).join(', ') :
+      item.state === 'cancelled' ? '—' : <><span className="pp-work-mobile">납품 </span>{results.length} / {item.jobs.length}건</>}>
     {next ? read(next) : <button type="button" className="pp-small" disabled={busy} aria-haspopup="dialog"
       onClick={() => dialog.current?.showModal()}>상세 보기</button>}
   </CaseRow>;
+}
+
+export function DemoRequests({ go }: { go: Go }) {
+  const { dataPrefix } = usePortal();
+  return <Data<{ items: RequestRow[] }> path={dataPrefix + '/requests'}>
+    {({ items }) => items.length ? <>
+      <div className="pp-work-limit">
+        납품 완료 <strong>{items.length}건</strong> · 평가 대기 <strong>{items.filter(item => item.evaluationState === 'waiting').length}건</strong>
+      </div>
+      <WorkList>{items.map(item => <RequestItem key={item.requestId} item={item} go={go} />)}</WorkList>
+    </>
+      : <Empty>등록된 데모가 없습니다.</Empty>}
+  </Data>;
 }
 
 export function Requests({ go, actor }: { go: Go; actor: Actor }) {
