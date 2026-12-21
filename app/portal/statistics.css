@@ -8,12 +8,12 @@
 .pp .pp-operation > .pp-head { margin-bottom: 12px; }
 .pp .pp-operation h2, .pp .pp-stat-panel h2 { font-size: 21px; }
 .pp .pp-operation h2 small { margin-left: 6px; }
-.pp .pp-stat > .pp-tools { gap: 12px; }
-.pp .pp-stat .pp-tools label { flex: 1 1 115px; font-size: 15px; font-weight: 500; }
-.pp .pp-stat .pp-tools label:has([type=month]) { flex-basis: 172px; }
-.pp .pp-stat .pp-tools label:has([name=division]) { flex-basis: 160px; }
-.pp .pp-stat .pp-tools :is(input,select) { padding-inline: 11px; font-size: 16px; }
-.pp .pp-stat .pp-tools .pp-row { gap: 8px; }
+.pp .pp-stat > .pp-tools { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)) auto; gap: 12px; }
+.pp .pp-stat > .pp-tools:has([name=examiner]) { grid-template-columns: repeat(5,minmax(0,1fr)) auto; }
+.pp .pp-stat > .pp-tools:has([name=all]) { grid-template-columns: 0.9fr 1fr 1.3fr 1fr 1fr 1.1fr auto; }
+.pp .pp-stat .pp-tools label { font-size: 15px; }
+.pp .pp-stat .pp-tools select { padding-inline: 10px; font-size: 16px; text-overflow: ellipsis; }
+.pp .pp-stat .pp-tools .pp-row { gap: 8px; justify-content: flex-end; }
 .pp .pp-stat-pair { grid-template-columns: minmax(0,1fr) minmax(0,1.21fr); }
 .pp .pp-stat-status, .pp .pp-stat-status > div { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .pp .pp-stat-status { gap: 10px 36px; font-size: 15px; color: var(--pp-muted); }
@@ -37,24 +37,30 @@
 .pp .pp-stat-switch { display: flex; flex-wrap: wrap; gap: 6px; }
 .pp .pp-stat-switch button { border-color: var(--pp-line); border-radius: 6px; }
 .pp .pp-stat-switch button[aria-pressed=true] { color: var(--krds-primary-70); border-color: var(--krds-primary-50); background: var(--pp-light); font-weight: 700; }
+@container (max-width: 1140px) {
+  .pp .pp-stat > .pp-tools:has([name=examiner]) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .pp .pp-stat > .pp-tools:has([name=all]) .pp-row { grid-column: 1 / -1; }
+}
 @container (max-width: 1010px) {
   .pp .pp-stat-pair { grid-template-columns: minmax(0,1fr); }
   .pp .pp-stat-metrics > div { padding: 16px; }
   .pp .pp-stat-metrics dd { font-size: 26px; }
 }
+@container (max-width: 800px) {
+  .pp .pp-stat > .pp-tools:has([name]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pp .pp-stat .pp-tools .pp-row, .pp .pp-stat .pp-tools label:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
+  .pp .pp-stat .pp-tools button { flex: 1; }
+}
 @container (max-width: 735px) {
   .pp .pp-stat-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
   .pp .pp-stat-metrics dd { font-size: 24px; }
-  .pp .pp-stat > .pp-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pp .pp-stat .pp-tools .pp-row, .pp .pp-stat .pp-tools label:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
-  .pp .pp-stat .pp-tools button { flex: 1; }
 }
 @container (max-width: 460px) {
   .pp .pp-stat-panel > header, .pp .pp-stat-metrics > div { padding: 14px 12px; }
   .pp .pp-stat-metrics dt, .pp .pp-stat-metrics small { font-size: 13px; }
   .pp .pp-stat-metrics dd { font-size: 22px; }
   .pp .pp-stat-switch button { padding-inline: 9px; font-size: 14px; }
-  .pp .pp-stat .pp-tools input { padding-inline: 6px; }
+  .pp .pp-stat .pp-tools select { padding-inline: 6px; font-size: 15px; }
   .pp .pp-stat-status > div { display: grid; grid-template-columns: 54px 1fr; gap: 4px 12px; }
   .pp .pp-stat-status span { grid-column: 2; }
 }

@@ -202,6 +202,46 @@ async function checkLastSlot(limit) {
   console.log('Passed simultaneous requests for the final quota slot.');
 }
 
+async function checkStatisticsFilters(request, examinerLogin, cancelledDivision) {
+  const path = '/stats/monthly?detail=filters';
+  await examiner(path, 'GET', undefined, 403);
+  await frontier(path + '&all=1', 'GET', undefined, 403);
+  await admin(path + '&month=2024-13', 'GET', undefined, 400);
+  const options = await admin(path);
+  assert.deepEqual(await admin(path + '&all=1'), options, 'Sample scope must remain isolated');
+  assert.deepEqual(options.months, [...new Set(options.months)].sort().reverse());
+  for (const list of Object.values(options)) assert.equal(list.length, new Set(list).size);
+  const month = new Date(Date.parse(request.requestedAt) + 9 * 3600_000).toISOString().slice(0, 7);
+  assert.ok(options.months.includes(month));
+  assert.ok(options.examiners.includes(examinerLogin));
+  const cancelled = await admin(path + '&division=' + encodeURIComponent(cancelledDivision));
+  assert.ok(!cancelled.examiners.includes(examinerLogin), 'Cancelled namesake must not appear in the other division');
+  assert.deepEqual(await admin(path + '&month=2000-02'), {
+    months: options.months, divisions: [], examiners: [], models: [], cpcs: [],
+  });
+
+  const scope = '&' + new URLSearchParams({ month, division: request.division });
+  const choices = await admin(path + scope);
+  const { examiners, ...publicChoices } = choices;
+  assert.deepEqual(choices.divisions, (await admin(path + '&month=' + month)).divisions);
+  assert.ok(choices.divisions.includes(request.division));
+  assert.ok(examiners.includes(examinerLogin));
+  const [cpc] = request.cpc;
+  assert.ok(choices.cpcs.includes(cpc));
+  for (const job of request.jobs) assert.ok(choices.models.includes(job.model));
+  const monthly = await admin('/stats/monthly?' + new URLSearchParams({ month, division: request.division }));
+  assert.deepEqual([...choices.models].sort(), monthly.models.map(row => row.model).sort());
+  assert.deepEqual(await admin(path + scope + '&model=unknown&cpc=missing&examiner=other'), choices);
+  assert.deepEqual(await frontier(path + scope), publicChoices);
+
+  const stats = '/stats/monthly?examiner=' + encodeURIComponent(examinerLogin) + scope + '&cpc=';
+  assert.equal((await admin(stats + encodeURIComponent(cpc) + '&cpcExact=1')).requests, 1);
+  const prefix = stats + encodeURIComponent(cpc.slice(0, 4));
+  assert.equal((await admin(prefix)).requests, 1);
+  assert.equal((await admin(prefix + '&cpcExact=1')).requests, 0);
+  console.log('Passed scoped statistics choices, cancellation, examiner privacy and exact CPC filtering.');
+}
+
 async function checkRecall(pc, job, scope) {
   const path = '/jobs/' + job.jobId;
   const recall = '/admin' + path + '/recall';
@@ -389,9 +429,13 @@ try {
   const namesakes = await admin('/stats/monthly?examiner=' + encodeURIComponent(examinerLogin));
   assert.equal(namesakes.participants, 2);
   assert.deepEqual(namesakes.accounts.map(row => row.division).sort(), [division, '예시심사과'].sort());
+  const candidates = await admin('/stats/monthly?detail=filters&division=' + encodeURIComponent(parallel.division));
+  assert.ok(candidates.divisions.includes(division) && candidates.divisions.includes(parallel.division));
+  assert.ok(candidates.examiners.includes(examinerLogin));
   await other('/requests/' + parallel.requestId + '/cancel', 'POST', {});
   assert.equal((await other('/requests')).used, 0);
   console.log('Passed division-scoped identity, permissions, request ownership and examiner statistics.');
+  await checkStatisticsFilters(request, examinerLogin, parallel.division);
   const versions = await examiner('/applications/lookup', 'POST', { applicationNumber: example });
   const [amendment, publication] = versions.claimSets;
   assert.equal(amendment.claimSetId, request.claimSetId);

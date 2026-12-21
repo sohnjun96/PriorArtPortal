@@ -1,6 +1,28 @@
 import { integer, iso, required, value } from './common';
 import type { Ctx } from './store';
 
+const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
+
+// Each list depends only on the selectors above it. A filtered report must not hide its alternatives.
+async function filterOptions(c:Ctx, scope:string, scopeArgs:string[], month:string | null, division:string) {
+  const byMonth = scope + (month ? ' AND ' + requestMonth + '=?' : '');
+  const monthArgs = month ? [...scopeArgs, month] : scopeArgs;
+  const selected = byMonth + (division ? ' AND r.division=?' : '');
+  const args = division ? [...monthArgs, division] : monthArgs;
+  const lists = await c.db.batch<{item:string}>([
+    c.sql(`SELECT DISTINCT ${requestMonth} AS item FROM portal_requests r WHERE ${scope} ORDER BY item DESC`, ...scopeArgs),
+    c.sql(`SELECT DISTINCT r.division AS item FROM portal_requests r WHERE ${byMonth} ORDER BY item`, ...monthArgs),
+    c.sql(`SELECT DISTINCT j.model AS item FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id
+      WHERE ${selected} ORDER BY item COLLATE NOCASE`, ...args),
+    c.sql(`SELECT DISTINCT upper(trim(code.value)) AS item FROM portal_requests r, json_each(r.cpc) code
+      WHERE ${selected} AND code.type='text' AND trim(code.value)<>'' ORDER BY item`, ...args),
+    ...(c.admin ? [c.sql(`SELECT DISTINCT coalesce(l.login_id,r.owner) AS item FROM portal_requests r
+      LEFT JOIN portal_org_logins l ON l.user_id=r.owner WHERE ${selected} ORDER BY item COLLATE NOCASE`, ...args)] : []),
+  ]);
+  const [months, divisions, models, cpcs, examiners] = lists.map(list => list.results.map(row => row.item));
+  return { months, divisions, models, cpcs, ...(c.admin ? { examiners } : {}) };
+}
+
 export async function monthlyStats(c:Ctx) {
   c.allow(c.staff);
   const all = c.query.get('all') === '1';
@@ -9,19 +31,23 @@ export async function monthlyStats(c:Ctx) {
   if (all && c.bureau!=='샘플') filters.push("r.bureau<>'샘플'");
   else { filters.push('r.bureau=?'); args.push(c.bureau); }
   const month = c.query.get('month');
+  if (month) required(/^\d{4}-(0[1-9]|1[0-2])$/.test(month),'의뢰월을 확인해 주세요.');
+  const division = value(c.query.get('division'),200,true);
+  if (c.query.get('examiner')) c.allow(c.admin);
+  if (c.query.get('detail') === 'filters') return filterOptions(c, filters.join(' AND '), args, month, division);
   if (month) {
-    required(/^\d{4}-(0[1-9]|1[0-2])$/.test(month),'신청월을 확인해 주세요.');
-    filters.push("strftime('%Y-%m',r.created,'+9 hours')=?"); args.push(month);
+    filters.push(requestMonth + '=?'); args.push(month);
   }
-  if (c.query.get('division')) { filters.push('r.division=?'); args.push(value(c.query.get('division'))); }
+  if (division) { filters.push('r.division=?'); args.push(division); }
   if (c.query.get('model')) { filters.push('j.model=?'); args.push(value(c.query.get('model'))); }
   if (c.query.get('examiner')) {
-    c.allow(c.admin);
     filters.push('coalesce((SELECT login_id FROM portal_org_logins WHERE user_id=r.owner),r.owner)=?');
     args.push(value(c.query.get('examiner')).normalize('NFKC').toLowerCase());
   }
   if (c.query.get('cpc')) {
-    filters.push('EXISTS(SELECT 1 FROM json_each(r.cpc) WHERE instr(upper(value),upper(?))=1)');
+    // Keep the prefix search for existing API callers. Picker values refer to complete codes.
+    const match = c.query.get('cpcExact') === '1' ? 'upper(trim(value))=upper(?)' : 'instr(upper(value),upper(?))=1';
+    filters.push(`EXISTS(SELECT 1 FROM json_each(r.cpc) WHERE ${match})`);
     args.push(value(c.query.get('cpc')));
   }
   const asOf = iso();

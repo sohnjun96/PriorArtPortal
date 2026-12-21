@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import { currentOperationMonth } from '@/app/lib/evaluation';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { call, Data, Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
@@ -122,7 +123,7 @@ function Report({ stats: s, filter }: { stats: Stats; filter: string }) {
   const params = new URLSearchParams(filter);
   const all = params.get('all') === '1';
   const scope = [all ? '전체 심사국' : bureau, params.get('month') || '전체 기간', params.get('division'), params.get('examiner'),
-    params.get('model'), params.get('cpc')].filter(Boolean).join(' · ');
+    modelText(params.get('model') || ''), params.get('cpc')].filter(Boolean).join(' · ');
   const tables = reportTables(s, all);
   return <div className="pp-stat-report">
     <div className="pp-head">
@@ -151,32 +152,74 @@ function Report({ stats: s, filter }: { stats: Stats; filter: string }) {
   </div>;
 }
 
+type FilterOptions = {
+  months: string[]; divisions: string[]; examiners?: string[]; models: string[]; cpcs: string[];
+};
+
+const initialFilters = () => ({ all: '', month: currentOperationMonth(), division: '', examiner: '', model: '', cpc: '' });
+type Filters = ReturnType<typeof initialFilters>;
+
+function statsQuery(filters: Partial<Filters>) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(filters)) if (value) params.set(name, value);
+  if (filters.cpc) params.set('cpcExact', '1');
+  return params.toString();
+}
+
+function monthText(month: string) {
+  return month.slice(0, 4) + '년 ' + Number(month.slice(5)) + '월';
+}
+
 export function Statistics({ actor }: { actor: Actor }) {
   const { bureau, busy, revision, refresh } = usePortal();
-  const [filter, setFilter] = useState('');
+  const [draft, setDraft] = useState(initialFilters);
+  const [filter, setFilter] = useState(() => statsQuery(draft));
+  const { all, month, division } = draft;
+  const scope = statsQuery({ all, month, division });
+  const options = useData<FilterOptions>(bureau, '/stats/monthly?detail=filters' + (scope && '&' + scope), revision);
+  const lists = options.data;
   const { data, error } = useData<Stats>(bureau, '/stats/monthly' + (filter && '?' + filter), revision);
   const admin = actor.role === 'admin';
   const apply = (next: string) => next === filter ? refresh() : setFilter(next);
+  const months = Array.from(new Set([currentOperationMonth(), ...(lists?.months ?? [])])).sort().reverse();
+
+  function change(name: keyof Filters, value: string) {
+    if (name === 'all' || name === 'month' || name === 'division') {
+      setDraft({ ...draft, division: '', examiner: '', model: '', cpc: '', [name]: value });
+    } else setDraft({ ...draft, [name]: value });
+  }
+
+  function picker(name: keyof Filters, label: string, values: string[] = [], format = (value: string) => value) {
+    const selected = draft[name];
+    return <label>{label}
+      <select name={name} value={selected} disabled={busy || (!lists && name !== 'month')}
+        onChange={e => change(name, e.target.value)}>
+        <option value="">{name === 'month' ? '전체 기간' : '전체'}</option>
+        {selected && !values.includes(selected) && <option value={selected}>{format(selected)}</option>}
+        {values.map(value => <option key={value} value={value}>{format(value)}</option>)}
+      </select>
+    </label>;
+  }
+
   return <div className="pp-stat">
     <Heading title="조사 통계" />
-    <form className="pp-tools" onReset={() => apply('')} onSubmit={e => {
+    <form className="pp-tools" aria-label="통계 조회 조건" onReset={e => {
       e.preventDefault();
-      const query = new URLSearchParams();
-      for (const [key, value] of new FormData(e.currentTarget)) if (String(value).trim()) query.set(key, String(value).trim());
-      apply(query.toString());
-    }}>
-      {admin && bureau !== '샘플' && <label>심사국<select name="all"><option value="">{bureau}</option><option value="1">전체 심사국</option></select></label>}
-      <label>의뢰 월<input type="month" name="month" /></label>
-      <label>심사과<input name="division" list="pp-stat-divisions" placeholder="전체" /></label>
-      <datalist id="pp-stat-divisions">{Array.from(new Set(data?.divisions?.map(d => d.division))).map(d => <option key={d}>{d}</option>)}</datalist>
-      {admin && <label>심사관 ID<input name="examiner" placeholder="전체" list="pp-stat-users" /></label>}
-      <datalist id="pp-stat-users">{Array.from(new Set(data?.accounts?.map(a => a.examiner))).map(a => <option key={a}>{a}</option>)}</datalist>
-      <label>AI 모델<input name="model" list="pp-stat-models" placeholder="전체" /></label>
-      <datalist id="pp-stat-models">{data?.models.map(m => <option key={m.model} value={m.model}>{modelText(m.model)}</option>)}</datalist>
-      <label>CPC<input name="cpc" placeholder="전체" /></label>
+      const defaults = initialFilters();
+      setDraft(defaults);
+      apply(statsQuery(defaults));
+    }} onSubmit={e => { e.preventDefault(); apply(statsQuery(draft)); }}>
+      {admin && bureau !== '샘플' && <label>심사국<select name="all" value={all} disabled={busy} onChange={e => change('all', e.target.value)}>
+        <option value="">{bureau}</option><option value="1">전체 심사국</option>
+      </select></label>}
+      {picker('month', '의뢰월', months, monthText)}
+      {picker('division', '심사과', lists?.divisions)}
+      {admin && picker('examiner', '심사관 ID', lists?.examiners)}
+      {picker('model', 'AI 모델', lists?.models, modelText)}
+      {picker('cpc', 'CPC', lists?.cpcs)}
       <div className="pp-row"><button disabled={busy} className="pp-primary">조회</button><button type="reset" disabled={busy}>초기화</button></div>
     </form>
-    {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
+    {(error || options.error) ? <div role="alert" className="pp-hint pp-alert">{problem(error || options.error)} <button onClick={refresh}>다시 시도</button></div>
       : data ? <Report filter={filter} stats={data} /> : <div role="status" className="pp-wait">통계 집계 중</div>}
   </div>;
 }

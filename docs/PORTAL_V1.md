@@ -56,7 +56,9 @@ Cloudflare Pages에서 화면과 `/api/v1`을 함께 제공한다. 운영 D1은 
 - 기본 모델은 `chatgpt`와 `claude`다. 착수한 작업은 납품, 반납, 실패 등록 또는 관리자 회수까지 본인이 맡는다. 관리자는 **AI 검색 → 관리**에서 진행 중인 다른 사람의 작업을 회수하거나 목록의 **재배정**으로 실패한 작업을 다시 대기 상태로 돌릴 수 있다. [기존 담당권 전환](../migrations/0007_indefinite_jobs.sql) 때 이미 만료된 작업은 대기 상태로 돌리고 유효한 작업은 담당자를 유지한다. 이전 클라이언트의 `renew` 호출은 제거해야 한다.
 - 모델당 기본 문헌 수는 최대 5건이다. 0건을 포함해 기준보다 적으면 사유를 남긴다. 보고서 없이도 선행기술 목록을 납품하고 평가할 수 있다. 납품본 수정 시 새 버전을 만들고 최초 평가 후에는 수정 납품을 차단한다. 평가 자체는 의뢰인이 수정할 수 있다.
 - 보고서 열람 시 HTML과 원격 이미지를 차단한다. 개별 MD, 통합 MD, MD 파일을 묶은 ZIP을 내려받을 수 있다. 다운로드한 파일을 다른 뷰어에서 열 때도 외부 콘텐츠 자동 로드를 제한한다.
-- 통계는 한국 시간 신청월 기준이며 취소 건은 제외한다. 납품 완료와 평가 완료를 구분한다. 문헌 인용률은 전체 평가 문헌 기준과 인용 여부 확정분 기준을 함께 표시한다. 모델 쌍 비교에서는 두 모델이 모두 평가된 의뢰만 사용한다. 평가한 검색 결과가 0건이면 문헌별 점수와 인용률은 집계하지 않는다.
+- 통계는 한국 시간 기준으로 이번 달 의뢰를 먼저 보여 준다. 의뢰월에서 다른 달이나 전체 기간을 선택할 수 있다. 초기화하면 이번 달로 돌아간다. 취소 건은 목록과 집계에서 제외한다.
+- 의뢰월에 따라 심사과 목록이 바뀌고, 심사과를 선택하면 해당 과의 심사관 ID(관리자만), AI 모델, CPC를 선택할 수 있다. 같은 ID를 쓰는 심사관을 구분하려면 심사과도 선택한다. CPC는 선택한 코드 전체가 일치하는 의뢰를 집계한다.
+- 납품 완료와 평가 완료를 구분한다. 문헌 인용률은 전체 평가 문헌 기준과 인용 여부 확정분 기준을 함께 표시한다. 모델 쌍 비교에서는 두 모델이 모두 평가된 의뢰만 사용한다. 평가한 검색 결과가 0건이면 문헌별 점수와 인용률은 집계하지 않는다.
 
 ## API 사용
 
@@ -76,7 +78,8 @@ Cloudflare Pages에서 화면과 `/api/v1`을 함께 제공한다. 운영 D1은 
 | 참여 관리 | `GET /admin/users`에 `includeDisabled=1`을 추가하면 중지된 계정도 조회한다. `DELETE /admin/users/{id}`로 중지하고 `POST /admin/users/{id}/restore`에 조회한 `disabledAt`을 보내 재활성화한다. `PUT·DELETE /admin/users/{id}/frontier`로 담당 권한을 관리한다. |
 | 운영 기준 및 재배정 | `GET·PUT /admin/bureaus/{bureau}/policy`, `POST /admin/jobs/{id}/retry` |
 | 진행 중인 작업 회수 | `POST /admin/jobs/{id}/recall`. 관리자가 조회한 현재 `assignmentRevision`을 본문에 넣는다. 배정 변경 시 409로 거부한다. |
-| 통계 | `GET /stats/monthly`. 필터는 `month`, `division`, `model`, `cpc`다. `summary=1`은 요약만 반환한다. |
+| 통계 | `GET /stats/monthly`. 필터는 `month`(YYYY-MM, 생략 시 전체 기간), `division`, `model`, `cpc`다. CPC 검색은 기본적으로 접두어를 사용하며 `cpcExact=1`을 함께 보내면 코드 전체를 비교한다. `summary=1`은 요약만 반환한다. |
+| 통계 선택 목록 | `GET /stats/monthly?detail=filters`는 심사국 범위의 `months`, 선택월의 `divisions`, 선택월과 심사과에 해당하는 `models`, `cpcs` 및 관리자 전용 `examiners`를 반환한다. |
 | 관리자 통계 | `all=1`로 전체 심사국, `examiner`로 심사관 ID를 지정한다. `detail=applications&page=1`은 출원별 모델 평가를 50개씩 반환한다. |
 
 홈의 `bureau=portal`은 코드 확인·로그인·등록·로그아웃과 `GET /me`에서만 쓴다. 코드 확인에 `{sharedCode}`를 보내면 세션 없이 `organizations`를 반환한다. 로그인과 등록 본문은 `{sharedCode, bureau, division, loginId}`이며 각각 코드와 소속을 다시 확인한다. 해당 소속에서 처음 사용하는 아이디로 로그인하면 세션 없이 `needsRegistration`과 `loginId`를 반환한다. 기존 계정을 연결할 때만 등록 본문에 `legacyCode`를 추가한다. 관리 API의 `{id}`는 화면에 표시하는 아이디와 구분되는 내부 식별자다.
