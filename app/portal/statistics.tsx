@@ -125,7 +125,8 @@ function Report({ stats: s, filter }: { stats: Stats; filter: string }) {
   const all = params.get('all') === '1';
   const label = dataPrefix ? '데모' : params.has('includeDemo') ? '데모 포함' : '';
   const scope = [!dataPrefix && (all ? '전체 심사국' : bureau), label, params.get('month') || '전체 기간', params.get('division'), params.get('examiner'),
-    modelText(params.get('model') || ''), params.get('cpc')].filter(Boolean).join(' · ');
+    modelText(params.get('model') || ''), params.get('modelVersion') && '모델 ' + params.get('modelVersion'),
+    params.get('promptVersion') && '프롬프트 ' + params.get('promptVersion'), params.get('cpc')].filter(Boolean).join(' · ');
   const tables = reportTables(s, all);
   return <div className="pp-stat-report">
     <div className="pp-head">
@@ -158,7 +159,10 @@ type FilterOptions = {
   months: string[]; divisions: string[]; examiners?: string[]; models: string[]; cpcs: string[];
 };
 
-const initialFilters = (demo: boolean) => ({ all: '', month: demo ? '' : currentOperationMonth(), division: '', examiner: '', model: '', cpc: '' });
+type VersionPair = { modelVersion: string; promptVersion: string };
+const initialFilters = (demo: boolean) => ({
+  all: '', month: demo ? '' : currentOperationMonth(), division: '', examiner: '', model: '', modelVersion: '', promptVersion: '', cpc: '',
+});
 type Filters = ReturnType<typeof initialFilters>;
 
 function statsQuery(filters: Partial<Filters>, combined: boolean) {
@@ -178,10 +182,17 @@ export function Statistics({ actor }: { actor: Actor }) {
   const combined = selection === 'combined';
   const [draft, setDraft] = useState(() => initialFilters(!!dataPrefix));
   const [filter, setFilter] = useState(() => statsQuery(draft, combined));
-  const { all, month, division } = draft;
+  const { all, month, division, model, modelVersion, examiner, cpc } = draft;
   const scope = statsQuery({ all, month, division }, combined);
   const options = useData<FilterOptions>(bureau, dataPrefix + '/stats/monthly?detail=filters' + (scope && '&' + scope), revision);
   const lists = options.data;
+  const versionQuery = statsQuery({ all, month, division, model, examiner, cpc }, combined);
+  const versions = useData<{ items: VersionPair[] }>(bureau, model
+    ? dataPrefix + '/stats/monthly?detail=versions&' + versionQuery : '', revision);
+  const pairs = versions.data?.items ?? [];
+  const modelVersions = [...new Set(pairs.map(p => p.modelVersion).filter(Boolean))];
+  const promptVersions = [...new Set(pairs.filter(p => !modelVersion || p.modelVersion === modelVersion)
+    .map(p => p.promptVersion).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   const { data, error } = useData<Stats>(bureau, dataPrefix + '/stats/monthly' + (filter && '?' + filter), revision);
   const admin = actor.role === 'admin';
   const apply = (next: string) => next === filter ? refresh() : setFilter(next);
@@ -189,16 +200,21 @@ export function Statistics({ actor }: { actor: Actor }) {
 
   function change(name: keyof Filters, value: string) {
     if (name === 'all' || name === 'month' || name === 'division') {
-      setDraft({ ...draft, division: '', examiner: '', model: '', cpc: '', [name]: value });
+      setDraft({ ...draft, division: '', examiner: '', model: '', modelVersion: '', promptVersion: '', cpc: '', [name]: value });
+    } else if (name === 'model' || name === 'examiner' || name === 'cpc') {
+      setDraft({ ...draft, modelVersion: '', promptVersion: '', [name]: value });
+    } else if (name === 'modelVersion') {
+      setDraft({ ...draft, modelVersion: value, promptVersion: '' });
     } else setDraft({ ...draft, [name]: value });
   }
 
   function picker(name: keyof Filters, label: string, values: string[] = [], format = (value: string) => value) {
     const selected = draft[name];
+    const noVersions = (name === 'modelVersion' || name === 'promptVersion') && !values.length;
     return <label>{label}
-      <select name={name} value={selected} disabled={busy || (!lists && name !== 'month')}
+      <select name={name} value={selected} disabled={busy || noVersions || (!lists && name !== 'month')}
         onChange={e => change(name, e.target.value)}>
-        <option value="">{name === 'month' ? '전체 기간' : '전체'}</option>
+        <option value="">{name === 'month' ? '전체 기간' : noVersions ? versions.data ? '버전 없음' : '조회 중' : '전체'}</option>
         {selected && !values.includes(selected) && <option value={selected}>{format(selected)}</option>}
         {values.map(value => <option key={value} value={value}>{format(value)}</option>)}
       </select>
@@ -220,10 +236,12 @@ export function Statistics({ actor }: { actor: Actor }) {
       {picker('division', '심사과', lists?.divisions)}
       {admin && picker('examiner', '심사관 ID', lists?.examiners)}
       {picker('model', 'AI 모델', lists?.models, modelText)}
+      {model && picker('modelVersion', '모델 버전', modelVersions)}
+      {model && picker('promptVersion', '프롬프트 버전', promptVersions)}
       {picker('cpc', 'CPC', lists?.cpcs)}
       <div className="pp-row"><button disabled={busy} className="pp-primary">조회</button><button type="reset" disabled={busy}>초기화</button></div>
     </form>
-    {(error || options.error) ? <div role="alert" className="pp-hint pp-alert">{problem(error || options.error)} <button onClick={refresh}>다시 시도</button></div>
+    {(error || options.error || versions.error) ? <div role="alert" className="pp-hint pp-alert">{problem(error || options.error || versions.error)} <button onClick={refresh}>다시 시도</button></div>
       : data ? <Report filter={filter} stats={data} /> : <div role="status" className="pp-wait">통계 집계 중</div>}
   </div>;
 }

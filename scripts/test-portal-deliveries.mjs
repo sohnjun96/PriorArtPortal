@@ -40,6 +40,47 @@ async function submitRequest(api, applicationNumber) {
   return api('/requests', 'POST', {lookupId:lookup.lookupId, claimSetId:lookup.claimSets[0].claimSetId});
 }
 
+const cases = '/admin/cases', references = '/admin/literature';
+const restricted = [cases, references, cases + '?detail=filters', references + '?detail=filters',
+  rootPath + '/cases', rootPath + '/literature'];
+async function checkAdminRecords(admin) {
+  const demos = await admin(cases + '?includeDemo=1');
+  assert.equal(demos.total,10);
+  assert.equal((await admin(cases)).total,0);
+  assert.equal((await admin(references)).total,0);
+  assert.equal((await admin(rootPath + '/cases?state=evaluated')).total,7);
+  const first = demos.items[0];
+  assert.ok(first.demo && first.jobs[0].documents===3 && first.jobs[0].author);
+  assert.equal((await admin(cases + '?includeDemo=1&q=' + first.applicationNumber.replaceAll('-',''))).total,1);
+  assert.equal((await admin(rootPath + '/cases?q=' + encodeURIComponent('H05B 47/10'))).total,2);
+  const choices = await admin(rootPath + '/literature?detail=filters');
+  assert.equal(choices.examiners.length,5);
+  assert.equal(choices.divisions.length,4);
+  const page1 = await admin(references + '?includeDemo=1&all=1');
+  const page2 = await admin(references + '?includeDemo=1&page=2');
+  assert.deepEqual([page1.total,page1.pages,page1.items.length,page2.items.length],[30,2,25,5]);
+  const docs = [...page1.items,...page2.items];
+  assert.equal(new Set(docs.map(r=>r.citationId)).size,30);
+  assert.ok(docs.every(r=>r.demo && r.author && r.version===1 && !r.reportMd));
+  assert.equal((await admin(rootPath + '/literature?kind=npl')).total,10);
+  assert.equal((await admin(rootPath + '/literature?state=waiting')).total,9);
+  assert.equal((await admin(rootPath + '/literature?state=cited')).total,docs.filter(r=>r.cited===1).length);
+  assert.equal((await admin(rootPath + '/literature?model=chatgpt&kind=patent')).total,10);
+  assert.equal((await admin(rootPath + '/literature?q=' + docs[0].documentNumber)).total,1);
+  assert.equal((await admin(rootPath + '/literature?q=' + encodeURIComponent('가상기술연구회'))).total,10);
+  assert.equal((await admin(rootPath + '/literature?month=2000-01')).total,0);
+  await admin(cases + '?state=missing','GET',undefined,400);
+  await admin(references + '?kind=invalid','GET',undefined,400);
+  await admin(cases + '?page=0','GET',undefined,400);
+  const options = await admin(rootPath + '/stats/monthly?detail=versions&model=chatgpt');
+  assert.deepEqual(options.items,[{modelVersion:'데모 v1',promptVersion:'청구항 요소별 검색'}]);
+  const version = new URLSearchParams({model:'chatgpt',...options.items[0]});
+  assert.equal((await admin(rootPath + '/stats/monthly?' + version)).requests,5);
+  assert.equal((await admin('/stats/monthly?' + version)).requests,0);
+  await admin('/stats/monthly?promptVersion=v2','GET',undefined,400);
+  console.log('Passed admin case details, paginated literature, evaluation filters and historical demo versions.');
+}
+
 async function checkCatalog(admin, worker) {
   const policyPath = '/admin/bureaus/' + encodeURIComponent('샘플') + '/policy';
   const policy = await admin(policyPath);
@@ -74,6 +115,14 @@ async function checkCatalog(admin, worker) {
   assert.equal((await admin('/stats/monthly?includeDemo=1&detail=filters')).examiners.length,7);
   assert.equal((await admin('/stats/monthly?includeDemo=1&examiner=' + encodeURIComponent('가상01'))).requests,2);
   assert.equal((await worker('/jobs')).items.length,4);
+  const version = '/stats/monthly?model=' + model;
+  assert.deepEqual((await admin(version + '&detail=versions')).items,[{modelVersion:'GPT-test',promptVersion:'v2'}]);
+  assert.equal((await admin(version + '&modelVersion=GPT-test')).requests,2);
+  assert.equal((await admin(version + '&promptVersion=v3')).requests,0);
+  const records = await admin(cases + '?state=pending&model=' + model);
+  assert.equal(records.total,2);
+  assert.ok(records.items.every(r => !r.demo && r.jobs.length === 2 && r.jobs.some(j => j.promptVersion === 'v2')));
+  assert.equal((await admin(cases + '?includeDemo=1')).total,12);
   for (const job of other.jobs) {
     const path = '/jobs/' + job.jobId;
     const registered = job.model === model;
@@ -92,7 +141,35 @@ async function checkCatalog(admin, worker) {
   }
   const stats = await admin('/stats/monthly');
   assert.equal(stats.versions.find(v => v.model===model).methodVersion,'v2');
+  const query = version + '&includeDemo=1&modelVersion=GPT-test&promptVersion=v2';
+  const summary = await admin(query);
+  assert.deepEqual([summary.requests,summary.jobs,summary.delivered,summary.complete],[2,2,1,1]);
+  assert.equal((await admin(query + '&detail=applications')).items.filter(r => r.promptVersion==='v2').length,2);
+  assert.equal((await admin(query + '&summary=1')).requests,2);
+  assert.equal((await admin(version + '&modelVersion=GPT-test&promptVersion=v1')).requests,0);
+  assert.equal((await admin(cases + '?state=evaluated')).total,1);
+  assert.equal((await admin(references + '?includeDemo=1')).total,30);
   assert.equal((await admin('/stats/monthly?includeDemo=1')).complete,9);
+  const job = mine.jobs[0];
+  const path = '/jobs/' + job.jobId;
+  const {leaseId} = await worker(path + '/claim','POST',{});
+  const payload = {model:job.model,claimSetId:job.claimSetId,shortfallReason:'검증용',
+    citations:[{rank:1,kind:'npl',title:'이전 문헌'}]};
+  const receipt = await worker(path + '/results','POST',{leaseId,payload});
+  assert.equal((await admin(references)).items[0].referenceTitle,'이전 문헌');
+  await worker('/results/' + receipt.resultId,'PUT',{version:1,payload:{...payload,
+    citations:[{rank:1,kind:'npl',title:'수정 문헌'}]}});
+  const latest = await admin(references + '?state=waiting');
+  assert.equal(latest.total,1);
+  assert.equal(latest.items[0].version,2);
+  assert.equal(latest.items[0].referenceTitle,'수정 문헌');
+  assert.equal((await admin(references + '?q=' + encodeURIComponent('이전 문헌'))).total,0);
+  assert.equal((await admin(cases + '?state=partial')).total,1);
+  const withdrawn = await submitRequest(examiner,'10-2024-8100003');
+  await examiner('/requests/' + withdrawn.requestId + '/cancel','POST',{});
+  assert.equal((await admin(cases + '?state=cancelled')).items[0].requestId,withdrawn.requestId);
+  assert.equal((await admin('/stats/monthly')).requests,2);
+  console.log('Passed current-revision literature, partial delivery and cancelled case checks.');
   console.log('Passed mixed lists, owner isolation, filtered statistics, dated prompt snapshots and automatic delivery metadata.');
 }
 
@@ -127,16 +204,17 @@ try {
   assert.equal((await admin(summary + '?detail=applications')).items.length, 10);
   assert.equal((await admin(summary + '?detail=filters')).examiners.length, 5);
   const result = '/results/' + items[0].jobs[0].resultId;
+  await checkAdminRecords(admin);
   for (const role of ['examiner','frontier']) {
     const other = client();
     await other('/auth/login','POST',{sampleRole:role});
-    for (const path of [listPath, summary, combined, mixedStats, rootPath + result, rootPath + result + '/download'])
+    for (const path of [listPath, summary, combined, mixedStats, ...restricted, rootPath + result, rootPath + result + '/download'])
       await other(path,'GET',undefined,403);
     await other(rootPath + result + '/evaluation','PUT',{},403);
   }
   const {key} = await admin('/me/api-keys','POST',undefined,201);
   const worker = client(key);
-  for (const path of [listPath,combined,mixedStats]) await worker(path,'GET',undefined,403);
+  for (const path of [listPath,combined,mixedStats,...restricted]) await worker(path,'GET',undefined,403);
   await admin(result,'GET',undefined,404);
   await admin(result + '/evaluation','PUT',{},404);
   await admin(rootPath + result,'PUT',{},404);

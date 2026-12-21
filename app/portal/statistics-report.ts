@@ -19,7 +19,7 @@ export type Stats = Progress & {
 };
 export type Applications = { page: number; hasMore: boolean; items: (Count & {
   applicationNumber: string; requestedAt: string; model: string; examiner: string; bureau: string; division: string;
-  evaluated: number; state: string; documents: number;
+  evaluated: number; state: string; documents: number; modelVersion: string; promptVersion: string;
 })[] };
 export type Row = (string | number)[];
 export type Table = { name: string; columns: string[]; rows: Row[]; total?: Row };
@@ -90,9 +90,9 @@ const jobNames: Record<string,string> = { queued: '조사 대기', in_progress: 
 export function applicationTable(items: Applications['items']): Table {
   return {
     name: '출원별 AI 문헌 평가',
-    columns: ['출원번호', '의뢰 일시', '심사국', '심사과', '심사관 ID', '모델', '상태', '문헌 수', '인용 수', '확정분 인용률', '평균 점수'],
+    columns: ['출원번호', '의뢰 일시', '심사국', '심사과', '심사관 ID', '모델', '모델 버전', '프롬프트 버전', '상태', '문헌 수', '인용 수', '확정분 인용률', '평균 점수'],
     rows: items.map(r => [numberText(r.applicationNumber), timeText(r.requestedAt), r.bureau, r.division, r.examiner,
-      modelText(r.model), r.evaluated ? '평가 완료' : jobNames[r.state] ?? r.state, r.documents,
+      modelText(r.model), r.modelVersion || '—', r.promptVersion || '—', r.evaluated ? '평가 완료' : jobNames[r.state] ?? r.state, r.documents,
       r.confirmed ? r.cited : '—', percent(r.cited, r.confirmed), decimal(r.avgScore, '점')]),
   };
 }

@@ -8,12 +8,8 @@ import { call, Heading, modelText, problem, useData, usePortal } from './common'
 import { OperationsSummary } from './statistics';
 import type { Go, Organization } from './types';
 
-const sections = [
-  { id: 'examiners', label: '심사관 관리', icon: 'users' },
-  { id: 'models', label: 'AI 종류', icon: 'cpu' },
-  { id: 'limits', label: '운영 기준', icon: 'clipboard-list' },
-] as const;
-type Section = typeof sections[number]['id'];
+const sections = { examiners: '심사관 관리', models: 'AI 모델과 프롬프트 버전 관리', admin: '운영 관리' } as const;
+type Section = keyof typeof sections;
 type PolicyProps = { policy: Policy; save: (next: Policy) => Promise<unknown>; target: string };
 type Model = { name: string; active: boolean };
 
@@ -212,46 +208,27 @@ function PolicyPanel({ target, section }: { target: string; section: Section }) 
   return <Panel policy={data} target={target} save={next => call(target, path, 'PUT', next)} />;
 }
 
-export function Administration({ go }: { go: Go }) {
+export function Administration({ go, section }: { go: Go; section: Section }) {
   const { bureau, refresh, busy } = usePortal();
-  const [section, setSection] = useState<Section>('examiners');
   const [target, setTarget] = useState(bureau);
   const [attempt, retry] = useState(0);
   const { data, error } = useData<{ items: Organization[] }>(bureau, '/organizations', attempt);
   const reload = () => error ? retry(n => n + 1) : refresh();
   return <>
-    <Heading title="운영 관리">
-      <button type="button" className="pp-small" disabled={busy} onClick={reload}>
-        <AppIcon name="refresh" size={18} />새로고침
-      </button>
-    </Heading>
-    <div className="pp-admin-menu">
-      <div className="pp-admin-tabs" role="tablist" aria-label="운영 관리 항목">
-        {sections.map(({ id, icon, label }, index) => <button type="button" role="tab" key={id} id={'tab-' + id}
-          disabled={busy} aria-selected={section === id} tabIndex={section === id ? 0 : -1} aria-controls={'panel-' + id}
-          onKeyDown={e => {
-            const count = sections.length;
-            const next = e.key === 'ArrowRight' ? (index + 1) % count : e.key === 'ArrowLeft' ? (index + count - 1) % count
-              : e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : -1;
-            if (next < 0) return;
-            e.preventDefault();
-            setSection(sections[next].id);
-            e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
-          }}
-          onClick={() => setSection(id)}><AppIcon name={icon} size={20} />{label}</button>)}
+    <Heading title={sections[section]}>
+      <div className="pp-row">
+        {section !== 'examiners' && data && data.items.length > 1 &&
+          <select aria-label="적용 심사국" value={target} disabled={busy} onChange={e => setTarget(e.target.value)}>
+            {data.items.map(o => <option key={o.bureau}>{o.bureau}</option>)}
+          </select>}
+        <button type="button" className="pp-small" disabled={busy} onClick={reload}>
+          <AppIcon name="refresh" size={18} />새로고침
+        </button>
       </div>
-      {section !== 'examiners' && data && data.items.length > 1 &&
-        <select aria-label="적용 심사국" value={target} disabled={busy} onChange={e => setTarget(e.target.value)}>
-          {data.items.map(o => <option key={o.bureau}>{o.bureau}</option>)}
-        </select>}
-    </div>
-    {sections.map(({ id }) => <div key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id} hidden={id !== section}>
-      {id === section && <>
-        {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={reload}>다시 시도</button></div>
-          : !data ? <div className="pp-wait" role="status">불러오는 중</div>
-          : section === 'examiners' ? <Examiners orgs={data.items} /> : <PolicyPanel section={section} target={target} />}
-        {section === 'limits' && <OperationsSummary go={go} bureau={target} />}
-      </>}
-    </div>)}
+    </Heading>
+    {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={reload}>다시 시도</button></div>
+      : !data ? <div className="pp-wait" role="status">불러오는 중</div>
+      : section === 'examiners' ? <Examiners orgs={data.items} /> : <PolicyPanel section={section} target={target} />}
+    {section === 'admin' && <OperationsSummary go={go} bureau={target} />}
   </>;
 }

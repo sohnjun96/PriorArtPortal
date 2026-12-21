@@ -37,7 +37,7 @@ function CitationInfo({ citation: c }: { citation: Citation }) {
   </header>;
 }
 
-function Document({ result, citation }: { result: Result; citation?: Citation }) {
+export function ReportDocument({ result, citation }: { result: Result; citation?: Citation }) {
   const { dataPrefix } = usePortal();
   const { payload, resultId, version } = result;
   const part = citation ? 'citation&rank=' + citation.rank : 'overall';
@@ -200,7 +200,7 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
       </nav>}
       <div className="pp-reader-main" aria-live="polite">
         {page === 'summary' ? <Scores citations={citations} ratings={ratings} select={select} />
-          : <Document key={page} result={result} citation={selected} />}
+          : <ReportDocument key={page} result={result} citation={selected} />}
         {!citations.length && <section className="pp-reader-reason">
           <h2>선행기술 0건</h2>
           {shortfallReason && <p>{shortfallReason}</p>}

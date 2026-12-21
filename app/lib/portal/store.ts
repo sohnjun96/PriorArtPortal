@@ -16,7 +16,7 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
   const includeDemo = query.get('includeDemo') === '1';
   if (demo || includeDemo) {
     if (!admin || actor.via !== 'session') throw new PortalError(403, '관리자만 사용할 수 있습니다.', 'FORBIDDEN');
-    if (includeDemo) allow(method === 'GET' && (path === '/requests' || path === '/stats/monthly'));
+    if (includeDemo) allow(method === 'GET' && ['/requests','/stats/monthly','/admin/cases','/admin/literature'].includes(path));
     if (demo) bureau = demoBureau;
   }
   const staff = admin || actor.frontierBureaus.includes(bureau);
@@ -81,6 +81,13 @@ export type JobRow = {
   claim_id:string; reference_date:string; targets:string; notes:string; created:string; policy:string;
   state:string; assignee:string|null; lease:string|null; failure:string|null;
   result_id:string|null; version:number; revision:number; evaluated:number;
+};
+// A result carries its recorded versions. Until delivery, use only the request's frozen policy for this job.
+export const versionSql = {
+  model: `coalesce(s.model_version,(SELECT json_extract(p.value,'$.modelVersion') FROM json_each(r.policy,'$.prompts') p
+    WHERE json_extract(p.value,'$.model')=j.model LIMIT 1),'')`,
+  prompt: `coalesce(s.method_version,(SELECT json_extract(p.value,'$.version') FROM json_each(r.policy,'$.prompts') p
+    WHERE json_extract(p.value,'$.model')=j.model LIMIT 1),'')`,
 };
 export const jobSelect = `SELECT j.*,r.number,r.title,r.owner,r.bureau,r.division,r.claim_id,
   r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label,

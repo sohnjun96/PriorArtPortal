@@ -1,8 +1,22 @@
 import { integer, iso, required, value } from './common';
 import { PUBLIC_BUREAUS } from '@/app/lib/bureaus';
-import type { Ctx } from './store';
+import { versionSql, type Ctx } from './store';
 
-const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
+export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
+
+export function reportScope(c:Ctx) {
+  const all = c.query.get('all') === '1';
+  if (all) c.allow(c.admin);
+  const bureaus = all && c.bureau!=='샘플' && !c.demo ? [...PUBLIC_BUREAUS] : [c.bureau];
+  if (c.includeDemo) bureaus.push(c.demoBureau);
+  const month = value(c.query.get('month'),7,true);
+  if (month) required(/^\d{4}-(0[1-9]|1[0-2])$/.test(month),'의뢰월을 확인해 주세요.');
+  const division = value(c.query.get('division'),200,true);
+  if (c.query.get('examiner')) c.allow(c.admin);
+  const filters = [bureaus.length > 1 ? 'r.bureau IN (SELECT value FROM json_each(?))' : 'r.bureau=?'];
+  const args = [bureaus.length > 1 ? JSON.stringify(bureaus) : c.bureau];
+  return { filters, args, month, division };
+}
 
 // Each list depends only on the selectors above it. A filtered report must not hide its alternatives.
 async function filterOptions(c:Ctx, scope:string, scopeArgs:string[], month:string | null, division:string) {
@@ -26,26 +40,19 @@ async function filterOptions(c:Ctx, scope:string, scopeArgs:string[], month:stri
 
 export async function monthlyStats(c:Ctx) {
   c.allow(c.staff);
-  const all = c.query.get('all') === '1';
-  if (all) c.allow(c.admin);
-  const args: string[] = [], filters = ['r.cancelled IS NULL'];
-  const bureaus = all && c.bureau!=='샘플' && !c.demo ? [...PUBLIC_BUREAUS] : [c.bureau];
-  if (c.includeDemo) bureaus.push(c.demoBureau);
-  if (bureaus.length > 1) {
-    filters.push('r.bureau IN (SELECT value FROM json_each(?))');
-    args.push(JSON.stringify(bureaus));
-  }
-  else { filters.push('r.bureau=?'); args.push(c.bureau); }
-  const month = c.query.get('month');
-  if (month) required(/^\d{4}-(0[1-9]|1[0-2])$/.test(month),'의뢰월을 확인해 주세요.');
-  const division = value(c.query.get('division'),200,true);
-  if (c.query.get('examiner')) c.allow(c.admin);
+  const { filters, args, month, division } = reportScope(c);
+  filters.push('r.cancelled IS NULL');
   if (c.query.get('detail') === 'filters') return filterOptions(c, filters.join(' AND '), args, month, division);
   if (month) {
     filters.push(requestMonth + '=?'); args.push(month);
   }
   if (division) { filters.push('r.division=?'); args.push(division); }
-  if (c.query.get('model')) { filters.push('j.model=?'); args.push(value(c.query.get('model'))); }
+  const model = value(c.query.get('model'), 40, true);
+  const modelVersion = value(c.query.get('modelVersion'), 120, true);
+  const promptVersion = value(c.query.get('promptVersion'), 120, true);
+  const versionsOnly = c.query.get('detail') === 'versions';
+  required(model || !(versionsOnly || modelVersion || promptVersion), 'AI 모델을 먼저 선택해 주세요.');
+  if (model) { filters.push('j.model=?'); args.push(model); }
   if (c.query.get('examiner')) {
     filters.push('coalesce((SELECT login_id FROM portal_org_logins WHERE user_id=r.owner),r.owner)=?');
     args.push(value(c.query.get('examiner')).normalize('NFKC').toLowerCase());
@@ -56,11 +63,20 @@ export async function monthlyStats(c:Ctx) {
     filters.push(`EXISTS(SELECT 1 FROM json_each(r.cpc) WHERE ${match})`);
     args.push(value(c.query.get('cpc')));
   }
+  if (versionsOnly) {
+    const items = await c.all<{ modelVersion:string; promptVersion:string }>(
+      `SELECT DISTINCT ${versionSql.model} AS modelVersion,${versionSql.prompt} AS promptVersion
+       FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id LEFT JOIN portal_results s ON s.id=j.result_id
+       WHERE ${filters.join(' AND ')} ORDER BY modelVersion COLLATE NOCASE,promptVersion COLLATE NOCASE`, ...args);
+    return { items };
+  }
+  if (modelVersion) { filters.push(versionSql.model + '=?'); args.push(modelVersion); }
+  if (promptVersion) { filters.push(versionSql.prompt + '=?'); args.push(promptVersion); }
   const asOf = iso();
   const base = `WITH jobs AS (
     SELECT r.id AS request_id,r.owner,r.bureau,r.division,r.number,r.created,j.id,j.model,j.state,j.result_id,
       e.result_id IS NOT NULL AS evaluated,
-      (julianday(s.delivered)-julianday(r.created))*24 AS hours,s.model_version,s.method_version
+      (julianday(s.delivered)-julianday(r.created))*24 AS hours,${versionSql.model} AS model_version,${versionSql.prompt} AS method_version
     FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id
     LEFT JOIN portal_results s ON s.id=j.result_id LEFT JOIN portal_evaluations e ON e.result_id=j.result_id
     WHERE ${filters.join(' AND ')}
@@ -75,6 +91,7 @@ export async function monthlyStats(c:Ctx) {
         SELECT * FROM jobs ORDER BY created DESC,request_id,model LIMIT ? OFFSET ?
       )
       SELECT j.number AS applicationNumber,j.bureau,j.division,j.created AS requestedAt,j.model,
+        j.model_version AS modelVersion,j.method_version AS promptVersion,
         coalesce(l.login_id,j.owner) AS examiner,j.evaluated,
         j.state,
         COUNT(a.id) AS documents,${counts}

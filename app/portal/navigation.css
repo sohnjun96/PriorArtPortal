@@ -43,7 +43,15 @@
   text-align: left;
   text-decoration: none;
 }
-.pp .pp-nav-item .app-icon { color: var(--krds-gray-60); }
+.pp .pp-nav-item .app-icon { color: var(--krds-gray-60); flex: none; }
+.pp .pp-nav-item[data-section=cases] { margin-top: 12px; position: relative; }
+.pp .pp-nav-item[data-section=cases]::before { content: ''; position: absolute; inset: -9px 8px auto; border-top: 1px solid var(--pp-line); }
+.pp .pp-nav-item[data-section=models] { letter-spacing: -.45px; word-break: keep-all; }
+@media (max-height: 910px) {
+  .pp .pp-sidebar:has([data-section=cases]) { padding-block: 20px 16px; }
+  .pp .pp-nav:has([data-section=cases]) { gap: 3px; margin-block: 18px; }
+  .pp .pp-nav:has([data-section=cases]) .pp-nav-item { min-height: 44px; padding-block: 9px; }
+}
 .pp .pp-nav .pp-nav-item:hover:not(:disabled), .pp .pp-nav-item[aria-current] {
   color: var(--krds-primary-70);
   background: var(--krds-primary-5);

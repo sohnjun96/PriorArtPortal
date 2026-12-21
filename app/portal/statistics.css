@@ -11,6 +11,8 @@
 .pp .pp-stat > .pp-tools { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)) auto; gap: 12px; }
 .pp .pp-stat > .pp-tools:has([name=examiner]) { grid-template-columns: repeat(5,minmax(0,1fr)) auto; }
 .pp .pp-stat > .pp-tools:has([name=all]) { grid-template-columns: 0.9fr 1fr 1.3fr 1fr 1fr 1.1fr auto; }
+.pp .pp-stat > .pp-tools:has([name=modelVersion]) { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.pp .pp-stat > .pp-tools:has([name=modelVersion]) .pp-row { grid-column-end: -1; }
 .pp .pp-stat .pp-tools label { font-size: 15px; }
 .pp .pp-stat .pp-tools select { padding-inline: 10px; font-size: 16px; text-overflow: ellipsis; }
 .pp .pp-stat .pp-tools .pp-row { gap: 8px; justify-content: flex-end; }
@@ -39,6 +41,7 @@
 .pp .pp-stat-switch button[aria-pressed=true] { color: var(--krds-primary-70); border-color: var(--krds-primary-50); background: var(--pp-light); font-weight: 700; }
 @container (max-width: 1140px) {
   .pp .pp-stat > .pp-tools:has([name=examiner]) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .pp .pp-stat > .pp-tools:has([name=modelVersion]) { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .pp .pp-stat > .pp-tools:has([name=all]) .pp-row { grid-column: 1 / -1; }
 }
 @container (max-width: 1010px) {

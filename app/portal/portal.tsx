@@ -9,6 +9,7 @@ import { ApiError, call, PortalContext, problem, useData, type DataScope } from 
 import type { Actor, View } from './types';
 import { Accounts, Profile } from './management';
 import { Administration } from './administration';
+import { AdminRecords } from './admin-records';
 import { Statistics } from './statistics';
 import { Jobs, NewRequest, Requests } from './workspace';
 import { Deliver } from './reports';
@@ -36,7 +37,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   const view = selection ?? defaultView(actor, bureau);
   const [chosenScope, setScope] = useState<DataScope>('combined');
   const scope = actor?.role === 'admin' ? chosenScope : 'real';
-  const demo = view.page === 'read' ? view.demo : (view.page === 'requests' || view.page === 'stats') && scope === 'demo';
+  const demo = view.page === 'read' ? view.demo : ['requests','stats','cases','literature'].includes(view.page) && scope === 'demo';
   const dataPrefix = actor?.role === 'admin' && demo ? '/admin/deliveries' : '';
   useEffect(() => {
     if (destination) window.location.replace(destination);
@@ -124,7 +125,11 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'read': page = <Read key={view.resultId} view={view} go={go} />; break;
       case 'deliver': page = <Deliver view={view} go={go} />; break;
       case 'stats': page = <Statistics key={scope} actor={actor} />; break;
-      case 'admin': page = <Administration go={go} />; break;
+      case 'models':
+      case 'examiners':
+      case 'admin': page = actor.role === 'admin' && <Administration section={view.page} go={go} />; break;
+      case 'cases':
+      case 'literature': page = actor.role === 'admin' && <AdminRecords key={view.page + scope} section={view.page} />; break;
       case 'keys': page = <Accounts />; break;
       case 'profile': page = <Profile actor={actor} reload={reload} />; break;
       default: page = <Requests key={scope} go={go} actor={actor} />;
@@ -135,7 +140,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
-        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin'].includes(view.page) &&
+        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin','models','examiners'].includes(view.page) &&
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
       </main>

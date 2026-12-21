@@ -7,6 +7,7 @@ import { lookup, createRequest, requests, cancelRequest, policyEndpoint } from '
 import { changeJob, jobRoute, listJobs } from '@/app/lib/portal/jobs';
 import { deliver, resultRoute } from '@/app/lib/portal/results';
 import { monthlyStats } from '@/app/lib/portal/stats';
+import { adminRecords } from '@/app/lib/portal/admin-records';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,6 +57,8 @@ async function route(request:Request) {
   if (!actor) throw new PortalError(401,'로그인해 주세요.','UNAUTHENTICATED');
   await initPortal(db);
   const c = context(db,actor,bureau,request,path,body);
+  const records = /^\/admin\/(?:deliveries\/)?(cases|literature)$/.exec(path);
+  if (method==='GET' && records) return adminRecords(c, records[1] === 'literature');
   if (c.demo) {
     if (method==='GET' && path==='/admin/deliveries/requests') return requests(c);
     if (method==='GET' && path==='/admin/deliveries/stats/monthly') return monthlyStats(c);
