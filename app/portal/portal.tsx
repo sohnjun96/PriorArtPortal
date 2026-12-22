@@ -125,7 +125,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'read': page = <Read key={view.resultId} view={view} go={go} />; break;
       case 'deliver': page = <Deliver view={view} go={go} />; break;
       case 'stats': page = <Statistics key={scope} actor={actor} />; break;
-      case 'models':
+      case 'models': page = actor.role === 'admin' && <Administration section="models" go={go} promptModel={view.promptModel} />; break;
       case 'examiners':
       case 'admin': page = actor.role === 'admin' && <Administration section={view.page} go={go} />; break;
       case 'cases':

@@ -33,11 +33,14 @@ export function OperationsSummary({ go, bureau }: { go: Go; bureau: string }) {
 
 function Grid({ table }: { table: Table }) {
   if (!table.rows.length) return <Empty>집계할 자료가 없습니다.</Empty>;
+  const styles = table.columns.map(name =>
+    ['심사과', '심사관 ID', 'AI 모델', '비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(name) ? 'pp-stat-label'
+      : ['의뢰 활용률', '확정분 인용률', '완료율'].includes(name) ? 'pp-stat-rate' : undefined);
   const cells = (row: (string | number)[]) => row.map((value,i) =>
-    i === 0 ? <th key={i} scope="row">{value}</th> : <td key={i}>{value}</td>);
+    i === 0 ? <th key={i} scope="row">{value}</th> : <td key={i} className={value === '—' ? 'pp-stat-none' : styles[i]}>{value}</td>);
   return <div className="pp-table" role="region" aria-label={table.name} tabIndex={0}>
     <table>
-      <thead><tr>{table.columns.map(col => <th key={col} scope="col">{col}</th>)}</tr></thead>
+      <thead><tr>{table.columns.map((col, i) => <th key={col} className={styles[i]} scope="col">{col}</th>)}</tr></thead>
       <tbody>{table.rows.map((row,i) => <tr key={i}>{cells(row)}</tr>)}</tbody>
       {table.total && table.rows.length > 1 && <tfoot><tr>{cells(table.total)}</tr></tfoot>}
     </table>
@@ -96,7 +99,8 @@ function exportCsv(table: Table, label: string) {
 }
 
 const detailLabels = {
-  accounts: '심사관별', applications: '출원별', models: '모델별', versions: '버전별', paired: '모델 비교', ranks: '문헌 순위별',
+  versions: '프롬프트 버전별', paired: '동일 의뢰 비교', groups: '심사과별', accounts: '심사관별',
+  applications: '출원별', models: 'AI 작업 현황', distribution: '점수 분포', ranks: '문헌 순위별',
 };
 type Detail = keyof typeof detailLabels;
 
@@ -105,28 +109,31 @@ function Report({ stats: s, filter, all, label, detail, onSelect }: {
 }) {
   if (!s.requests) return <Empty>조건에 맞는 의뢰가 없습니다.</Empty>;
   const tables = reportTables(s, all, 'screen');
-  const overview = [tables.groups, tables.performance, ...(s.models.some(m => m.ratings) ? [tables.distribution] : [])]
-    .filter(table => table.rows.length);
-  const tabs = (Object.keys(detailLabels) as Detail[]).filter(key => key === 'applications' ? !!s.accounts : tables[key].rows.length);
+  const tabs = (Object.keys(detailLabels) as Detail[]).filter(key => {
+    if (key === 'applications') return !!s.accounts;
+    if (key === 'versions') return s.versions.some(v => v.modelVersion || v.methodVersion);
+    if (key === 'distribution') return s.models.some(m => m.ratings);
+    return tables[key].rows.length > 0;
+  });
   const active = tabs.includes(detail) ? detail : tabs[0];
   return <div className="pp-stat-report">
     <Metrics stats={s} />
-    <div className="pp-stat-overview">
-      {overview.map(table => <section className="pp-stat-panel" key={table.name}>
-        <header><h2>{table.name}</h2></header>
-        <Grid table={table} />
-      </section>)}
-    </div>
+    <section className="pp-stat-panel pp-stat-performance">
+      <header className="pp-head">
+        <h2>{tables.performance.name}</h2>
+        <button className="pp-small" aria-label="모델별 검색 성과 CSV 저장"
+          onClick={() => exportCsv(reportTables(s, all).models, label)}>CSV 저장</button>
+      </header>
+      <Grid table={tables.performance} />
+    </section>
     {active && <section className="pp-stat-panel pp-stat-detail" aria-label="상세 통계">
       <header className="pp-head">
         <h2 className="pp-stat-print">{active === 'applications' ? '출원별 AI 문헌 평가' : tables[active].name}</h2>
         <div className="pp-stat-tabs" role="group" aria-label="상세 통계 보기">
           {tabs.map(key => <button key={key} aria-pressed={active === key} onClick={() => onSelect(key)}>{detailLabels[key]}</button>)}
         </div>
-        {active === 'models' && <button className="pp-small" aria-label="모델별 검색 성과 CSV 저장"
-          onClick={() => exportCsv(tables.models, label)}>CSV 저장</button>}
       </header>
-      {active === 'applications' ? <ApplicationDetails filter={filter} all={all} /> : <Grid table={tables[active]} />}
+      {active === 'applications' ? <ApplicationDetails key={filter} filter={filter} all={all} /> : <Grid key={active} table={tables[active]} />}
     </section>}
   </div>;
 }
@@ -157,7 +164,7 @@ export function Statistics({ actor }: { actor: Actor }) {
   const { bureau, busy, revision, refresh, run, dataPrefix, scope: selection } = usePortal();
   const combined = selection === 'combined';
   const [filters, setFilters] = useState(() => initialFilters(!!dataPrefix));
-  const [detail, setDetail] = useState<Detail>('accounts');
+  const [detail, setDetail] = useState<Detail>('versions');
   const filter = statsQuery(filters, combined);
   const { all, month, division, model, modelVersion, examiner, cpc } = filters;
   const choices = statsQuery({ all, month, division }, combined);

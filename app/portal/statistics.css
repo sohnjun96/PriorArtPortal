@@ -6,7 +6,7 @@
 .pp .pp-stat .pp-tools label { font-size: 14px; gap: 4px; }
 .pp .pp-stat .pp-tools :is(select, button) { min-height: 42px; padding: 7px 10px; font-size: 16px; text-overflow: ellipsis; }
 .pp .pp-stat .pp-tools button { padding-inline: 16px; }
-.pp .pp-stat-metrics, .pp .pp-stat-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0; }
+.pp .pp-stat-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0; }
 .pp .pp-stat-metrics > div, .pp .pp-stat-panel { background: white; border: 1px solid var(--pp-line); border-radius: 12px; min-width: 0; }
 .pp .pp-stat-metrics > div { padding: 16px 20px; }
 .pp .pp-stat-metrics dt { font-size: 15px; font-weight: 500; color: var(--krds-gray-70); }
@@ -16,33 +16,30 @@
 .pp .pp-operation > .pp-head { margin-bottom: 12px; }
 .pp .pp-operation h2 { font-size: 21px; }
 .pp .pp-operation h2 small { margin-left: 6px; }
-.pp .pp-stat-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-.pp .pp-stat-overview:has(> :nth-child(3)) { grid-template-columns: 1.15fr 1.12fr 1fr; }
-.pp .pp-stat-overview > :only-child { grid-column: 1 / -1; }
 .pp .pp-stat-panel { overflow: hidden; }
-.pp .pp-stat-panel > header { padding: 14px 18px; border-bottom: 1px solid var(--krds-gray-10); }
+.pp .pp-stat-panel > header { padding: 10px 18px; align-items: center; border-bottom: 1px solid var(--krds-gray-10); }
 .pp .pp-stat-panel h2 { font-size: 18px; }
 .pp .pp-stat-panel .pp-table { max-height: 500px; overflow: auto; font-variant-numeric: tabular-nums; }
 .pp .pp-stat-panel table { table-layout: auto; }
 .pp .pp-stat-panel .pp-table:focus-visible { outline-offset: -3px; }
-.pp .pp-stat-panel .pp-table :is(td, th) { padding: 11px 14px; border-color: var(--krds-gray-10); }
-.pp .pp-stat-panel .pp-table th { background: white; color: inherit; font-weight: 500; }
+.pp .pp-stat-panel .pp-table :is(td, th) { padding: 12px 16px; border-color: var(--krds-gray-10); }
+.pp .pp-stat-panel .pp-table th { background: white; color: inherit; font-weight: 600; }
+.pp .pp-stat-panel .pp-table .pp-stat-label { text-align: left; }
+.pp .pp-stat-panel .pp-table :is(tbody th, td.pp-stat-label) { min-width: 100px; max-width: 250px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.pp .pp-stat-panel .pp-table td.pp-stat-none { color: var(--pp-muted); }
+.pp .pp-stat-panel .pp-table td.pp-stat-rate { color: var(--pp-blue); font-weight: 700; }
+.pp .pp-stat-performance .pp-table :is(tbody,tfoot) :is(td, th) { font-size: 16px; }
 .pp .pp-stat-panel .pp-table :is(thead, tfoot) :is(td, th) { background: var(--krds-gray-5); font-weight: 700; }
 .pp .pp-stat-panel .pp-table thead th { position: sticky; top: 0; color: var(--krds-gray-70); }
-.pp .pp-stat-panel .pp-table tfoot :is(td,th) { border-top: 1px solid var(--pp-line); border-bottom: none; }
-.pp .pp-stat-overview .pp-table { max-height: 304px; }
-.pp .pp-stat-overview .pp-table :is(td, th) { padding: 10px 6px; font-size: 14px; }
-.pp .pp-stat-overview .pp-table :is(td, th):first-child { padding-left: 16px; }
-.pp .pp-stat-overview .pp-table tbody th { min-width: 82px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
-.pp .pp-stat-overview .pp-table :is(td, th):last-child { padding-right: 16px; }
+.pp .pp-stat-panel .pp-table tfoot :is(td,th) { border-top: 1px solid var(--pp-line); border-bottom: none; background: #f1f6fc; }
+.pp .pp-stat-performance .pp-table { max-height: 330px; }
 .pp .pp-stat-panel .pp-table tbody tr:hover > * { background: var(--pp-light); }
 .pp .pp-stat-panel .pp-pager { padding: 12px; }
 .pp .pp-stat-detail > header { padding: 0 16px; gap: 6px; }
-.pp .pp-stat-tabs { display: flex; flex-wrap: wrap; gap: 0 8px; }
-.pp .pp-stat-tabs button { min-height: 52px; font-size: 16px; padding: 10px 12px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--pp-muted); }
+.pp .pp-stat-tabs { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.pp .pp-stat-tabs button { min-height: 52px; font-size: 16px; padding: 10px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--pp-muted); }
 .pp .pp-stat-tabs button[aria-pressed=true] { color: var(--pp-blue); border-bottom-color: currentColor; font-weight: 700; }
 .pp .pp-stat-tabs button:focus-visible { outline-offset: -4px; }
-.pp .pp-stat-detail > header > button { margin-block: 6px; }
 .pp .pp-stat-switch { display: flex; flex-wrap: wrap; gap: 6px; }
 .pp .pp-stat-switch button { border-color: var(--pp-line); border-radius: 6px; }
 .pp .pp-stat-switch button[aria-pressed=true] { color: var(--krds-primary-70); border-color: var(--krds-primary-50); background: var(--pp-light); font-weight: 700; }
@@ -50,10 +47,6 @@
   .pp .pp-stat > .pp-tools:has([name=modelVersion]) { grid-template-columns: repeat(4, minmax(0,1fr)); }
   .pp .pp-stat > .pp-tools:has([name=all]):has([name=modelVersion]) { grid-template-columns: repeat(5, minmax(0,1fr)); }
   .pp .pp-stat .pp-tools:has([name=all]) label:has([name=promptVersion]) { grid-column: span 2; }
-}
-@container (max-width: 1110px) {
-  .pp .pp-stat-overview:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .pp .pp-stat-overview > :first-child:nth-last-child(3) { grid-column: 1 / -1; }
 }
 @container (min-width: 741px) and (max-width: 995px) {
   .pp .pp-stat > .pp-tools:has([name=all]):not(:has([name=modelVersion])) { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -65,29 +58,32 @@
 @container (max-width: 980px) {
   .pp .pp-stat-metrics > div { padding: 14px 16px; }
   .pp .pp-stat-metrics dd { font-size: 24px; }
+  .pp .pp-stat-panel .pp-table :is(td, th) { padding-inline: 10px; }
+  .pp .pp-stat-tabs { gap: 0; }
+  .pp .pp-stat-tabs button { padding-inline: 8px; font-size: 15px; }
+  .pp .pp-stat-detail > header { padding-inline: 8px; }
 }
 @container (max-width: 740px) {
-  .pp .pp-stat-overview, .pp .pp-stat-overview:has(> :nth-child(3)) { grid-template-columns: minmax(0,1fr); }
   .pp .pp-stat-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
   .pp .pp-stat > .pp-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pp .pp-stat .pp-tools button:nth-child(odd) { grid-column: 1 / -1; }
-  .pp .pp-stat-tabs { gap: 0; }
-  .pp .pp-stat-tabs button { min-height: 44px; padding-inline: 9px; font-size: 15px; }
-  .pp .pp-stat-detail > header { padding-inline: 8px; }
+  .pp .pp-stat-tabs button { min-height: 44px; }
+  .pp .pp-stat-panel .pp-table tr th:first-child { position: sticky; left: 0; min-width: 116px; max-width: 132px; box-shadow: 1px 0 var(--krds-gray-10); }
+  .pp .pp-stat-panel .pp-table thead th { z-index: 1; }
+  .pp .pp-stat-panel .pp-table thead th:first-child { z-index: 2; }
+  .pp .pp-stat-panel .pp-table :is(td, th) { font-size: 14px; }
 }
 @container (max-width: 460px) {
-  .pp .pp-stat, .pp .pp-stat-report, .pp .pp-stat-overview { gap: 12px; }
-  .pp .pp-stat-metrics > div, .pp .pp-stat-overview header { padding: 12px; }
+  .pp .pp-stat, .pp .pp-stat-report { gap: 12px; }
+  .pp .pp-stat-metrics > div, .pp .pp-stat-performance header { padding: 12px; }
   .pp .pp-stat-metrics dt, .pp .pp-stat-metrics small, .pp .pp-stat-metrics > div:last-child small { font-size: 14px; }
   .pp .pp-stat-metrics dd { font-size: 22px; }
-  .pp .pp-stat-overview .pp-table :is(td, th) { padding-inline: 4px; font-size: 13px; }
-  .pp .pp-stat-overview .pp-table :is(td, th):first-child { padding-left: 10px; }
-  .pp .pp-stat-overview .pp-table :is(td, th):last-child { padding-right: 10px; }
+  .pp .pp-stat-tabs button { font-size: 14px; padding-inline: 6px; }
   .pp .pp-stat-switch button { padding-inline: 9px; font-size: 14px; }
   .pp .pp-stat .pp-tools select { padding-inline: 6px; font-size: 15px; }
 }
 @media print {
-  .pp-workspace:has(.pp-stat), .pp .pp-inner:has(.pp-stat), .pp .pp-stat, .pp .pp-stat-report, .pp .pp-stat-overview {
+  .pp-workspace:has(.pp-stat), .pp .pp-inner:has(.pp-stat), .pp .pp-stat, .pp .pp-stat-report {
     display: block; padding: 0; margin: 0; container-type: normal; background: white;
   }
   .pp-workspace:has(.pp-stat) :is(.pp-sidebar,.pp-mobile-header,.pp-drawer,.pp-tools,.pp-message,.pp-stat-tabs,button,.pp-stat-actions,.pp-pager,.pp-sample) { display: none !important; }

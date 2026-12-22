@@ -20,9 +20,20 @@ runInThisContext('(function(require,exports){' + reportModule + '\n})')(id => {
 function checkReport(stats, items) {
   const screen = report.reportTables(stats, false, 'screen');
   const full = report.reportTables(stats, false);
-  assert.deepEqual(screen.groups.total, ['전체', 10, 10, 7, '70.0%']);
-  assert.deepEqual(screen.accounts.total, ['전체', '5명', 10, 10, 7, '70.0%']);
-  assert.deepEqual(screen.performance.total, ['전체', 30, 10, '55.6%', '85.7%']);
+  assert.deepEqual(screen.groups.total, ['전체', 10, 10, 3, 7, '70.0%']);
+  assert.deepEqual(screen.accounts.total, ['전체', '5명', 10, 10, 3, 7, '70.0%']);
+  assert.deepEqual(screen.performance.total, ['전체', '85.7%', '55.6%', '3.43점', '6 / 7', '10 / 18', 21]);
+  assert.deepEqual(full.performance.total, ['전체', 30, 10, '55.6%', '85.7%']);
+  assert.equal(full.models.columns.length, 11);
+  for (const [index,row] of screen.versions.rows.entries()) {
+    const model = screen.performance.rows.find(m => m[0] === row[0]);
+    assert.deepEqual(row.slice(3,6), model.slice(1,4));
+    assert.deepEqual(full.versions.rows[index].slice(-2), row.slice(3,5));
+  }
+  assert.deepEqual(full.ranks.rows[0].slice(-2), screen.ranks.rows[0].slice(1,3));
+  assert.equal(stats.versions.reduce((sum, v) => sum + v.utilized, 0), 6);
+  const empty = report.reportTables({...stats, complete:0, utilized:0, models:[]},false,'screen');
+  assert.deepEqual(empty.performance.total, ['전체','—','—','—','—','—',0]);
   assert.deepEqual(screen.distribution.total, ['전체', 10, 7, 4, '3.43점']);
   assert.equal(full.distribution.total[1], '10 (47.6%)');
   assert.equal(full.accounts.columns.length, 8);
@@ -118,12 +129,13 @@ async function checkCatalog(admin, worker) {
   const policy = await admin(policyPath);
   const [model, second] = policy.models;
   const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0,10);
-  const current = {model,modelVersion:'GPT-test',version:'v2',description:'담당자용 설명',effectiveDate:today};
+  const current = {model,modelVersion:'GPT-test',version:'v2',description:'담당자용 설명',effectiveDate:today,content:'  샘플 검색 지시문\n두 번째 줄\n'};
   const earlier = {...current, version:'v1', modelVersion:'old', effectiveDate:'2020-01-01'};
   const scheduled = {...current, version:'v3', modelVersion:'next', effectiveDate:'2099-01-01'};
   for (const prompts of [
     null, [null], [current, {...earlier, version:'V2'}], [current, {...earlier, effectiveDate:today}],
     [{...current, effectiveDate:'2025-02-29'}], [{...current, model:'unknown'}], [{...current, modelVersion:''}],
+    [{...current,selected:true}, {...earlier,selected:true}], [{...current, selected:'false'}], [{...current, content:'a'.repeat(16001)}],
   ]) await admin(policyPath,'PUT',{...policy, prompts},400);
   const prompts = [scheduled, current, earlier, {...scheduled,model:second}, {...current,model:'Inactive'}];
   const saved = await admin(policyPath,'PUT',{...policy, prompts, inactiveModels:['Inactive']});
@@ -132,6 +144,8 @@ async function checkCatalog(admin, worker) {
   const mine = await submitRequest(admin,'10-2024-8100001');
   const examiner = client();
   await examiner('/auth/login','POST',{sampleRole:'examiner'});
+  await examiner(policyPath,'GET',undefined,403);
+  await examiner(policyPath,'PUT',limits,403);
   const other = await submitRequest(examiner,'10-2024-8100002');
   assert.ok(other.jobs.every(j => !j.prompt));
   assert.deepEqual(mine.jobs.map(j => j.prompt),[current, undefined]);
@@ -139,6 +153,10 @@ async function checkCatalog(admin, worker) {
   const all = await admin('/requests?includeDemo=1');
   assert.deepEqual([all.items.length,all.used,all.limit],[11,1,8]);
   assert.deepEqual(all.items.filter(r => !r.demo).map(r => r.requestId),[mine.requestId]);
+  const listed = all.items.find(r => !r.demo).jobs.find(j => j.model === model).prompt;
+  assert.equal(listed.version,'v2');
+  assert.ok(!('content' in listed));
+  assert.ok((await examiner('/requests')).items[0].jobs.every(j => !j.prompt));
   assert.equal((await examiner('/requests')).items.length,1);
   assert.equal((await admin('/stats/monthly')).requests,2);
   const combined = await admin('/stats/monthly?all=1&includeDemo=1');
@@ -175,8 +193,11 @@ async function checkCatalog(admin, worker) {
   assert.equal(stats.versions.find(v => v.model===model).methodVersion,'v2');
   // The examiner completed both jobs for one request. Count that request only once.
   const progress = report.reportTables(stats, false, 'screen');
-  assert.deepEqual(progress.groups.total, ['전체', 2, 1, 1, '50.0%']);
-  assert.deepEqual(progress.accounts.total.slice(2), [2, 1, 1, '50.0%']);
+  assert.deepEqual(progress.groups.total, ['전체', 2, 1, 0, 1, '50.0%']);
+  assert.deepEqual(progress.accounts.total.slice(2), [2, 1, 0, 1, '50.0%']);
+  assert.deepEqual(progress.performance.total, ['전체', '0.0%', '—', '—', '0 / 1', '—', 0]);
+  assert.equal(progress.paired.rows.length, 2);
+  assert.ok(progress.paired.rows.every(row => row[2] === '0.0%' && row[3] === '—'));
   const query = version + '&includeDemo=1&modelVersion=GPT-test&promptVersion=v2';
   const summary = await admin(query);
   assert.deepEqual([summary.requests,summary.jobs,summary.delivered,summary.complete],[2,2,1,1]);
@@ -207,6 +228,23 @@ async function checkCatalog(admin, worker) {
   assert.equal((await admin('/stats/monthly')).requests,2);
   console.log('Passed current-revision literature, partial delivery and cancelled case checks.');
   console.log('Passed mixed lists, owner isolation, filtered statistics, dated prompt snapshots and automatic delivery metadata.');
+
+  const manual = {...earlier, effectiveDate:'', content:'별도 버전'};
+  const draft = {...scheduled, effectiveDate:''};
+  const secondPrompt = {...current, model:second};
+  const reset = await admin(policyPath);
+  const pinned = await admin(policyPath,'PUT',{...reset,
+    prompts:[current,{...manual,selected:true},draft,{...secondPrompt, selected:true}]});
+  assert.deepEqual(await admin(policyPath), pinned);
+  await admin(policyPath,'PUT',reset,409);
+  const pinnedRequest = await submitRequest(admin,'10-2024-8100004');
+  assert.deepEqual(pinnedRequest.jobs.map(j => j.prompt), [manual,secondPrompt]);
+  await admin(policyPath,'PUT',{...pinned,prompts:[current, draft, {...manual,selected:false}, {...scheduled,model:second}]});
+  const automatic = await submitRequest(admin,'10-2024-8100005');
+  assert.deepEqual(automatic.jobs.map(j => j.prompt), [current, undefined]);
+  assert.deepEqual((await worker('/jobs/' + pinnedRequest.jobs[0].jobId)).prompt, manual);
+  assert.equal((await admin(version + '&promptVersion=v1')).requests, 1);
+  console.log('Passed manual selections per model, unpinning, inactive drafts, authorization and historical prompt content.');
 }
 
 try {
@@ -292,6 +330,7 @@ try {
   assert.equal((await admin('/stats/monthly?detail=filters')).examiners.length, 0);
   console.log('Passed administrator-only deliveries, independent evaluation and report visibility, isolation and repeat import.');
   await checkCatalog(admin,worker);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM portal_events WHERE detail LIKE '%샘플 검색 지시문%'").first()).n,0);
 } finally {
   await sandbox.dispose();
 }

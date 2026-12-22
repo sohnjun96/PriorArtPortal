@@ -599,6 +599,7 @@ try {
   for (const job of [a, b]) {
     const pair = set => set.paired.find(row => row.model === job.model && row.peer === (job === a ? b : a).model);
     assert.equal(pair(stats).matched, (pair(before)?.matched ?? 0) + 1);
+    assert.equal(pair(stats).utilized, (pair(before)?.utilized ?? 0) + Number(job === a));
     assert.equal(pair(stats).ratings, (pair(before)?.ratings ?? 0) + Number(job === a));
     const prior = before.models.find(row => row.model === job.model);
     const current = stats.models.find(row => row.model === job.model);

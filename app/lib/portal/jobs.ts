@@ -6,7 +6,7 @@ export async function listJobs(c:Ctx) {
   c.allow(c.staff);
   const state = c.query.get('state') || '', model = c.query.get('model') || '';
   const cursor = c.query.get('cursor') || '', size = pageSize(c);
-  const rows = await c.all<JobRow>(jobSelect + ` WHERE r.bureau=? AND (?='' OR j.model=?)
+  const rows = await c.all<JobRow>(jobSelect() + ` WHERE r.bureau=? AND (?='' OR j.model=?)
     AND (?='' OR j.state=?)
     AND (?='' OR r.created||j.id>?) ORDER BY r.created,j.id LIMIT ?`,
     c.bureau,model,model,state,state,cursor,cursor,size+1);

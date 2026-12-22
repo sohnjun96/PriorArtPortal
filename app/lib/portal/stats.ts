@@ -82,6 +82,7 @@ export async function monthlyStats(c:Ctx) {
     WHERE ${filters.join(' AND ')}
   ) `;
   const counts = `COUNT(t.score) AS ratings,COUNT(t.cited) AS confirmed,coalesce(SUM(t.cited),0) AS cited,ROUND(AVG(t.score),2) AS avgScore`;
+  const utilization = (alias: 'j' | 'p') => `COUNT(DISTINCT CASE WHEN t.cited=1 THEN ${alias}.request_id END) AS utilized`;
   if (c.query.get('detail') === 'applications') {
     c.allow(c.admin);
     const page = integer(Number(c.query.get('page') || 1),1,1_000_000);
@@ -122,7 +123,7 @@ export async function monthlyStats(c:Ctx) {
         SUM((SELECT COUNT(*) FROM portal_citations a WHERE a.result_id=j.result_id)) AS documents,
         SUM(state='failed') AS failed,ROUND(AVG(hours),2) AS avgHours FROM jobs j GROUP BY model
       ), scores AS (
-      SELECT j.model,${counts},COUNT(DISTINCT CASE WHEN t.cited=1 THEN j.request_id END) AS utilized,
+      SELECT j.model,${counts},${utilization('j')},
         SUM(t.score>=4) AS higher,SUM(t.score=3) AS equal,SUM(t.score<=2) AS lower,SUM(t.score) AS points
       FROM jobs j JOIN portal_ratings t ON t.result_id=j.result_id GROUP BY j.model)
       SELECT b.*,coalesce(s.ratings,0) AS ratings,coalesce(s.cited,0) AS cited,coalesce(s.confirmed,0) AS confirmed,
@@ -131,7 +132,7 @@ export async function monthlyStats(c:Ctx) {
     c.sql(base + `SELECT a.rank,${counts} FROM jobs j JOIN portal_ratings t ON t.result_id=j.result_id
       JOIN portal_citations a ON a.id=t.citation_id GROUP BY a.rank ORDER BY a.rank`,...args),
     c.sql(base + `SELECT j.model,j.model_version AS modelVersion,j.method_version AS methodVersion,
-      COUNT(DISTINCT j.request_id) AS requests,${counts}
+      COUNT(DISTINCT j.request_id) AS requests,${counts},${utilization('j')}
       FROM jobs j LEFT JOIN portal_ratings t ON t.result_id=j.result_id WHERE j.evaluated=1
       GROUP BY j.model,j.model_version,j.method_version ORDER BY j.model,j.model_version,j.method_version`,...args),
     c.sql(base + `, compared AS (
@@ -141,7 +142,7 @@ export async function monthlyStats(c:Ctx) {
     )
     SELECT p.model,p.peer,COUNT(DISTINCT p.request_id) AS eligible,
       COUNT(DISTINCT CASE WHEN p.matched THEN p.request_id END) AS matched,
-      ${counts}
+      ${counts},${utilization('p')}
     FROM compared p LEFT JOIN portal_ratings t ON p.matched AND t.result_id=p.result_id
     GROUP BY p.model,p.peer ORDER BY min(p.model,p.peer),max(p.model,p.peer),p.model`,...args),
     ...(c.admin ? [

@@ -238,7 +238,8 @@ export function Requests({ go, actor }: { go: Go; actor: Actor }) {
 }
 
 function JobActions({ job, act }: { job: Job; act: Action }) {
-  const { busy } = usePortal();
+  const { busy, run } = usePortal();
+  const content = job.prompt?.content;
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
   const close = () => dialog.current?.close();
@@ -253,7 +254,7 @@ function JobActions({ job, act }: { job: Job; act: Action }) {
       {job.versionLabel && <small>{job.versionLabel}</small>}
       {job.prompt && <div className="pp-job-prompt">
         <strong>{job.prompt.modelVersion} · 프롬프트 {job.prompt.version}</strong>
-        <small>적용일 {job.prompt.effectiveDate}</small>
+        {job.prompt.effectiveDate && <small>자동 적용일 {job.prompt.effectiveDate}</small>}
         {job.prompt.description && <p>{job.prompt.description}</p>}
       </div>}
       <div className="pp-work-options" onClick={event => {
@@ -261,6 +262,10 @@ function JobActions({ job, act }: { job: Job; act: Action }) {
       }}>
         <Download path={'/jobs/' + job.jobId + '/publication'}>공개공보 PDF</Download>
         <Download path={'/jobs/' + job.jobId + '/claims'}>청구범위 JSON</Download>
+        {content && <button className="pp-small" type="button" disabled={busy} onClick={() => run(async () => {
+          try { await navigator.clipboard.writeText(content); }
+          catch { throw new Error('클립보드 권한을 확인해 주세요.'); }
+        }, '프롬프트를 복사했습니다.')}>프롬프트 복사</button>}
       </div>
       {job.state === 'in_progress' && <div className="pp-work-options">
         {job.mine && job.leaseId ? <>

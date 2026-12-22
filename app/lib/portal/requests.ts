@@ -1,6 +1,6 @@
 import { validApplicationYear } from '@/app/lib/patent-number';
 import { conflict, day, id, integer, iso, object, PortalError, required, value } from './common';
-import { promptConflict } from './prompts';
+import { promptConflict, promptContentLimit } from './prompts';
 import { lookupApplication, lookupByteLimit } from './kipris';
 import { jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow, type Policy } from './store';
 
@@ -117,7 +117,7 @@ export async function requests(c:Ctx, requestId?:string) {
     ORDER BY created DESC,id DESC LIMIT ?`,...args,requestId||'',requestId||'',cursor,cursor,size+1);
   if (requestId && !rows.length) throw notFound();
   const page = rows.slice(0,size);
-  const jobs = page.length ? await c.all<JobRow>(jobSelect + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
+  const jobs = page.length ? await c.all<JobRow>(jobSelect({metadataOnly:true}) + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
     JSON.stringify(page.map(row => row.id))) : [];
   const items = page.map(row => {
     const item = withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor)));
@@ -162,8 +162,13 @@ export async function policyEndpoint(c:Ctx) {
       const item = object(entry);
       const model = value(item.model, 40);
       required(names.includes(model), '프롬프트를 적용할 AI 종류를 확인해 주세요.');
+      required(item.selected === undefined || typeof item.selected === 'boolean', '프롬프트 선택 여부를 확인해 주세요.');
+      const content = item.content ?? '';
+      required(typeof content === 'string' && content.length <= promptContentLimit && !content.includes('\0'),
+        '프롬프트 본문의 형식이나 길이를 확인해 주세요.');
       return { model, modelVersion:value(item.modelVersion, 120), version:value(item.version, 80),
-        description:value(item.description, 1000, true), effectiveDate:day(item.effectiveDate) };
+        description:value(item.description, 1000, true), effectiveDate:item.effectiveDate === '' ? '' : day(item.effectiveDate),
+        ...(content.trim() && { content }), ...(item.selected && { selected: true }) };
     });
     const issue = promptConflict(next.prompts);
     required(!issue, issue);
@@ -171,7 +176,7 @@ export async function policyEndpoint(c:Ctx) {
   await c.commit([
     c.sql(`INSERT INTO portal_policies VALUES(?,?,?) ON CONFLICT(bureau) DO UPDATE SET
       policy=excluded.policy,version=excluded.version WHERE portal_policies.version=?`,c.bureau,next.version,JSON.stringify(next),current.version),
-    c.guard(),c.event(c.bureau,JSON.stringify(next)),
+    c.guard(),c.event(c.bureau,JSON.stringify(next, (key, v) => key === 'content' ? undefined : v)),
   ]);
   return next;
 }

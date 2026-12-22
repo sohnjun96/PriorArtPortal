@@ -1,7 +1,7 @@
 import { conflict, id, integer, iso, object, PortalError, required, value } from './common';
 import { citationKey, normalizeCitation } from './citations';
 import { activeLease } from './jobs';
-import { getJob, notFound, type Ctx, type JobRow, type Policy } from './store';
+import { getJob, jobPrompt, notFound, type Ctx, type JobRow } from './store';
 
 type Saved = {id:string;job_id:string;version:number;author:string;delivered:string;searched:string;
   model_version:string;method_version:string;overall_md:string;shortfall:string};
@@ -37,8 +37,8 @@ export async function deliver(c:Ctx,jobId:string,edit=false) {
     } else activeLease(c,row);
     const data = object(c.body.payload);
     required(data.model===row.model && data.claimSetId===row.claim_id,'작업의 모델과 청구범위가 일치하지 않습니다.');
-    const {maxCitations, prompts} = JSON.parse(row.policy) as Policy;
-    const prompt = prompts?.find(entry => entry.model === row.model);
+    const maxCitations = row.max_citations;
+    const prompt = jobPrompt(row);
     const deliveredAt = iso();
     const previous = edit ? await c.first<Pick<Saved,'model_version'|'method_version'|'searched'>>(
       'SELECT model_version,method_version,searched FROM portal_results WHERE id=?',row.result_id) : null;

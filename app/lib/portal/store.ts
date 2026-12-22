@@ -37,7 +37,14 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
     if (includeInactive) return catalog;
     const { models, limit, maxCitations, version, prompts = [] } = catalog;
     const date = koreaDate(at);
-    const selected = models.flatMap(model => activePrompt(prompts, model, date) ?? []);
+    const selected = models.flatMap(model => {
+      const prompt = activePrompt(prompts, model, date);
+      // Keep the resolved prompt in the job, without the catalog's selection flag.
+      if (!prompt) return [];
+      const snapshot = { ...prompt };
+      delete snapshot.selected;
+      return [snapshot];
+    });
     return { models, limit, maxCitations, version, ...(selected.length && { prompts: selected }) };
   }
   async function commit(statements: D1PreparedStatement[]) {
@@ -78,7 +85,7 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
 export type JobRow = {
   id:string; request_id:string; number:string; title:string; model:string; owner:string; bureau:string; division:string;
   cpc:string; version_label:string;
-  claim_id:string; reference_date:string; targets:string; notes:string; created:string; policy:string;
+  claim_id:string; reference_date:string; targets:string; notes:string; created:string; max_citations:number; prompt_json:string|null;
   state:string; assignee:string|null; lease:string|null; failure:string|null;
   result_id:string|null; version:number; revision:number; evaluated:number;
 };
@@ -89,23 +96,31 @@ export const versionSql = {
   prompt: `coalesce(s.method_version,(SELECT json_extract(p.value,'$.version') FROM json_each(r.policy,'$.prompts') p
     WHERE json_extract(p.value,'$.model')=j.model LIMIT 1),'')`,
 };
-export const jobSelect = `SELECT j.*,r.number,r.title,r.owner,r.bureau,r.division,r.claim_id,
-  r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label,
-  r.reference_date,r.targets,r.notes,r.created,r.policy, e.result_id IS NOT NULL AS evaluated
-  FROM portal_jobs j JOIN portal_requests r ON r.id=j.request_id
-  LEFT JOIN portal_evaluations e ON e.result_id=j.result_id`;
+// One request can contain eight full prompts. Fetch only the matching one for each job.
+export function jobSelect({ metadataOnly = false } = {}) {
+  const prompt = metadataOnly ? "json_remove(p.value,'$.content')" : 'p.value';
+  return `SELECT j.*,r.number,r.title,r.owner,r.bureau,r.division,r.claim_id,
+    r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label,
+    r.reference_date,r.targets,r.notes,r.created,json_extract(r.policy,'$.maxCitations') AS max_citations,
+    (SELECT ${prompt} FROM json_each(r.policy,'$.prompts') p
+      WHERE json_extract(p.value,'$.model')=j.model LIMIT 1) AS prompt_json,
+    e.result_id IS NOT NULL AS evaluated
+    FROM portal_jobs j JOIN portal_requests r ON r.id=j.request_id
+    LEFT JOIN portal_evaluations e ON e.result_id=j.result_id`;
+}
+export function jobPrompt(row: JobRow): ModelPrompt | undefined {
+  return row.prompt_json ? JSON.parse(row.prompt_json) : undefined;
+}
 export function jobView(row: JobRow, actor: Actor) {
   const { state } = row;
-  const policy = JSON.parse(row.policy) as Policy;
   const mine = row.assignee === actor.id && (state === 'in_progress' || state === 'delivered');
   return {
     jobId:row.id, requestId:row.request_id, applicationNumber:row.number,title:row.title,
     bureau:row.bureau,division:row.division,claimSetId:row.claim_id,model:row.model,
     cpc:JSON.parse(row.cpc) as string[],versionLabel:row.version_label,
     requestedAt:row.created, searchReferenceDate:row.reference_date, searchNotes:row.notes,
-    targetClaimNumbers:JSON.parse(row.targets) as number[], maxCitations:policy.maxCitations,
-    prompt:actor.role === 'admin' || actor.frontierBureaus.includes(row.bureau)
-      ? policy.prompts?.find(item => item.model === row.model) : undefined,
+    targetClaimNumbers:JSON.parse(row.targets) as number[], maxCitations:row.max_citations,
+    prompt:actor.role === 'admin' || actor.frontierBureaus.includes(row.bureau) ? jobPrompt(row) : undefined,
     state, mine, evaluated:!!row.evaluated, untouched:row.revision===0,
     leaseId:mine && state === 'in_progress' ? row.lease : undefined,
     assignmentRevision:actor.role === 'admin' && state === 'in_progress' ? row.revision : undefined,
@@ -115,7 +130,7 @@ export function jobView(row: JobRow, actor: Actor) {
 }
 export const notFound = () => new PortalError(404, '대상을 찾을 수 없습니다.', 'NOT_FOUND');
 export async function getJob(c:Ctx, jobId:string) {
-  const row = await c.first<JobRow>(jobSelect + ' WHERE r.bureau=? AND j.id=?', c.bureau, jobId);
+  const row = await c.first<JobRow>(jobSelect() + ' WHERE r.bureau=? AND j.id=?', c.bureau, jobId);
   if (!row) throw notFound();
   return row;
 }
