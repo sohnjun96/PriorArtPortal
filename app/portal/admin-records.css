@@ -1,143 +1,163 @@
-.pp .pp-record-filters {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(5,minmax(0,1fr));
-}
-.pp .pp-record-filters:has([aria-label="문헌 종류"]) { grid-template-columns: repeat(6,minmax(0,1fr)); }
-.pp .pp-record-filters :is(select,input[type=search]) { width: 100%; font-size: 16px; padding-inline: 10px; text-overflow: ellipsis; }
-.pp .pp-record-filters .pp-row { grid-column: 1/-1; gap: 10px; }
+.pp .pp-record-name { display: flex; align-items: baseline; gap: 12px; }
+.pp .pp-record-name > span { color: var(--pp-blue); font-size: 17px; font-weight: 600; letter-spacing: 0; }
+.pp .pp-record-heading .pp-row { gap: 8px; }
+.pp .pp-record-heading select { min-height: 40px; padding: 6px 10px; font-size: 15px; max-width: 200px; text-overflow: ellipsis; }
+.pp .pp-record-heading button { min-height: 40px; padding: 8px 9px; color: var(--krds-gray-70); border-color: var(--pp-line); }
+.pp .pp-record-filters, .pp .pp-record-search { display: flex; align-items: center; gap: 8px; }
+.pp .pp-record-filters { margin-bottom: 16px; }
+.pp .pp-record-search { flex: 1; min-width: 0; margin-right: 4px; }
 .pp .pp-record-filters input[type=search] { flex: 1; }
-.pp .pp-record-count { display: flex; justify-content: space-between; align-items: center; margin: 18px 0 12px; font-size: 15px; }
-.pp .pp-record-count b { color: var(--pp-blue); font-size: 17px; }
-.pp .pp-case-browser { display: grid; grid-template-columns: minmax(320px,34%) minmax(0,1fr); gap: 20px; align-items: start; }
-.pp :is(.pp-case-detail,.pp-case-index,.pp-reference-table) {
-  min-width: 0;
-  background: white;
-  border: 1px solid var(--pp-line);
-  border-radius: 12px;
+.pp .pp-record-filters :is(input[type=search],select,button) { min-height: 44px; font-size: 15px; padding: 8px 12px; }
+.pp .pp-record-filters button { flex-shrink: 0; }
+.pp .pp-record-filters select { width: clamp(118px, 13cqw, 156px); }
+.pp .pp-record-filters button.pp-record-reset {
+  color: var(--pp-muted); border: 0; background: transparent; padding-inline: 5px; text-decoration: underline; text-underline-offset: 4px;
 }
-.pp .pp-case-index { overflow-y: auto; max-height: max(510px,68dvh); }
-.pp .pp-case-index button {
-  display: grid;
-  grid-template-columns: minmax(0,1fr);
-  width: 100%;
-  text-align: left;
-  gap: 6px;
-  padding: 16px 18px;
-  border: 0;
-  border-radius: 0;
-  overflow-wrap: anywhere;
-  background: white;
+.pp .pp-record-applied { gap: 6px; margin: -4px 0 14px; }
+.pp .pp-record-applied button {
+  font-size: 14px; font-weight: 500; min-height: 32px; padding: 4px 9px; border-radius: 6px;
+  color: var(--krds-primary-70); background: var(--pp-light); border-color: var(--krds-primary-20);
 }
-.pp .pp-case-index button + button { border-top: 1px solid var(--krds-gray-10); }
-.pp .pp-case-index button[aria-pressed=true] { box-shadow: inset 4px 0 var(--pp-blue); background: var(--pp-light); }
-.pp .pp-case-index button[aria-pressed=true] b { color: var(--pp-blue); }
-.pp .pp-case-index button:focus-visible { outline-offset: -4px; }
-.pp .pp-case-index button > span { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; font-size: 16px; }
-.pp .pp-case-index button > strong { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pp .pp-case-index button > small { font-size: 14px; }
-.pp .pp-case-detail { padding: 24px; scroll-margin-top: 96px; overflow-wrap: anywhere; }
-.pp .pp-case-detail h2 { font-size: 22px; }
-.pp .pp-case-detail > h3 { margin: 8px 0 18px; font-size: 19px; }
+.pp .pp-record-applied button:hover:not(:disabled) { background: var(--krds-primary-10); }
+.pp .pp-record-applied button span { max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp .pp-record-applied svg { flex: none; }
+.pp .pp-record-pages { margin-top: 16px; font-size: 15px; }
+.pp .pp-record-table {
+  --pad: clamp(12px, 1.8cqw, 24px);
+  min-width: 0; overflow: clip;
+  background: white; border: 1px solid var(--pp-line); border-radius: 12px;
+}
+@media (min-width: 1024px) and (min-height: 600px) {
+  .pp main.pp-inner:has(> .pp-record-heading) { display: flex; flex-direction: column; height: 100dvh; padding-bottom: 24px; }
+  .pp .pp-record-table { min-height: 0; overflow: auto; scroll-padding-top: 50px; }
+}
+@media (max-width: 1023px) {
+  .pp .pp-record-table table thead th { top: 69px; }
+}
+.pp .pp-record-table table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.pp .pp-record-table :is(th,td) { text-align: left; padding: 9px 10px; font-size: 15px; vertical-align: middle; }
+.pp .pp-record-table thead th {
+  position: sticky; top: 0; z-index: 1; background: #f3f6fa; font-weight: 600; color: var(--krds-gray-70);
+  padding-block: 12px; border-bottom: 1px solid var(--pp-line); white-space: nowrap;
+}
+.pp .pp-record-table thead th:first-child { width: calc(154px + var(--pad)); }
+.pp .pp-record-table thead th:nth-child(3) { width: clamp(100px, 14cqw, 190px); }
+.pp .pp-record-table thead th:nth-child(4) { width: clamp(110px, 12cqw, 164px); }
+.pp .pp-record-table thead th:last-child { width: 128px; }
+.pp .pp-record-table tr > :first-child { padding-left: var(--pad); }
+.pp .pp-record-table tr > :last-child { text-align: center; padding-right: var(--pad); }
+.pp .pp-record-table tbody tr { cursor: pointer; }
+.pp .pp-record-table tbody tr + tr > * { border-top: 1px solid var(--krds-gray-10); }
+.pp .pp-record-table tbody tr:is(:hover,:focus-within) { background: var(--pp-light); }
+.pp .pp-record-table button {
+  display: block; min-height: 32px; border: 0; border-radius: 3px; background: transparent;
+  color: var(--pp-blue); padding: 0; font-size: 15px; font-weight: 600; text-align: left;
+}
+.pp .pp-record-table button:hover:not(:disabled) { background: transparent; }
+.pp .pp-record-table tr:is(:hover,:focus-within) button { text-decoration: underline; text-underline-offset: 4px; }
+.pp .pp-record-number, .pp .pp-record-meta { font-variant-numeric: tabular-nums; }
+.pp .pp-record-number { white-space: nowrap; }
+.pp .pp-record-table .pp-record-number button { min-height: 38px; font-size: 16px; }
+.pp .pp-record-title > span, .pp .pp-record-title button > span, .pp .pp-record-owner > span, .pp .pp-record-title small {
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pp .pp-record-title button { width: 100%; }
+.pp .pp-record-title small { font-size: 13px; letter-spacing: 0; }
+.pp .pp-record-table .pp-status { display: inline-block; white-space: nowrap; padding: 4px 9px; }
+.pp .pp-record-score { display: inline-grid; grid-template-columns: 3em 2em; align-items: center; gap: 6px; font-size: 14px; color: var(--pp-muted); white-space: nowrap; }
+.pp .pp-record-score [data-cited=true] { color: #00634e; font-weight: 700; }
+.pp .pp-record-score b { color: var(--pp-ink); font-size: 15px; }
+.pp dialog.pp-work-dialog.pp-record-dialog {
+  --inset: 22px;
+  display: flex; flex-direction: column; width: min(940px, 100vw - 32px); max-width: none;
+  max-height: calc(100dvh - 40px); padding: 0; overflow: hidden;
+}
+.pp dialog.pp-record-dialog[data-size=case] { width: min(640px, 100vw - 32px); }
+.pp dialog.pp-record-dialog[data-size=filters] { width: min(480px, 100vw - 32px); }
+.pp dialog.pp-record-dialog:not([open]) { display: none; }
+body:has(.pp-record-dialog[open]) { overflow: hidden; }
+.pp .pp-record-dialog > header {
+  flex-wrap: nowrap; gap: 8px; padding: 12px var(--inset); border-bottom: 1px solid var(--pp-line);
+}
+.pp .pp-record-dialog > header .pp-status { display: inline-block; margin-left: 12px; vertical-align: 2px; }
+.pp .pp-record-dialog > form, .pp .pp-record-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.pp .pp-record-dialog > form { padding: var(--inset); }
+.pp .pp-record-options { display: grid; gap: 14px; margin-bottom: 22px; font-size: 15px; }
+.pp .pp-record-options select { text-overflow: ellipsis; font-size: 16px; min-height: 44px; padding: 8px 10px; }
+.pp .pp-record-dialog form footer { justify-content: flex-end; }
+.pp .pp-case-detail { padding: var(--inset); }
+.pp .pp-case-detail h3 { font-size: 18px; }
 .pp .pp-case-detail dl {
-  display: grid;
-  grid-template-columns: 92px minmax(0,1fr);
-  gap: 10px;
-  margin-bottom: 24px;
-  padding: 18px;
-  border-radius: 8px;
-  background: #f4f7fb;
-  font-size: 16px;
+  display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 8px 16px;
+  margin: 16px 0 22px; padding: 16px; border-radius: 8px; background: #f4f7fb; font-size: 15px;
 }
 .pp .pp-case-detail dt { color: var(--pp-muted); }
 .pp .pp-case-detail dd { white-space: pre-wrap; }
 .pp .pp-case-job, .pp .pp-record-result {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
 }
-.pp .pp-case-job { margin-top: 14px; padding-top: 16px; border-top: 1px solid var(--pp-line); font-size: 15px; }
-.pp .pp-case-job > div { display: grid; gap: 6px; min-width: 0; }
+.pp .pp-case-job { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--pp-line); font-size: 15px; }
+.pp .pp-case-job > div { display: grid; gap: 5px; min-width: 0; flex: 1 1 260px; }
 .pp .pp-case-job strong { font-size: 17px; }
-.pp .pp-reference-table { max-height: max(480px,66dvh); overflow: auto; }
-.pp .pp-reference-table table { table-layout: fixed; border-collapse: separate; border-spacing: 0; width: 100%; min-width: 1060px; }
-.pp .pp-reference-table :is(th,td) { text-align: left; padding: 13px 10px; font-size: 15px; overflow-wrap: anywhere; vertical-align: middle; }
-.pp .pp-reference-table tr > :first-child { padding-left: 18px; width: 182px; font-variant-numeric: tabular-nums; }
-.pp .pp-reference-table tr > :nth-child(2) { width: 13%; }
-.pp .pp-reference-table tr > :nth-child(3) { width: 11%; }
-.pp .pp-reference-table tr > :nth-child(4) { width: 15%; }
-.pp .pp-reference-table tr > :nth-child(6) { width: 88px; }
-.pp .pp-reference-table tr > :nth-child(7) { width: 62px; }
-.pp .pp-reference-table tr > :nth-child(8) { width: 112px; }
-.pp .pp-reference-table thead th { position: sticky; top: 0; z-index: 1; background: var(--krds-gray-5); font-weight: 700; }
-.pp .pp-reference-table tbody :is(th,td) { border-top: 1px solid var(--krds-gray-10); }
-.pp .pp-reference-table tbody tr { cursor: pointer; }
-.pp .pp-reference-table tbody tr:is(:hover,:focus-within) { background: var(--pp-light); }
-.pp .pp-reference-table small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.5; }
-.pp .pp-record-mobile { display: none; }
-.pp .pp-reference-table button {
-  min-height: 32px;
-  padding: 3px 0;
-  background: transparent;
-  border: 0;
-  color: var(--pp-blue);
-  text-align: left;
-  font-size: 15px;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.pp .pp-record-result { background: #f5f8fc; padding: 12px var(--inset); }
+.pp .pp-record-source {
+  display: grid; gap: 4px; padding: 14px var(--inset); border-bottom: 1px solid var(--krds-gray-10);
+  font-size: 14px; color: var(--pp-muted);
 }
-.pp dialog.pp-work-dialog.pp-record-dialog {
-  display: flex;
-  flex-direction: column;
-  width: min(940px, 100vw - 32px);
-  max-width: none;
-  max-height: calc(100dvh - 40px);
-  padding: 0;
-  overflow: hidden;
+.pp .pp-record-source strong { color: var(--pp-ink); font-size: 16px; }
+.pp .pp-record-note {
+  margin: 0 var(--inset) 20px; padding: 16px; background: var(--krds-gray-5);
+  border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.pp dialog.pp-record-dialog:not([open]) { display: none; }
-.pp .pp-record-dialog > header { flex-wrap: nowrap; padding: 16px 22px; border-bottom: 1px solid var(--pp-line); }
-.pp .pp-record-result { background: #f5f8fc; padding: 12px 22px; gap: 10px; }
-.pp .pp-record-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.pp .pp-record-note { margin: 0 22px 20px; padding: 16px; background: var(--krds-gray-5); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
-body:has(.pp-record-dialog[open]) { overflow: hidden; }
-@container (max-width: 1000px) {
-  .pp .pp-record-filters:has([aria-label="문헌 종류"]) { grid-template-columns: repeat(3,minmax(0,1fr)); }
-  .pp .pp-case-browser { gap: 12px; }
-  .pp .pp-case-detail { padding: 18px; }
+@container (max-width: 770px) {
+  .pp .pp-record-table :is(td,th) { padding-inline: 7px; font-size: 14px; }
+  .pp .pp-record-table thead th:first-child { width: 148px; }
+  .pp .pp-record-table thead th:nth-child(3) { width: 88px; }
+  .pp .pp-record-table thead th:nth-child(4) { width: 98px; }
+  .pp .pp-record-table thead th:last-child { width: 104px; }
+  .pp .pp-record-table .pp-record-number button { font-size: 15px; }
 }
-@container (max-width: 820px) {
-  .pp .pp-case-browser { grid-template-columns: minmax(0,1fr); }
-  .pp .pp-case-index { max-height: 325px; }
-  .pp .pp-case-detail dl { grid-template-columns: 78px minmax(0,1fr); font-size: 15px; padding: 12px; }
-  .pp .pp-record-filters, .pp .pp-record-filters:has([aria-label="문헌 종류"]) { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .pp .pp-record-filters select:nth-of-type(5):last-of-type { grid-column: 1/-1; }
-  .pp .pp-reference-table { max-height: none; }
-  .pp .pp-reference-table :is(table,tbody) { display: block; min-width: 0; }
-  .pp .pp-reference-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-  .pp .pp-reference-table tbody tr {
-    display: grid;
-    grid-template-columns: minmax(0,1fr) minmax(0,1fr);
-    gap: 10px;
-    align-items: start;
-    border-top: 1px solid var(--pp-line);
-    padding: 16px;
+@container (max-width: 745px) {
+  .pp .pp-record-filters { flex-wrap: wrap; }
+  .pp .pp-record-search { flex-basis: 100%; margin-right: 0; }
+  .pp .pp-record-filters select { flex: 1; }
+}
+@container (max-width: 610px) {
+  .pp .pp-record-heading { gap: 10px; }
+  .pp .pp-record-heading .pp-row { flex-wrap: nowrap; min-width: 0; }
+  .pp .pp-record-heading .pp-row button { flex: none; }
+  .pp .pp-record-name { gap: 8px; }
+  .pp .pp-record-name > span { font-size: 15px; }
+  .pp .pp-record-table :is(table,tbody) { display: block; }
+  .pp .pp-record-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pp .pp-record-table tbody tr {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
+    grid-template-areas: "number state" "title title" "owner meta"; gap: 6px 8px; padding: 12px 14px;
   }
-  .pp .pp-reference-table tbody tr:first-child { border-top: 0; }
-  .pp .pp-reference-table tbody tr > :is(td,th):nth-child(n) { border: 0; padding: 0; width: auto; min-width: 0; }
-  .pp .pp-reference-table tbody tr > :first-child { grid-area: 1/1/2/3; font-weight: 700; }
-  .pp .pp-reference-table tbody tr > :nth-child(8) { grid-area: 1/2; justify-self: end; }
-  .pp .pp-reference-table tbody tr > :is(:nth-child(4),:nth-child(5)) { grid-column: 1/-1; }
-  .pp .pp-reference-table tbody tr > :nth-child(7) { text-align: right; }
-  .pp .pp-record-mobile { display: block; color: var(--pp-muted); font-size: 13px; }
+  .pp .pp-record-table tbody tr + tr { border-top: 1px solid var(--pp-line); }
+  .pp .pp-record-table tbody tr > :is(td,th):nth-child(n) { border: 0; padding: 0; min-width: 0; }
+  .pp .pp-record-table .pp-record-number { grid-area: number; }
+  .pp .pp-record-table .pp-record-number button { min-height: 32px; }
+  .pp .pp-record-title { grid-area: title; }
+  .pp .pp-record-table .pp-record-state { grid-area: state; text-align: right; }
+  .pp .pp-record-table .pp-record-owner { grid-area: owner; }
+  .pp .pp-record-table .pp-record-meta { grid-area: meta; text-align: right; }
+  .pp .pp-record-table :is(.pp-record-owner,.pp-record-meta) { color: var(--pp-muted); font-size: 14px; }
 }
-@container (max-width: 570px) {
-  .pp .pp-record-filters .pp-row input[type=search] { flex: 1 1 100%; }
-  .pp .pp-record-filters .pp-row button { flex: 1; }
-  .pp .pp-record-filters select { font-size: 15px; }
-  .pp .pp-case-index button { padding: 14px; }
-  .pp .pp-record-dialog > header, .pp .pp-record-result { padding: 12px 16px; }
+@container (max-width: 480px) {
+  .pp .pp-record-filters { gap: 6px; }
+  .pp .pp-record-filters :is(input[type=search],select,button) { padding-inline: 7px; font-size: 14px; }
+  .pp .pp-record-filters input[type=search] { font-size: 16px; }
+  .pp .pp-record-search svg { display: none; }
+  .pp .pp-record-search button { min-width: 60px; }
+  .pp .pp-record-table .pp-status { font-size: 13px; padding: 4px 6px; }
+  .pp dialog.pp-work-dialog.pp-record-dialog { --inset: 15px; }
+  .pp .pp-record-dialog > header h2 { font-size: 17px; }
+  .pp .pp-case-detail dl { padding: 12px; gap: 8px 10px; }
+}
+@container (max-width: 325px) {
+  .pp .pp-record-filters:has(.pp-record-reset) { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .pp .pp-record-search { grid-column: 1/-1; }
+  .pp .pp-record-filters select { width: 100%; }
+  .pp .pp-record-search input::placeholder { font-size: 13px; }
 }
