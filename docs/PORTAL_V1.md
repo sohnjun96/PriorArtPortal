@@ -142,6 +142,8 @@ KIPRIS Plus의 서지상세 `getBibliographyDetailInfoSearch`로 행정처리 �
 
 Cloudflare Pages에서 검증할 때는 `main` 커밋 제목 끝에 `[check-sample-notices]`를 명시한 빌드에서만 실호출한다. 일반 빌드나 배포된 샘플 화면에서는 호출하지 않는다. 검증 결과는 해당 빌드 로그에서 `[notice-sample]`로 찾을 수 있다.
 
+심사이력만 확인하려면 `node scripts/test-notice-sample.mjs --history-only`를 실행한다. `--live`를 추가하거나 Pages 빌드에서 `[check-sample-history]`를 제목 끝에 붙이면 별도 샘플의 공개 출원번호로 KIPRIS Plus 서지상세와 통지서 서지정보만 조회한다. 발송번호는 해시로 대조하며 통지서 본문과 OpenAI는 호출하지 않는다.
+
 ## API 사용
 
 모든 경로 앞에 `/api/v1`을 붙이고 `?bureau=샘플`처럼 업무 공간을 지정한다. JSON은 UTF-8이며 날짜는 ISO 8601을 사용한다. 브라우저는 세션 쿠키, 자동화 프로그램은 `Authorization: Bearer <키>`로 인증한다. PC 키는 한 심사국의 작업 처리와 본인의 수정 납품에만 쓸 수 있다. [Python 도구 사용법](../frontier/README.md)과 [샘플 프로그램](../frontier/sample_agent.py)에 실행 예제가 있다.

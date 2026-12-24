@@ -7,7 +7,8 @@ import { createHash } from 'node:crypto';
 import { XMLParser } from 'fast-xml-parser';
 
 const live = process.argv.includes('--live');
-const bureau = '샘플', number = '1020200093844';
+const historyOnly = process.argv.includes('--history-only');
+const bureau = '샘플', number = historyOnly ? '1020240008919' : '1020200093844';
 const first = '952025071682793', last = '952026056648249';
 const sampleDocs = ['US20090178295','US20110203131','WO2018015214'];
 const dates = ['2025-07-01','2026-01-05','2026-11-01','2025-07-29'];
@@ -85,6 +86,26 @@ function offline(op, body) {
   }).join(''));
 }
 
+// Show only the shape of the public dispatch timeline. The digest ties the two indexes together.
+function historyTrace(op,bytes) {
+  const list=v=>[v ?? []].flat();
+  const body=new XMLParser({parseTagValue:false}).parse(bytes.toString()).response?.body;
+  const data=body?.items ?? body;
+  const item=list(data?.item ?? data)[0];
+  const legal=op===books[0];
+  const rows=legal ? list(item?.legalStatusInfoArray?.legalStatusInfo ?? item?.legalStatusInfo)
+    : list(data?.bibliographicInfo ?? item?.bibliographicInfo);
+  const events=rows.flatMap(r=>{
+    const kind=legal ? /의견제출통지서/.test(r.documentName) ? 'notice' : /거절결정서/.test(r.documentName)
+      ? 'refusal' : /(?:등록|특허)결정서/.test(r.documentName) ? 'grant' : '' : 'notice';
+    if (!kind) return [];
+    const id=String((legal ? r.receiptNumber : r.sendNumber) ?? '').replace(/[\s-]/g,'');
+    const date=String((legal ? r.receiptDate : r.sendDate) ?? '').replace(/\D/g,'').slice(0,8);
+    return [[kind,hash(id),/^\d{10,20}$/.test(id),date]];
+  });
+  log('history',op,'rows',rows.length,'dispatches',JSON.stringify(events));
+}
+
 // Keep real credentials on the client side of the test runner. Never log vendor URLs or response bodies.
 async function vendor(op,url,body) {
   const model = op==='responses';
@@ -122,6 +143,7 @@ async function vendor(op,url,body) {
   } else {
     const code = bytes.toString('ascii',0,1000).match(/<resultCode>\s*([A-Za-z0-9_-]+)/)?.[1];
     log(op,status,code || '-',bytes.length,hash(bytes));
+    if (historyOnly && status===200) historyTrace(op,bytes);
   }
   return {bytes,status,headers:{'Content-Type':model ? 'application/json' : 'application/xml'}};
 }
@@ -134,6 +156,7 @@ async function outbound(req) {
     const url = new URL(req.url);
     const model = req.method==='POST' && url.href==='https://api.openai.com/v1/responses';
     const op = model ? 'responses' : url.pathname.split('/').pop();
+    if (historyOnly) assert(books.slice(0,2).includes(op));
     let body, key = op;
     if (model) {
       body = await req.text();
@@ -178,7 +201,10 @@ async function start() {
       'export default {async fetch(r){const u=new URL(r.url);' +
       'if(u.hostname!=="localhost"||u.searchParams.get("bureau")!=="샘플")return new Response(null,{status:403});' +
       'if(u.pathname==="/api/v1/sample-sources"){' +
-      'const number="' + number + '";const h=await examinationHistory(number);' +
+      'const number="' + number + '";' +
+      (historyOnly ? 'try{return Response.json({events:await examinationHistory(number)})}' +
+        'catch(e){return Response.json({error:e.code||"UNKNOWN"})}' : '') +
+      'const h=await examinationHistory(number);' +
       'const sources=await examinationNotices(number,h.filter(e=>e.kind==="notice"));' +
       'return Response.json(sources);}' +
       'if(u.pathname==="/api/v1/sample-crosscheck"){await noticeInterpreter()(await r.json());return Response.json({});}' +
@@ -294,6 +320,17 @@ async function checkBatch(db,worker,examiner,req,setDay) {
 async function run(sandbox) {
   const examiner=client(sandbox), worker=client(sandbox);
   await examiner('/auth/login','POST',{sampleRole:'examiner'});
+  if (historyOnly) {
+    const {events,error}=await examiner('/sample-sources');
+    if (error) {
+      log('history error',clean(error));
+      throw Error('History check failed');
+    }
+    assert.deepEqual([...cache.keys()],books.slice(0,2));
+    assert.equal(new Set(events.map(e=>e.sendNumber)).size,events.length);
+    log('PASS history',live ? 'live' : 'offline',JSON.stringify(events.map(e=>[e.kind,e.date])));
+    return;
+  }
   await worker('/auth/login','POST',{sampleRole:'frontier'});
   const sources=(await examiner('/sample-sources')).sort((a,b)=>a.event.date.localeCompare(b.event.date));
   for (const s of sources) {
@@ -399,7 +436,7 @@ async function run(sandbox) {
 
 async function main() {
   log(live ? 'live' : 'offline',bureau,number);
-  if (live) for (const k of ['KIPRIS_API_KEY','OPENAI_API_KEY']) if (!env[k]?.trim()) {
+  if (live) for (const k of historyOnly ? ['KIPRIS_API_KEY'] : ['KIPRIS_API_KEY','OPENAI_API_KEY']) if (!env[k]?.trim()) {
     log('Missing binding',k);
     throw Error('Missing binding');
   }
