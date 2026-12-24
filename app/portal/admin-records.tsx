@@ -3,6 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import type { AdminCase, AdminReference, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
 import { BureauPicker, Empty, modelText, numberText, PortalContext, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
 import { ReportDocument } from './report-reader';
+import { Utilization, UtilizationSummary } from './utilization';
 import type { Evaluation, Result } from './types';
 
 type Section = 'cases' | 'literature';
@@ -103,6 +104,7 @@ function CaseDetails({ item, open }: { item: AdminCase; open: Open }) {
       <dt>청구범위</dt><dd>{[item.versionLabel, item.targets.length ? '제' + item.targets.join(', ') + '항' : '전체 청구항'].filter(Boolean).join(' · ')}</dd>
       {!!item.notes && <><dt>요청사항</dt><dd>{item.notes}</dd></>}
     </dl>
+    {!!item.delivered && <Utilization item={item} />}
     <div className="pp-head">
       <h3>AI 검색 결과</h3>
       {item.jobs.length > 1 && <small>납품 {item.delivered} / {item.jobs.length} · 평가 {item.evaluated} / {item.jobs.length}</small>}
@@ -155,7 +157,7 @@ function RecordTable({ section, items, select, open }: {
             <th scope="row" className="pp-record-number">
               <button type="button" aria-haspopup="dialog" onClick={show}>{number}</button>
             </th>
-            <td className="pp-record-title"><span title={title}>{demo}{title}</span></td>
+            <td className="pp-record-title"><span title={title}>{demo}{title}</span><UtilizationSummary items={item.assessments} /></td>
           </> : <>
             <td className="pp-record-number">{number}</td>
             <th scope="row" className="pp-record-title">

@@ -1,0 +1,134 @@
+export type AssessmentMode = 'after' | 'latest';
+export type ExamEvent = {
+  kind: 'notice' | 'grant' | 'refusal';
+  date: string; sendNumber: string; title: string;
+};
+export type NoticeSource = { event: ExamEvent; reasons: string; attachments: string; laws: string };
+export type Reference = { kind: 'patent' | 'npl'; name: string };
+export type Delivered = { model: string; version: number; delivered: string; citations: (Reference & { rank: number })[] };
+export type Finding = Reference & {
+  label: string; evidence: string; novelty: boolean | null; noveltyEvidence: string;
+};
+export type Analysis = {
+  event: ExamEvent; method: 'rules' | 'openai' | 'unavailable';
+  kind: 'cited' | 'defect' | 'review'; reason: string; findings: Finding[];
+};
+export type Grade = 'full' | 'partial' | 'none' | 'review' | 'pending';
+export type AssessmentSummary = { mode: AssessmentMode; grade: Grade; novelty: boolean | null; stale: boolean };
+type Plan = { history: ExamEvent[]; selected: ExamEvent[]; grade?: 'full' | 'review' | 'pending'; reason: string };
+
+export function selectHistory(history: ExamEvent[], mode: AssessmentMode, requested: string): Plan {
+  const sorted = [...history].sort((a,b) => a.date.localeCompare(b.date) || a.sendNumber.localeCompare(b.sendNumber));
+  const scope = mode === 'after' ? sorted.filter(e => e.date > requested) : sorted;
+  const notices = scope.filter(e => e.kind === 'notice');
+  const plan: Plan = { history:sorted, selected:[], reason:'' };
+  if (mode === 'after' && sorted.some(e => e.date === requested)) {
+    return {...plan, grade:'review', reason:'의뢰 당일 발송 건이 있어 날짜만으로 선후관계를 확인할 수 없습니다.'};
+  }
+  if (!scope.length) return {...plan, grade:'pending', reason:mode === 'after'
+    ? '의뢰일 이후 발송된 통지서나 결정서가 없습니다.' : '발송된 통지서나 결정서가 없습니다.'};
+  if (notices.length) {
+    const target = mode === 'after' ? notices[0] : notices[notices.length - 1];
+    if (notices.filter(e => e.date === target.date).length > 1)
+      return {...plan, grade:'review', reason:'기준일에 통지서가 여러 건입니다. 발송 순서 확인이 필요합니다.'};
+    return {...plan, selected:mode === 'after' ? notices : [target]};
+  }
+  if (scope[0].kind === 'grant' && sorted.every(e => e.kind === 'grant')) {
+    return {...plan, grade:'full', selected:[mode === 'after' ? scope[0] : scope[scope.length - 1]], reason:'선행 의견제출통지 없이 바로 등록결정이 발송되었습니다.'};
+  }
+  return {...plan, grade:'review', reason:'착수 등록이 아니며 평가 범위에 비교할 의견제출통지서가 없습니다.'};
+}
+
+// Convert the printed number, preserving country, kind and serial. A patent family is not a match.
+export function patentNumber(raw: string) {
+  const input = raw.normalize('NFKC').toUpperCase().trim()
+    .replace(/^(대한민국|한국|국내)/,'KR').replace(/^미국/,'US').replace(/^일본/,'JP')
+    .replace(/^국제/,'WO').replace(/^유럽/,'EP').replace(/^중국/,'CN');
+  const compact = input.replace(/[\s,./·\-‐‑–—]/g,'').replace(/^WO(?:공개|공보|특허|제)*WO/,'WO');
+  // Older Japanese publications may retain the era year in both the notice and the delivered number.
+  const era = /^JP(?:공개|등록|특허|실용신안|공보|특개|제)*(평성?|소화?|H|S)(\d{7,8})호?([A-Z]\d?)?$/.exec(compact);
+  if (era) {
+    const year = Number(era[2].slice(0,-6));
+    if (!year) return '';
+    const prefix = /^(평|H)/.test(era[1]) ? 'H' : 'S';
+    return 'JP' + prefix + year + era[2].slice(-6) + (era[3] || '').replace(/^A1$/,'A');
+  }
+  const parsed = /^(?:([A-Z]{2}))?((?:공개|등록|특허|실용신안|출원|공표|공보|문헌|특개|명세서|번역문|제)*)(\d{5,16})호?([A-Z]\d?)?$/.exec(compact);
+  if (!parsed) return '';
+  const country = parsed[1] || (parsed[2] && /특허|실용신안/.test(parsed[2]) ? 'KR' : '');
+  if (!country) return '';
+  let serial = parsed[3];
+  let kind = parsed[4] || '';
+  if (country === 'KR') {
+    if (/^10(?:19|20)\d{9}$/.test(serial) || /^10\d{7}$/.test(serial)) serial = serial.slice(2);
+    if (!kind) kind = /등록/.test(parsed[2]) ? 'B' : /공개/.test(parsed[2]) ? 'A' : '';
+  }
+  if (country === 'US' && serial.length <= 9) serial = serial.replace(/^0+(?=\d)/,'');
+  if (kind === 'A1' || kind === 'B1') kind = kind[0];
+  return country + serial + kind;
+}
+
+export function referenceKey(ref: Reference) {
+  if (ref.kind === 'patent') return patentNumber(ref.name);
+  const title = ref.name.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu,'');
+  return title ? 'npl:' + title : '';
+}
+
+function match(key: string, other: string) {
+  if (!key || !other) return false;
+  if (key === other) return true;
+  // A publication kind may be absent from the notice. Do not equate explicit A and B.
+  return !key.startsWith('npl:') && !other.startsWith('npl:') &&
+    (other.replace(/[A-Z]\d?$/,'') === key || key.replace(/[A-Z]\d?$/,'') === other);
+}
+
+function compare(notice: Analysis | undefined, deliveries: Delivered[], plan?: Plan) {
+  const documents = deliveries.flatMap(d => d.citations.map(c => ({ ...c, model:d.model, key:referenceKey(c) })));
+  const findings = (notice?.findings ?? []).map(f => {
+    const key = referenceKey(f);
+    const matches = documents.filter(c => match(key,c.key)).map(({model,rank,name}) => ({model, rank, name}));
+    return {...f, key, matches};
+  });
+  const unique = new Set(findings.map(f => f.key));
+  const matched = new Set(findings.filter(f => f.matches.length).map(f => f.key));
+  const hit = findings.some(f => f.matches.length && f.novelty);
+  const unreadable = findings.some(f => !f.key || (!f.matches.length && documents.some(d => !d.key && d.kind === f.kind)));
+  let grade: Grade = 'review';
+  let reason = notice?.reason || '인용목록을 확인할 수 없습니다.';
+  if (plan?.grade) {
+    grade = plan.grade;
+    reason = plan.reason;
+  } else if (notice?.kind === 'defect' && !unique.size) {
+    grade = 'full';
+  } else if (unreadable) {
+    reason = '인용문헌 또는 AI 납품 문헌의 식별 정보를 확인해 주세요.';
+  } else if (notice?.kind === 'cited' && unique.size) {
+    grade = matched.size === unique.size ? 'full' : matched.size ? 'partial' : 'none';
+    reason = '인용문헌 ' + unique.size + '건 중 AI 제공 문헌과 ' + matched.size + '건이 일치합니다.';
+  }
+  const unknown = grade === 'review' || grade === 'pending' || findings.some(f => f.matches.length && f.novelty === null);
+  const novelty = hit || (unknown ? null : false);
+  return { grade, reason, novelty, total:unique.size, matched:matched.size, findings };
+}
+
+export function evaluate(plan: Plan, analyses: Analysis[], deliveries: Delivered[]) {
+  const expected = plan.selected.filter(e => e.kind === 'notice');
+  if (expected.length !== analyses.length || expected.some((e,i) => e.sendNumber !== analyses[i].event.sendNumber))
+    throw new Error('Missing or mismatched notice');
+  // Follow-up notices are visible for audit but never affect the representative grade or novelty flag.
+  const representative = analyses[0];
+  const overall = compare(representative,deliveries,plan);
+  return {
+    history:plan.history, selected:plan.selected.map(e => e.sendNumber),
+    grade:overall.grade, reason:overall.reason, novelty:overall.novelty, matched:overall.matched, total:overall.total,
+    models:deliveries.map(d => {
+      const {grade, novelty, matched} = compare(representative,[d],plan);
+      return {model:d.model, version:d.version, delivered:d.delivered, documents:d.citations.length, grade, novelty, matched};
+    }),
+    notices:analyses.map((a,i) => ({...a, ...(i ? compare(a,deliveries) : overall)})),
+  };
+}
+export type Assessment = ReturnType<typeof evaluate> & {
+  mode: AssessmentMode; requested: string; checked: string; sample: boolean; outstanding: number;
+  example?: keyof typeof import('./assessment-sample').examples;
+};

@@ -17,6 +17,7 @@ import './portal/workspace.css';
 import './portal/new-request.css';
 import './portal/admin-records.css';
 import './portal/report-reader.css';
+import './portal/utilization.css';
 import './portal/citation-import.css';
 
 export const metadata: Metadata = {

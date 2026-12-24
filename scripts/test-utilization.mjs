@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInThisContext } from 'node:vm';
+import ts from 'typescript';
+
+function load(name, dependencies = {}) {
+  const source = readFileSync('app/lib/portal/' + name + '.ts','utf8');
+  const js = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+  const result = {};
+  runInThisContext('(function(require,exports){' + js.outputText + '\n})')(key => {
+    assert.ok(Object.hasOwn(dependencies,key),key);
+    return dependencies[key];
+  },result);
+  return result;
+}
+
+const scoring = load('utilization');
+const {selectHistory,evaluate,patentNumber} = scoring;
+const {analyzeNotice} = load('notice-analysis',{'./utilization':scoring});
+const {sampleHistory} = load('assessment-sample');
+const requested = '2026-02-10';
+const patent = {kind:'patent',name:'KR20190001234A',rank:1};
+const paper = {kind:'npl',name:'주변 밝기에 따른 조명 제어 실습',rank:2};
+const delivered = (model,...citations) => ({model,version:1,delivered:'2026-02-11T00:00:00Z',citations});
+const deliveries = [delivered('chatgpt',patent,paper),delivered('claude',{...patent,name:'JP2020000123A'})];
+async function score(example,mode='after',first=patent) {
+  const {history,texts} = sampleHistory(example,requested,first);
+  const plan = selectHistory(history.reverse(),mode,requested);
+  const notices = plan.selected.filter(e => e.kind === 'notice').map(e => texts.find(s => s.event === e));
+  return evaluate(plan,await Promise.all(notices.map(n => analyzeNotice(n))),deliveries);
+}
+
+const first = await score('sequence');
+assert.deepEqual([first.grade,first.novelty,first.matched,first.total],['partial',true,1,2]);
+assert.deepEqual(first.notices.map(n => n.grade),['partial','full']);
+assert.deepEqual(first.models.map(m => m.grade),['partial','none']);
+assert.equal((await score('sequence','latest')).grade,'full');
+assert.equal((await score('sequence','latest',paper)).grade,'full');
+assert.equal((await score('before')).grade,'review');
+assert.equal((await score('before','latest')).grade,'full');
+assert.equal((await score('pending')).grade,'pending');
+assert.equal((await score('sameDay')).grade,'review');
+assert.equal((await score('sameDay','latest')).grade,'full');
+for (const mode of ['after','latest']) {
+  for (const example of ['none','grant','defect']) {
+    const r = await score(example,mode);
+    assert.equal(r.grade,example === 'none' ? 'none' : 'full');
+    assert.equal(r.novelty,false);
+  }
+}
+const event = first.notices[0].event;
+const refusal = {...event,kind:'refusal',sendNumber:'refuse',date:'2026-08-01'};
+assert.equal(selectHistory([refusal],'latest',requested).grade,'review');
+assert.equal(selectHistory([event,refusal],'latest',requested).selected[0].sendNumber,event.sendNumber);
+assert.equal(selectHistory([event,{...event,sendNumber:'other'}],'after',requested).grade,'review');
+assert.throws(() => evaluate(selectHistory([event],'after',requested),[],deliveries));
+assert.equal(patentNumber('대한민국 공개특허공보 제10-2019-0001234호'),patentNumber('KR1020190001234A1'));
+assert.equal(patentNumber('한국 등록특허공보 제10-2345678호'),patentNumber('KR102345678B1'));
+assert.equal(patentNumber('미국 특허공보 05711271호'),patentNumber('US5,711,271'));
+assert.equal(patentNumber('국제공개공보 제2015/002233호'),patentNumber('WO2015002233'));
+assert.equal(patentNumber('일본 공개특허공보 특개평06-279311호'),patentNumber('JPH6279311'));
+assert.notEqual(patentNumber('EP0001234A1'),patentNumber('EP0001234B1'));
+assert.notEqual(patentNumber('KR20190001234A'),patentNumber('US20190001234A'));
+const s = {
+  event, laws:'특허법 제29조 제2항',
+  reasons:'청구항 1은 인용발명 1과 인용발명 2로부터 쉽게 발명할 수 있습니다.',
+  attachments:'첨부1 인용발명 1: 대한민국 공개특허공보 제10-2019-0001234호(2019.03.12.) 1부.\n첨부2 인용발명 2: 일본 공개특허공보 특개2020-000123호 1부. 끝.',
+};
+const a = await analyzeNotice(s);
+assert.equal(a.method,'rules');
+assert.equal((await analyzeNotice({...s,reasons:s.reasons + ' 추가로 WO2015/999987도 인용합니다.'})).kind,'review');
+const plan = selectHistory([event],'after',requested);
+const cross = evaluate(plan,[a],deliveries);
+assert.equal(cross.grade,'full');
+assert.equal(cross.novelty,false);
+assert.deepEqual(cross.models.map(m => m.grade),['partial','partial']);
+assert.equal(evaluate(plan,[a],[delivered('empty')]).grade,'none');
+const duplicate = evaluate(plan,[{...a,findings:[a.findings[0],a.findings[0]]}],deliveries);
+assert.deepEqual([duplicate.grade,duplicate.matched,duplicate.total],['full',1,1]);
+const mixed = {...s,laws:'특허법 제29조 제1항 제2호, 제29조 제2항',
+  reasons:'인용발명 1과 동일하여 신규성이 없습니다. 인용발명 2는 진보성 판단에만 적용됩니다.'};
+const output = {kind:'cited',evidence:'',findings:a.findings.map((f,i) =>
+  ({...f,novelty:!i,noveltyEvidence:i ? '' : '인용발명 1과 동일하여 신규성이 없습니다.'}))};
+const mixedResult = await analyzeNotice(mixed,async () => output);
+assert.equal(mixedResult.method,'openai');
+assert.deepEqual(evaluate(plan,[mixedResult],deliveries).models.map(m => m.novelty),[true,false]);
+const disputed = await analyzeNotice(mixed,async () => ({...output,findings:output.findings.map(f =>
+  ({...f,noveltyEvidence:'없는 문장'}))}));
+assert.equal(evaluate(plan,[disputed],deliveries).novelty,null);
+const unsupported = [
+  {kind:'defect',evidence:'신규성이 없습니다.',findings:[]}, {...output,findings:output.findings.slice(0,1)},
+  {...output,findings:[{...output.findings[0],name:'KR20190001235A'},output.findings[1]]}, null,
+];
+for (const value of unsupported) {
+  // Known attachments still support comparison. Never take unverified novelty claims from the model.
+  const fallback = await analyzeNotice(mixed,async () => value);
+  assert.equal(fallback.method,'rules');
+  assert.equal(evaluate(plan,[fallback],deliveries).models[1].novelty,null);
+  const unstructured = {...mixed,reasons:mixed.reasons + ' 추가 인용발명 3의 표기가 불분명합니다.'};
+  assert.equal((await analyzeNotice(unstructured,async () => value)).kind,'review');
+}
+const mixedRules = {...s,laws:mixed.laws,reasons:'인용발명 1은 특허법 제29조 제2항에 따라 적용합니다. 인용발명 2는 제29조 제1항에 따라 적용합니다.'};
+assert.deepEqual(evaluate(plan,[await analyzeNotice(mixedRules)],deliveries).models.map(m => m.novelty),[false,true]);
+const decree = {event,laws:'특허법 제42조 제8항 및 특허법 시행령 제5조',reasons:'청구범위의 기재방법 위반입니다.',attachments:''};
+assert.equal((await analyzeNotice(decree)).kind,'defect');
+for (const other of [{...s,attachments:''},{...s,reasons:''},{...s,laws:'특허법 제42조 제4항, 제45조',attachments:'',
+  reasons:'발명의 설명이 불명확합니다.'}]) assert.equal((await analyzeNotice(other)).kind,'review');
+
+// Simulate the Responses API. Never transmit the request, examiner, AI results or full report.
+const originalFetch = globalThis.fetch;
+try {
+  const {noticeInterpreter} = load('notice-openai',{
+    '@/app/lib/db':{recordApiUsage:async()=>{},WORKSPACE_USER_ID:'샘플'},
+    '@/app/lib/runtime-env':{envValue:n=>n==='OPENAI_API_KEY'?'offline-test':''},
+  });
+  let status = 'completed';
+  globalThis.fetch = async (url,opts) => {
+    assert.equal(url,'https://api.openai.com/v1/responses');
+    const body = JSON.parse(opts.body);
+    assert.deepEqual(Object.keys(JSON.parse(body.input)).sort(),['attachments','laws','reasons']);
+    assert.equal(body.store,false);
+    assert.equal(body.text.format.strict,true);
+    return Response.json({status,output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(output)}]}]});
+  };
+  assert.equal((await analyzeNotice(mixed,noticeInterpreter())).method,'openai');
+  status = 'incomplete';
+  assert.equal((await analyzeNotice(mixed,noticeInterpreter())).method,'rules');
+  assert.equal((await analyzeNotice({...mixed,attachments:''},noticeInterpreter())).kind,'review');
+} finally { globalThis.fetch = originalFetch; }
+console.log('Passed first/latest selection, exceptions, patent and NPL matching, model coverage, novelty evidence and offline Responses checks.');

@@ -1,5 +1,6 @@
 import type { Citation } from '@/app/lib/portal/citations';
 import type { ModelPrompt } from '@/app/lib/portal/prompts';
+import type { AssessmentSummary } from '@/app/lib/portal/utilization';
 
 export type { Citation };
 export type Actor = { id: string; loginId?: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
@@ -12,6 +13,7 @@ export type Lookup = {
   warnings: string[]; expiresAt: string;
 };
 export type RequestRow = {
+  assessments?: AssessmentSummary[];
   demo?: boolean;
   requestId: string; applicationNumber: string; title: string; requestedAt: string; claimSetId: string;
   bureau: string; division: string; searchReferenceDate: string; searchNotes: string;

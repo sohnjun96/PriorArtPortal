@@ -74,9 +74,17 @@ export const BUREAU_NOTICES = [
   )`,
 ];
 
+export const UTILIZATION_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS portal_utilization (
+    request_id TEXT NOT NULL REFERENCES portal_requests(id), mode TEXT NOT NULL CHECK(mode IN ('after','latest')),
+    delivery_revision INTEGER NOT NULL, checked TEXT NOT NULL, assessment TEXT NOT NULL,
+    PRIMARY KEY(request_id,mode)
+  )`,
+];
+
 let initialized: Promise<void> | undefined;
 export async function initPortal(db: D1Database) {
-  initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS, ...BUREAU_NOTICES].map(sql => db.prepare(sql)))
+  initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS, ...BUREAU_NOTICES, ...UTILIZATION_SCHEMA].map(sql => db.prepare(sql)))
     .then(() => undefined).catch(error => { initialized = undefined; throw error; });
   await initialized;
 }

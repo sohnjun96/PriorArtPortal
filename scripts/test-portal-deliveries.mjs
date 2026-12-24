@@ -95,6 +95,18 @@ async function checkAdminRecords(admin) {
   assert.equal((await admin(rootPath + '/cases?state=evaluated')).total,7);
   const first = demos.items[0];
   assert.ok(first.demo && first.jobs[0].documents===3 && first.jobs[0].author);
+  const endpoint = rootPath + '/requests/' + first.requestId + '/utilization?mode=';
+  const after = (await admin(endpoint + 'after','POST',{})).assessment;
+  assert.deepEqual([after.grade,after.sample,after.novelty,after.notices.length],['partial',true,true,2]);
+  const latest = (await admin(endpoint + 'latest','POST',{})).assessment;
+  assert.equal(latest.grade,'full');
+  assert.equal(latest.selected[0],after.notices[1].event.sendNumber);
+  assert.deepEqual((await admin(endpoint + 'after')).assessment,after);
+  const summaries = (await admin(rootPath + '/cases')).items[0].assessments;
+  assert.deepEqual(summaries.map(s => [s.mode,s.grade,s.novelty]),[['after','partial',true],['latest','full',true]]);
+  assert.deepEqual((await admin(rootPath + '/requests')).items[0].assessments,summaries);
+  await admin(endpoint + 'invalid','POST',{},400);
+  await admin('/requests/' + first.requestId + '/utilization?mode=after','GET',undefined,404);
   assert.equal((await admin(cases + '?includeDemo=1&q=' + first.applicationNumber.replaceAll('-',''))).total,1);
   assert.equal((await admin(rootPath + '/cases?q=' + encodeURIComponent('H05B 47/10'))).total,2);
   const choices = await admin(rootPath + '/literature?detail=filters');
@@ -158,6 +170,10 @@ async function checkCatalog(admin, worker) {
   await examiner(policyPath,'GET',undefined,403);
   await examiner(policyPath,'PUT',limits,403);
   const other = await submitRequest(examiner,'10-2024-8100002');
+  const utilize = '/requests/' + mine.requestId + '/utilization?mode=after';
+  await examiner(utilize,'GET',undefined,404);
+  await examiner(utilize,'POST',{},404);
+  await admin(utilize,'POST',{},400);
   assert.ok(other.jobs.every(j => !j.prompt));
   assert.deepEqual(mine.jobs.map(j => j.prompt),[current, undefined]);
   for (const path of ['/requests?includeDemo=1&overview=1', '/admin/deliveries/requests?overview=1']) {
@@ -238,8 +254,16 @@ async function checkCatalog(admin, worker) {
     citations:[{rank:1,kind:'npl',title:'이전 문헌'}]};
   const receipt = await worker(path + '/results','POST',{leaseId,payload});
   assert.equal((await admin(references)).items[0].referenceTitle,'이전 문헌');
+  const assessed = (await frontier(utilize,'POST',{example:'sequence'})).assessment;
+  assert.equal(assessed.grade,'partial');
+  assert.equal(assessed.outstanding,1);
+  assert.deepEqual((await admin(utilize)).assessment,assessed);
   await worker('/results/' + receipt.resultId,'PUT',{version:1,payload:{...payload,
     citations:[{rank:1,kind:'npl',title:'수정 문헌'}]}});
+  assert.deepEqual(await frontier(utilize),{stale:true,assessment:null});
+  assert.equal((await admin('/requests')).items[0].assessments[0].stale,true);
+  assert.equal((await admin(utilize,'POST',{example:'defect'})).assessment.grade,'full');
+  assert.equal((await admin('/results/' + receipt.resultId + '/evaluation')).evaluation,null);
   const latest = await admin(references + '?state=waiting');
   assert.equal(latest.total,1);
   assert.equal(latest.items[0].version,2);

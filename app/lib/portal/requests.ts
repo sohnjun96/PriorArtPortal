@@ -4,6 +4,7 @@ import { conflict, day, id, integer, iso, object, PortalError, required, value }
 import { promptConflict, promptContentLimit } from './prompts';
 import { maxBureauLimit, maxExaminerLimit, pausedMessage, requestAvailability, type BureauIntake, type RequestQuota } from './quota';
 import { lookupApplication, lookupByteLimit } from './kipris';
+import { assessmentSummaries } from './assessments';
 import { defaultPolicy, jobSelect, jobView, notFound, pageSize, type Body, type Ctx, type JobRow, type Policy } from './store';
 
 type Snapshot = Awaited<ReturnType<typeof lookupApplication>>;
@@ -176,8 +177,10 @@ export async function requests(c:Ctx, requestId?:string) {
   const page = rows.slice(0,size);
   const jobs = page.length ? await c.all<JobRow>(jobSelect({metadataOnly:true}) + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
     JSON.stringify(page.map(row => row.id))) : [];
+  const summaries = await assessmentSummaries(c,page.map(row => row.id));
   const items = page.map(row => {
-    const item = withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor)));
+    const item = {...withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor))),
+      assessments:summaries.get(row.id)};
     return row.bureau === c.demoBureau ? { ...item, demo:true, canCancel:false } : item;
   });
   if (requestId) return items[0];

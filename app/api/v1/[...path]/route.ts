@@ -9,6 +9,7 @@ import { deliver, resultRoute } from '@/app/lib/portal/results';
 import { monthlyStats } from '@/app/lib/portal/stats';
 import { adminRecords } from '@/app/lib/portal/admin-records';
 import { noticeEndpoint } from '@/app/lib/portal/notice';
+import { utilizationEndpoint } from '@/app/lib/portal/assessments';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,6 +62,8 @@ async function route(request:Request) {
   if (path==='/notice' && (method==='GET' || method==='PUT')) return noticeEndpoint(c);
   const records = /^\/admin\/(?:deliveries\/)?(cases|literature)$/.exec(path);
   if (method==='GET' && records) return adminRecords(c, records[1] === 'literature');
+  const assessment = /^\/requests\/([^/]+)\/utilization$/.exec(c.demo ? path.slice('/admin/deliveries'.length) : path);
+  if (assessment && (method==='GET' || method==='POST')) return utilizationEndpoint(c,assessment[1]);
   if (c.demo) {
     if (method==='GET' && path==='/admin/deliveries/requests') return requests(c);
     if (method==='GET' && path==='/admin/deliveries/stats/monthly') return monthlyStats(c);

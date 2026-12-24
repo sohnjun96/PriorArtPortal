@@ -1,6 +1,8 @@
 import { integer, required, value } from './common';
 import { reportScope, requestMonth } from './stats';
 import { versionSql, type Ctx } from './store';
+import { assessmentSummaries } from './assessments';
+import type { AssessmentSummary } from './utilization';
 
 export type RecordOwner = {
   requestId:string; applicationNumber:string; title:string; bureau:string; division:string;
@@ -13,6 +15,7 @@ export type RecordJob = {
 export type AdminCase = RecordOwner & {
   state:string; cpc:string[]; versionLabel:string; referenceDate:string; targets:number[]; notes:string;
   delivered:number; evaluated:number; jobs:RecordJob[];
+  assessments?:AssessmentSummary[];
 };
 export type AdminReference = RecordOwner & {
   jobId:string; version:number; model:string; modelVersion:string; promptVersion:string; author:string;
@@ -128,7 +131,9 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     WHERE j.request_id IN (SELECT value FROM json_each(?)) GROUP BY j.id ORDER BY j.rowid`,
     JSON.stringify(rows.map(row => row.requestId))) : [];
   const total = rows[0]?.total ?? 0;
+  const summaries = await assessmentSummaries(c,rows.map(row => row.requestId));
   const items = rows.map(row => ({ ...row, demo:row.bureau === c.demoBureau, cpc:JSON.parse(row.cpc), targets:JSON.parse(row.targets),
+    assessments:summaries.get(row.requestId),
     jobs:jobs.filter(job => job.requestId === row.requestId) }));
   return { items, page, total, pages:Math.ceil(total/size) } satisfies RecordPage<AdminCase>;
 }

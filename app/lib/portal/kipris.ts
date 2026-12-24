@@ -6,16 +6,29 @@ import { normalizeApplicationNumber } from '@/app/lib/patent-number';
 import { envValue } from '@/app/lib/runtime-env';
 import { digest, iso, PortalError } from './common';
 import { claimHistory, type ClaimSet } from './claim-history';
+import type { ExamEvent, NoticeSource } from './utilization';
 
 const base = 'https://plus.kipris.or.kr';
+const notices = '/openapi/rest/IntermediateDocumentOPService/';
 const paths = {
   bibliography: '/kipo-api/kipi/patUtiModInfoSearchSevice/getBibliographyDetailInfoSearch',
   document: '/openapi/rest/patUtiModInfoSearchSevice/patentFullTextFileInfo',
   amendments: '/openapi/rest/ClaimsChangeHistoryService/amendmentHistoryInfo',
   changes: '/openapi/rest/ClaimsChangeHistoryService/amendmentHistoryDetailInfo',
+  bibliographicInfo: notices + 'bibliographicInfo',
+  rejectDecisionInfo: notices + 'rejectDecisionInfo',
+  additionRejectInfo: notices + 'additionRejectInfo',
+  examineResultInfo: notices + 'examineResultInfo',
 };
-const labels = { bibliography: '서지상세', document: '공개공보 XML', amendments: '보정이력순서', changes: '보정이력상세내역' };
+const labels = { bibliography: '서지상세', document: '공개공보 XML', amendments: '보정이력순서', changes: '보정이력상세내역',
+  bibliographicInfo:'통지서 서지정보', rejectDecisionInfo:'통지서 거절결정내용', additionRejectInfo:'통지서 추가거절내용',
+  examineResultInfo:'통지서 심사결과' };
 const parser = new XMLParser({ parseTagValue: false, trimValues: true, ignoreAttributes: false });
+// Keep embedded paragraphs in source order, including mixed text and tables.
+const noticeParser = new XMLParser({ parseTagValue:false, trimValues:true, stopNodes:[
+  '*.rejectionContentDetail','*.lawContent','*.lawContentDetail','*.lawContentNumber','*.attachmentfileContent','*.attachmentFileContent',
+  '*.additionRejectionContent','*.refusalLawTabularstatement','*.refusalLawarticleContent',
+] });
 type Row = Record<string, unknown>;
 export const lookupByteLimit = 1_800_000;
 export type PortalLookup = {
@@ -97,9 +110,14 @@ async function metadata(conn: ReturnType<typeof connection>, endpoint: keyof typ
   else url.searchParams.set('accessKey', conn.accessKey);
   await onCall(labels[endpoint]);
   const source = await xml(url, 2 * 1024 * 1024);
-  const root = row(parser.parse(endpoint === 'changes' ? source.replace(/<br\s*\/\s*>|<br>\s*<\/br>/gi, '\n') : source).response);
-  if (text(row(root.header).resultCode) !== '00') throw fail();
+  const decoder = paths[endpoint].startsWith(notices) ? noticeParser : parser;
+  const root = row(decoder.parse(endpoint === 'changes' ? source.replace(/<br\s*\/\s*>|<br>\s*<\/br>/gi, '\n') : source).response);
+  const header = row(root.header);
+  const code = text(header.resultCode);
   const body = row(root.body);
+  // Some notice responses use empty resultCode/resultMsg elements and a populated items block.
+  const emptyHeader = decoder === noticeParser && header.resultCode === '' && !text(header.resultMsg) && 'items' in body;
+  if (code !== '00' && !emptyHeader) throw fail();
   return row(body.items ?? body);
 }
 
@@ -213,6 +231,90 @@ export async function lookupApplication(applicationNumber: string): Promise<Port
     // Network and parser exceptions can include private request URLs.
     throw new PortalError(502, `KIPRIS Plus ${stage} 조회에 실패했습니다. 잠시 후 다시 시도해 주세요.`, 'KIPRIS_UNAVAILABLE');
   }
+}
+
+function noticeText(value: unknown): string {
+  return list(value).map(text).join('\n').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1')
+    .replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&amp;/gi,'&')
+    .replace(/<br\b[^>]*>|<\/(?:p|div|tr|li)>/gi,'\n').replace(/<[^>]+>/g,' ')
+    .replace(/&(?:nbsp|#160);/gi,' ').replace(/&quot;/gi,'"').replace(/&apos;/gi,"'")
+    .replace(/[ \t]+/g,' ').replace(/\s*\n\s*/g,'\n').trim();
+}
+
+type NoticeOperation = 'bibliographicInfo' | 'rejectDecisionInfo' | 'additionRejectInfo' | 'examineResultInfo';
+async function noticeRows(conn: ReturnType<typeof connection>, op: NoticeOperation) {
+  try {
+    const data = await metadata(conn, op);
+    const rows = records(data, op);
+    if (!rows.length && Object.keys(data).some(key => key !== 'totalCount' && key !== 'totalSearchCount')) throw fail();
+    if (rows.some(r => compact(r.applicationNumber) !== conn.number || !/^\d{10,20}$/.test(compact(r.sendNumber)))) throw fail();
+    return rows;
+  } catch {
+    throw new PortalError(502,'KIPRIS Plus ' + labels[op] + ' 조회에 실패했습니다. 이용 권한과 연결 상태를 확인해 주세요.','NOTICE_UNAVAILABLE');
+  }
+}
+
+/** Read current history, never the snapshot taken when the search was requested. */
+export async function examinationHistory(applicationNumber: string): Promise<ExamEvent[]> {
+  const conn = connection(applicationNumber);
+  try {
+    const data = await metadata(conn,'bibliography');
+    const item = row(list(data.item ?? data)[0]);
+    const summary = row(list(row(item.biblioSummaryInfoArray).biblioSummaryInfo ?? item.biblioSummaryInfo)[0]);
+    if (compact(summary.applicationNumber) !== conn.number || !asDate(summary.openDate)) throw fail();
+    const events = new Map<string,ExamEvent>();
+    const add = (event: ExamEvent) => {
+      const old = events.get(event.sendNumber);
+      if (!/^\d{10,20}$/.test(event.sendNumber) || !event.date ||
+          (old && (old.date !== event.date || old.kind !== event.kind))) throw fail();
+      events.set(event.sendNumber,event);
+    };
+    const history = list(row(item.legalStatusInfoArray).legalStatusInfo ?? item.legalStatusInfo).map(row);
+    if (!history.length) throw fail();
+    const excluded = new Set<string>();
+    for (const entry of history) {
+      const title = text(entry.documentName).replace(/\s/g,'');
+      const status = text(entry.commonCodeName).replace(/\s/g,'');
+      const kind = /의견제출통지서/.test(title) ? 'notice'
+        : /(?:특허|등록)거절결정서|^거절결정서/.test(title) ? 'refusal'
+        : /특허결정서|(?:특허|실용신안)?등록결정서/.test(title) ? 'grant' : null;
+      if (!kind || /신청서|의견서|답변서|연장신청/.test(title)) continue;
+      const sendNumber = compact(entry.receiptNumber);
+      if (/취소|철회|무효|반려|예정|대기|준비|실패|미발송|발송전/.test(title + status)) {
+        excluded.add(sendNumber);
+        continue;
+      }
+      if (status && !/발송|송달|통지/.test(status)) continue;
+      add({kind, title, date:asDate(entry.receiptDate), sendNumber});
+    }
+    // Check the separate dispatch index before inferring that a grant had no previous notice.
+    for (const r of await noticeRows(conn,'bibliographicInfo')) {
+      const sendNumber = compact(r.sendNumber);
+      if (excluded.has(sendNumber)) continue;
+      add({kind:'notice', title:'의견제출통지서', date:asDate(r.sendDate), sendNumber});
+    }
+    return [...events.values()];
+  } catch (error) {
+    if (error instanceof PortalError) throw error;
+    throw new PortalError(502,'KIPRIS Plus 심사이력과 발송정보를 확인하지 못했습니다. 다시 조회해 주세요.','HISTORY_UNAVAILABLE');
+  }
+}
+
+export async function examinationNotices(applicationNumber: string, selected: ExamEvent[]): Promise<NoticeSource[]> {
+  const conn = connection(applicationNumber);
+  const [main, extra, laws] = await Promise.all([
+    noticeRows(conn,'rejectDecisionInfo'), noticeRows(conn,'additionRejectInfo'), noticeRows(conn,'examineResultInfo'),
+  ]);
+  return selected.map(event => {
+    const collect = (rows: Row[], keys: string[]) => [...new Set(rows.filter(r => compact(r.sendNumber) === event.sendNumber)
+      .sort((a,b) => positive(a.sequence) - positive(b.sequence))
+      .flatMap(r => keys.map(key => noticeText(r[key]))).filter(Boolean))].join('\n');
+    const reasons = collect(main,['rejectionContentDetail','lawContentDetail','lawContentNumber','lawContent']);
+    const additional = collect(extra,['additionRejectionContent']);
+    return {event, reasons:[reasons,additional].filter(Boolean).join('\n'),
+      attachments:collect(main,['attachmentfileContent','attachmentFileContent']),
+      laws:collect(laws,['refusalLawTabularstatement','refusalLawarticleContent'])};
+  });
 }
 
 /** Called after the job's bureau and access rights have been checked by the portal. */

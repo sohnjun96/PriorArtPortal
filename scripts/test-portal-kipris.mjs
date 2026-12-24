@@ -70,6 +70,7 @@ if (live) {
   let events = '<amendmentHistoryInfo><applicationNumber>' + application + '</applicationNumber>' +
     '<receiptSendDate>20251201</receiptSendDate><receiptSendDocumentName>보정서</receiptSendDocumentName></amendmentHistoryInfo>';
   let details = '';
+  const notices = {};
   const calls = [];
   const ok = body => new Response('<response><header><resultCode>00</resultCode></header><body>' + body + '</body></response>');
   globalThis.fetch = async (input, options) => {
@@ -79,6 +80,12 @@ if (live) {
     assert.equal(options.redirect, 'manual');
     if (url.pathname.endsWith('fileToss.jsp')) return new Response(url.searchParams.get('arg') === 'pdf' ? '%PDF-1.7' : file);
     assert.equal(url.searchParams.get('applicationNumber'), application);
+    if (url.pathname.includes('/IntermediateDocumentOPService/')) {
+      const op = url.pathname.split('/').pop();
+      assert.equal(url.searchParams.get('accessKey'),'test-only-key');
+      assert.ok(op in notices);
+      return new Response('<response><header><resultCode/><resultMsg/></header><body><items>' + notices[op] + '</items></body></response>');
+    }
     if (url.pathname.endsWith('getBibliographyDetailInfoSearch')) {
       return ok('<item><biblioSummaryInfoArray><biblioSummaryInfo>' + fields + '</biblioSummaryInfo></biblioSummaryInfoArray>' +
         '<claimInfoArray><claimInfo><claim>Unverified text</claim></claimInfo></claimInfoArray>' + legal + '</item>');
@@ -192,6 +199,35 @@ if (live) {
     const pdf = await provider.publicationPdf(application);
     assert.equal(await pdf.text(), '%PDF-1.7');
     assert.equal(pdf.headers.get('Cache-Control'), 'private, no-store');
+    fields = summary;
+    const number = '952026001234501', later = '952026001234502';
+    const action = (name,num,date) => '<legalStatusInfo><documentName>' + name + '</documentName>' +
+      '<receiptNumber>' + num + '</receiptNumber><receiptDate>' + date + '</receiptDate>' +
+      '<commonCodeName>발송처리완료</commonCodeName></legalStatusInfo>';
+    const grant = action('특허결정서','952026001234503','20261025');
+    notices.bibliographicInfo = '';
+    legal = '<legalStatusInfoArray>' + grant + action('의견제출통지서',number,'20260203').replace('발송처리완료','발송대기') + '</legalStatusInfoArray>';
+    assert.deepEqual((await provider.examinationHistory(application)).map(e => e.kind),['grant']);
+    const notice = (op,num,fields) => '<' + op + '><applicationNumber>' + application + '</applicationNumber>' +
+      '<sendNumber>' + num + '</sendNumber>' + fields + '</' + op + '>';
+    legal = '<legalStatusInfoArray>' + grant + action('의견제출통지서',number,'20260203') +
+      action('의견제출통지서',later,'20260503') + action('등록료납부서','952026001234504','20261026') + '</legalStatusInfoArray>';
+    notices.bibliographicInfo = notice('bibliographicInfo',later,'<sendDate>20260503</sendDate>') +
+      notice('bibliographicInfo',number,'<sendDate>20260203</sendDate>');
+    notices.rejectDecisionInfo = notice('rejectDecisionInfo',later,'<rejectionContentDetail>다음 통지</rejectionContentDetail>') +
+      notice('rejectDecisionInfo',number,'<rejectionContentDetail><p>첫 문단</p><p>둘째 문단</p></rejectionContentDetail>' +
+        '<attachmentfileContent><![CDATA[<p>인용발명 1: KR20190001234A</p>]]></attachmentfileContent>');
+    notices.additionRejectInfo = notice('additionRejectInfo',number,'<additionRejectionContent>추가 문단</additionRejectionContent>');
+    notices.examineResultInfo = notice('examineResultInfo',number,'<refusalLawTabularstatement>특허법 제29조 제1항</refusalLawTabularstatement>');
+    const eventsForTest = await provider.examinationHistory(application);
+    assert.deepEqual(eventsForTest.map(e => e.kind),['grant','notice','notice']);
+    const [one,two] = await provider.examinationNotices(application,eventsForTest.slice(1));
+    assert.deepEqual([one.reasons,one.laws,one.attachments],['첫 문단\n둘째 문단\n추가 문단','특허법 제29조 제1항','인용발명 1: KR20190001234A']);
+    assert.deepEqual([two.reasons,two.laws,two.attachments],['다음 통지','','']);
+    notices.bibliographicInfo = notices.bibliographicInfo.replace('20260203','20260202');
+    await assert.rejects(provider.examinationHistory(application),err => err.status === 502);
+    notices.rejectDecisionInfo = notices.rejectDecisionInfo.replace(application,'1020200000000');
+    await assert.rejects(provider.examinationNotices(application,[one.event]),err => err.status === 502);
     globalThis.fetch = async () => { throw Error('test-only-key'); };
     await assert.rejects(provider.publicationPdf(application), err => err.status === 502 && !err.message.includes('test-only-key'));
     await assert.rejects(provider.lookupApplication(application), err =>

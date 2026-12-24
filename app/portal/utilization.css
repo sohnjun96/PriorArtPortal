@@ -1,0 +1,70 @@
+.pp .pp-util-list {
+  display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 4px;
+  font-size: 13px; color: var(--pp-muted); font-weight: 400;
+}
+.pp .pp-util-list b { color: var(--pp-blue); }
+.pp .pp-util {
+  grid-column: 1 / -1;
+  margin: 18px 0;
+  border: 1px solid #cfdef4;
+  border-radius: 12px;
+  color: var(--pp-text);
+  background: white;
+  font-size: 15px;
+  container-type: inline-size;
+}
+.pp .pp-reader-stage > .pp-util { margin-bottom: 0; }
+.pp .pp-util .pp-util-toggle {
+  width: 100%; gap: 10px; padding: 12px 16px; min-height: 48px; color: var(--pp-blue);
+  background: var(--pp-light); border: 0; border-radius: 11px; font-size: 16px; font-weight: 650;
+}
+.pp .pp-util-toggle .pp-chevron { margin-left: auto; }
+.pp .pp-util-toggle[aria-expanded=true] .pp-chevron { transform: rotate(180deg); }
+.pp .pp-util-body { padding: 16px; max-width: 860px; margin: auto; }
+.pp .pp-util p { font-size: 14px; line-height: 1.6; margin-top: 8px; }
+.pp .pp-util-switch {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 4px;
+  border-radius: 10px; background: var(--pp-soft);
+}
+.pp .pp-util-switch button { min-height: 36px; font-size: 15px; padding: 6px; background: transparent; border-color: transparent; }
+.pp .pp-util-switch button[aria-pressed=true] {
+  color: var(--pp-blue); background: white; border-color: var(--pp-line); font-weight: 700; box-shadow: 0 1px 3px #11213b12;
+}
+.pp .pp-util-sample, .pp .pp-util-run, .pp .pp-util-model, .pp .pp-util-event {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px;
+}
+.pp .pp-util-sample { margin-top: 12px; font-size: 14px; font-weight: 600; }
+.pp .pp-util-sample select { min-width: 0; min-height: 38px; max-width: 100%; font-size: 14px; }
+.pp .pp-util-run { margin-top: 12px; }
+.pp .pp-util-run small { flex: 1 1 190px; }
+.pp .pp-util-outcome { margin-top: 16px; }
+.pp .pp-util-summary { padding: 16px; background: var(--pp-head); border-radius: 9px; }
+.pp .pp-util-summary > b { display: block; margin-top: 10px; }
+.pp .pp-util-summary p { margin-top: 4px; color: var(--pp-text); }
+.pp .pp-util-summary small { display: block; margin-top: 6px; color: #915216; }
+.pp .pp-util-grade { border-radius: 6px; font-size: 14px; padding: 4px 9px; background: var(--pp-soft); }
+.pp .pp-util-summary .pp-util-grade { font-size: 18px; }
+.pp .pp-util-grade[data-grade=full] { color: #046550; background: #dff7ee; }
+.pp .pp-util-grade[data-grade=partial] { color: #1749b1; background: #e1edff; }
+.pp .pp-util-grade[data-grade=review] { color: #844708; background: #ffedd5; }
+.pp .pp-util-novelty { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: var(--pp-muted); }
+.pp .pp-util-novelty[data-hit=true] { color: #006756; font-weight: 700; }
+.pp .pp-util-model { padding: 10px 0; border-bottom: 1px solid var(--pp-line); }
+.pp .pp-util-model > :first-child { margin-right: auto; font-weight: 600; }
+.pp .pp-util-notice { margin-top: 12px; }
+.pp .pp-util-ref { padding: 12px 0; line-height: 1.65; }
+.pp .pp-util-ref + .pp-util-ref { border-top: 1px solid var(--pp-soft); }
+.pp .pp-util-ref div span { font-size: 13px; margin-left: 8px; color: var(--pp-blue); font-weight: 600; }
+.pp .pp-util-ref strong { display: block; font-size: 14px; color: #006756; }
+.pp .pp-util summary { cursor: pointer; color: var(--pp-blue); font-size: 14px; font-weight: 600; padding: 5px 0; }
+.pp .pp-util summary:focus-visible { outline: 2px solid var(--pp-blue); }
+.pp .pp-util-ref blockquote { margin: 4px 0; padding: 10px 12px; background: var(--pp-head); border-left: 3px solid var(--pp-field); font-size: 14px; }
+.pp .pp-util-more { border-top: 1px solid var(--pp-line); padding: 8px 0; }
+.pp .pp-util-event { font-size: 14px; margin-top: 6px; }
+.pp .pp-util-event[data-focus=true] { font-weight: 700; color: var(--pp-blue); }
+@container (max-width: 420px) {
+  .pp .pp-util-body { padding: 12px; }
+  .pp .pp-util .pp-util-toggle { padding-inline: 12px; font-size: 15px; }
+  .pp .pp-util-model > :first-child, .pp .pp-util-run button, .pp .pp-util-sample select { width: 100%; }
+  .pp .pp-util-switch button { font-size: 14px; }
+}

@@ -34,3 +34,5 @@ verify('migrations/0009_request_quotas.sql', 'Count non-cancelled requests per b
   statements('REQUEST_QUOTAS', 'app/lib/portal/schema.ts'));
 verify('migrations/0010_bureau_notices.sql', 'Keep one versioned portal notice per bureau.',
   statements('BUREAU_NOTICES', 'app/lib/portal/schema.ts'));
+verify('migrations/0011_utilization.sql', 'Keep automated assessments separate from manual ratings.',
+  statements('UTILIZATION_SCHEMA', 'app/lib/portal/schema.ts'));
