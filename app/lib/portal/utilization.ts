@@ -44,7 +44,10 @@ export function patentNumber(raw: string) {
   const input = raw.normalize('NFKC').toUpperCase().trim()
     .replace(/^(대한민국|한국|국내)/,'KR').replace(/^미국/,'US').replace(/^일본/,'JP')
     .replace(/^국제/,'WO').replace(/^유럽/,'EP').replace(/^중국/,'CN');
-  const compact = input.replace(/[\s,./·\-‐‑–—]/g,'').replace(/^WO(?:공개|공보|특허|제)*WO/,'WO');
+  // A Korean publication title may repeat the same country code before the serial.
+  // Keep the publication descriptor for KR kind inference and reject conflicting prefixes.
+  const compact = input.replace(/[\s,./·\-‐‑–—]/g,'')
+    .replace(/^([A-Z]{2})([가-힣]*)\1(?=\d|[HS]\d)/,'$1$2');
   // Older Japanese publications may retain the era year in both the notice and the delivered number.
   const era = /^JP(?:공개|등록|특허|실용신안|공보|특개|제)*(평성?|소화?|H|S)(\d{7,8})호?([A-Z]\d?)?$/.exec(compact);
   if (era) {

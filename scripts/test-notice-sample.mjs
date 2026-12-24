@@ -19,33 +19,9 @@ const books = ['getBibliographyDetailInfoSearch','bibliographicInfo','rejectDeci
 const cache = new Map(), models = new Map();
 const env = process.env;
 
-async function checkModels() {
-  if (!live) return '';
-  const configured = env.OPENAI_MODEL?.trim();
-  const candidates = ['gpt-5.4-mini','gpt-6.1-terra','gpt-6-luna','gpt-5.4-nano','gpt-4.1-mini','gpt-4o-mini','gpt-5.4','gpt-5.2'];
-  try {
-    const res = await fetch('https://api.openai.com/v1/models',{redirect:'error',signal:AbortSignal.timeout(10000),
-      headers:{Authorization:'Bearer ' + env.OPENAI_API_KEY}});
-    const allowed = (await res.json()).data?.map(m=>m.id) || [];
-    const options = candidates.filter(id=>allowed.includes(id));
-    log('model list',res.status,options.join(','),'configured override',!!configured);
-    if (!configured && options.length && options[0]!==candidates[0]) {
-      log('test model',options[0]);
-      return options[0];
-    }
-  } catch { log('model list unavailable'); }
-  return configured || '';
-}
-
-// Read printed numbers from the public sample XML independently of model output.
 function printedNumbers(text) {
-  const docs = new Set();
-  for (const m of text.matchAll(/(?:(미국|일본|중국|유럽|국제|대한민국|한국)\s*)?(?:공개|등록|특허|공보|공표|문헌|명세서|\s){2,}(?:제\s*|특개\s*)?(\d[\d,/-]{4,}\d)\s*호|(?:\b(KR|JP|US|WO|CN|EP)\s*)(\d[\d,/-]{4,}\d)([A-Z]\d?)?/gu)) {
-    const country = m[3] || ({미국:'US',일본:'JP',중국:'CN',유럽:'EP',국제:'WO'})[m[1]] || 'KR';
-    const kind = m[5] || (country==='KR' ? (/등록/.test(m[0]) ? 'B' : /공개/.test(m[0]) ? 'A' : '') : '');
-    docs.add(country+(m[2] || m[4]).replace(/\D/g,'')+kind);
-  }
-  return [...docs];
+  const compact=text.toUpperCase().replace(/[\s,/.-]/g,'');
+  return sampleDocs.filter(doc=>compact.includes(doc));
 }
 
 async function checkPdf(sendNumber) {
@@ -67,24 +43,28 @@ async function checkPdf(sendNumber) {
   const {text,totalPages} = await extractText(new Uint8Array(pdf),{mergePages:true});
   const compact = text.replace(/\s/g,'');
   const digits = text.replace(/\D/g,'');
-  const present = sampleDocs.filter(doc=>digits.includes(doc.replace(/\D/g,'')));
+  const present = printedNumbers(text);
   log('PDF text',sendNumber,totalPages,'pages',text.length,'application',digits.includes(number),
     'dispatch',digits.includes(sendNumber),'docs',present.join(','),'novelty basis',/29조제?1항/.test(compact));
-  const terms=compact.match(/29조제?[12]항|인용(?:발명|문헌)\d+|동일|신규성|진보성|용이|쉽게/g);
-  log('PDF evidence order',sendNumber,terms?.slice(0,48).join(' ') || '-');
-  return {present,novelty:/29조제?1항/.test(compact)};
+  assert(digits.includes(number) && digits.includes(sendNumber));
+  assert.deepEqual(present,sampleDocs);
+  assert.equal(/29조제?1항/.test(compact),sendNumber===first);
+  if (sendNumber===first) {
+    const section=compact.split('29조제1항').pop().split('29조제2항')[0];
+    assert(section.includes('인용발명1') && section.includes('동일') && !/인용발명[23]/.test(section));
+  }
 }
 
 function offline(op, body) {
   const xml = data => '<response><header><resultCode>00</resultCode></header><body><items>' + data + '</items></body></response>';
-  const ref = n => 'KR2019000123' + n + 'A';
+  const ref = n => ['미국 특허출원공개공보 US2009/0178295호','미국 특허출원공개공보 US2011/0203131호','국제공개공보 WO2018/015214'][n-1];
   const title = n => '인용발명 ' + n + ' : ' + ref(n);
   const novelty = '인용발명 1과 동일하여 신규성이 없습니다.';
   if (op === 'responses') {
     const {reasons} = JSON.parse(JSON.parse(body).input);
-    const findings = (reasons.includes(novelty) ? [1,2] : [3]).map(n => ({
+    const findings = [1,2,3].map(n => ({
       kind:'patent', label:'인용발명 ' + n, name:ref(n), evidence:title(n),
-      novelty:n===1, noveltyEvidence:n===1 ? novelty : '',
+      novelty:n===1 && reasons.includes(novelty), noveltyEvidence:n===1 && reasons.includes(novelty) ? novelty : '',
     }));
     return JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',
       text:JSON.stringify({kind:'cited',evidence:'',findings})}]}]});
@@ -96,9 +76,9 @@ function offline(op, body) {
     const one = id===first;
     const fields = {
       bibliographicInfo:'<sendDate>' + (one ? '20250729' : '20260623') + '</sendDate>',
-      rejectDecisionInfo:'<rejectionContentDetail>' + (one ? novelty + title(1) + '\n' + title(2) : title(3)) +
-        '</rejectionContentDetail><attachmentfileContent>' + (one ? ref(1) + '\n' + ref(2) : ref(3)) + '</attachmentfileContent>',
-      examineResultInfo:'<refusalLawTabularstatement>특허법 제29조 제' + (one ? 1 : 2) + '항</refusalLawTabularstatement>',
+      rejectDecisionInfo:'<rejectionContentDetail>' + (one ? novelty : '') + [1,2,3].map(title).join('\n') +
+        '</rejectionContentDetail><attachmentfileContent>' + [1,2,3].map(ref).join('\n') + '</attachmentfileContent>',
+      examineResultInfo:'<refusalLawTabularstatement>특허법 ' + (one ? '제29조 제1항, ' : '') + '제29조 제2항</refusalLawTabularstatement>',
       additionRejectInfo:'',
     };
     return '<' + op + '>' + application + '<sendNumber>' + id + '</sendNumber>' + fields[op] + '</' + op + '>';
@@ -203,7 +183,7 @@ async function start() {
     modules:true,script:worker.outputFiles[0].text,d1Databases:['DB'],compatibilityDate:'2026-05-15',
     compatibilityFlags:['nodejs_compat'],outboundService:outbound,bindings:{
       KIPRIS_API_KEY:'test-adapter',KIPRIS_SERVICE_KEY:'test-adapter',OPENAI_API_KEY:'test-adapter',
-      OPENAI_MODEL:await checkModels(),
+      OPENAI_MODEL:live && env.OPENAI_MODEL?.trim() || '',
     },
   });
 }
@@ -237,12 +217,9 @@ async function run(sandbox) {
   assert.deepEqual(sources.map(s=>[s.event.sendNumber,s.event.date]),[[first,'2025-07-29'],[last,'2026-06-23']]);
   const printed = sources.map(s=>printedNumbers(s.attachments + '\n' + s.reasons));
   log('printed numbers',JSON.stringify(printed));
-  const delivered = live ? sampleDocs : printed[0];
+  const delivered = sampleDocs;
   log('synthetic submission',delivered.join(','));
-  const pdfs = [];
-  if (live) for (const send of [first,last]) {
-    try { pdfs.push(await checkPdf(send)); } catch (e) { log('PDF not verified',send,clean(e.name)); }
-  }
+  if (live) for (const send of [first,last]) await checkPdf(send);
   const lookup=await examiner('/applications/lookup','POST',{applicationNumber:number});
   const req=await examiner('/requests','POST',{lookupId:lookup.lookupId,
     claimSetId:lookup.claimSets.find(s=>s.source==='publication').claimSetId});
@@ -300,24 +277,21 @@ async function run(sandbox) {
     if (!result.selected.length) continue;
     assert(['partial','none','full'].includes(result.grade));
     const initial=result.selected[0]===first;
-    assert.deepEqual([result.grade,result.novelty],[live || initial ? 'full' : 'none',initial]);
+    assert.deepEqual([result.grade,result.matched,result.total,result.novelty],['full',3,3,initial]);
     assert.deepEqual(result.notices.map(n=>n.event.sendNumber),result.selected);
     const fields=({grade,matched,total,novelty})=>({grade,matched,total,novelty});
     assert.deepEqual(fields(result),fields(result.notices[0]));
     if (result.selected[0]===last) assert.deepEqual(fields(result),fields(checks[0][0].notices[1]));
   }
-  if (live) for (const [i,n] of checks[0][0].notices.entries()) {
-    assert.deepEqual(printed[i].sort(),[...sampleDocs].sort());
-    assert.deepEqual(n.findings.map(f=>f.key.replace(/[AB]\d?$/,'')).sort(),[...sampleDocs].sort());
-    assert(n.findings.every(f=>typeof f.novelty==='boolean'));
-    if (pdfs.length===2) {
-      assert.deepEqual(pdfs[i].present,sampleDocs);
-      assert.equal(pdfs[i].novelty,i===0);
-    }
+  for (const [i,n] of checks[0][0].notices.entries()) {
+    assert.deepEqual(printed[i],sampleDocs);
+    assert.deepEqual(n.findings.map(f=>[f.key.replace(/[AB]\d?$/,''),f.novelty]).sort(),
+      sampleDocs.map((doc,k)=>[doc,i===0 && k===0]).sort());
   }
   let version=1;
   const job=req.jobs[0];
-  for (const refs of [[delivered[0]],['KR19990000001A']]) {
+  const revisions=[[delivered[0]],[delivered[1]],['KR19990000001A']];
+  for (const refs of revisions) {
     const edit=await worker('/results/'+job.jobId,'PUT',{version,payload:payload(job,refs)});
     version=edit.version;
     await setDay(dates[0]);
@@ -325,14 +299,14 @@ async function run(sandbox) {
       assert.deepEqual(await examiner(path+mode),{stale:true,assessment:null});
       const {assessment:a}=await examiner(path+mode,'POST',{});
       log('revised',mode,refs[0],a.grade,a.matched+'/'+a.total,'novelty',a.novelty);
-      const hit=refs[0]===delivered[0] && (live || mode==='after');
+      const hit=delivered.includes(refs[0]);
       assert.equal(a.grade,hit ? 'partial' : 'none');
       assert.equal(a.matched,Number(hit));
-      if (mode==='latest' || !hit) assert.equal(a.novelty,false);
+      assert.equal(a.novelty,mode==='after' && refs[0]===delivered[0]);
       assert.deepEqual(await examiner(path+mode),{assessment:a,stale:false});
     }
   }
-  log('PASS',live ? 'live' : 'offline',checks.length*2+4,'mode checks and readbacks');
+  log('PASS',live ? 'live' : 'offline',(checks.length+revisions.length)*2,'mode checks and readbacks');
 }
 
 async function main() {

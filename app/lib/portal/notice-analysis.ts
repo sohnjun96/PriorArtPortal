@@ -71,7 +71,8 @@ function assignedNovelty(s: NoticeSource, label: string) {
 
 // The rejection may cite an extra patent in the body without a numbered attachment.
 function missingNumber(s:NoticeSource, findings:Finding[]) {
-  const body = compact(s.reasons + '\n' + s.attachments);
+  // Keep an attachment count ("1부") separate from a preceding number without a kind code.
+  const body = compact((s.reasons + '\n' + s.attachments).replace(/\s+(?=\d+\s*부(?:[.\s]|$))/g,'|'));
   const numbers = body.match(/(?:kr|jp|us|cn|ep|wo)\d[\d,/-]{4,}\d|공보제?\d[\d,/-]{4,}\d/gu) ?? [];
   const listed = findings.filter(f => f.kind === 'patent').map(f => compact(f.name).replace(/\D/g,''));
   return numbers.some(number => !listed.some(name => name.includes(number.replace(/\D/g,''))));

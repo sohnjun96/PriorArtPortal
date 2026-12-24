@@ -115,15 +115,17 @@ Cloudflare Pages에서 화면과 `/api/v1`을 함께 제공한다. 운영 D1은 
 
 KIPRIS Plus의 서지상세 `getBibliographyDetailInfoSearch`로 행정처리 이력을 새로 읽는다. [의견제출통지서 REST 서비스](https://plus.kipris.or.kr/portal/data/service/DBII_000000000000242/view.do?entYn=N&menuNo=200101&subTab=SC003)의 서지정보(`bibliographicInfo`), 거절결정내용(`rejectDecisionInfo`), 추가거절내용(`additionRejectInfo`), 심사결과(`examineResultInfo`) 이용 권한이 필요하다. 출원번호와 발송번호로 통지서를 구분한다.
 
-규칙으로 문헌 목록 또는 신규성 적용 관계를 해석하기 어려운 경우 해당 통지서의 거절이유·조문·첨부 목록을 OpenAI Responses API에 보낸다. 통지서 분석의 기본 모델은 `gpt-5.4-mini`다. `OPENAI_MODEL` 환경 변수가 있으면 그 값을 우선한다. [구조화된 출력](https://developers.openai.com/api/docs/guides/structured-outputs/)을 지원하는 모델을 지정한다. `store: false`로 요청하며 의뢰인 정보나 AI 납품본을 별도로 보내지 않는다. 발췌문과 식별 정보를 서버에서 원문과 대조하고 등급은 코드로 계산한다. D1에는 [모드별 최신 평가와 발췌 근거](../migrations/0011_utilization.sql)를 저장한다.
+규칙으로 문헌 목록 또는 신규성 적용 관계를 해석하기 어려운 경우 해당 통지서의 거절이유·조문·첨부 목록을 OpenAI Responses API에 보낸다. 통지서 분석의 기본 모델은 `gpt-6-luna`다. `OPENAI_MODEL` 환경 변수가 있으면 그 값을 우선한다. [구조화된 출력](https://developers.openai.com/api/docs/guides/structured-outputs/)을 지원하는 모델을 지정한다. `store: false`로 요청하며 의뢰인 정보나 AI 납품본을 별도로 보내지 않는다. 발췌문과 식별 정보를 서버에서 원문과 대조하고 등급은 코드로 계산한다. D1에는 [모드별 최신 평가와 발췌 근거](../migrations/0011_utilization.sql)를 저장한다.
 
 로컬 `/샘플/portal`에서 연습용 결과를 납품하고 **가상 심사이력**을 선택한다. 연습용 자료와 납품 데모는 외부 서비스를 호출하지 않는다. `node scripts/test-utilization.mjs`와 `node scripts/test-portal-kipris.mjs`는 가상 응답으로 판정과 연동을 검증한다.
 
 ### 공개 출원으로 두 모드 검증
 
-`node scripts/test-notice-sample.mjs`는 가상 응답으로 샘플 세션과 임시 D1에서 네 가지 의뢰일에 대한 두 모드의 실행·저장·재조회를 확인한다. 실제 포털의 DB와 연결하지 않는다.
+`node scripts/test-notice-sample.mjs`는 가상 응답으로 샘플 세션과 임시 D1에서 두 모드의 실행·저장·재조회를 확인한다. 의뢰일을 네 번 바꿔 통지서 선택을 검증하고, 납품 목록을 세 번 수정해 이전 판정의 무효화와 문헌별 신규성 표시를 확인한다. 실제 포털의 DB와 연결하지 않는다.
 
-`KIPRIS_API_KEY`와 `OPENAI_API_KEY`를 환경 변수로 제공하고 `node scripts/test-notice-sample.mjs --live`를 실행하면 공개 출원 `10-2020-0093844` 한 건만 조회한다. 실호출에는 API 사용량과 비용이 발생한다. 통지서별 거절이유·법조문·첨부목록을 OpenAI에 전송하고 문헌번호를 대조한다. 두 모드에서 같은 통지서의 응답을 재사용한다. 시험용 납품 목록은 통지서에서 구성하므로 검색 성능 지표로 사용할 수 없다. 외부 응답과 임시 DB는 실행 종료 시 폐기한다.
+`KIPRIS_API_KEY`와 `OPENAI_API_KEY`를 환경 변수로 제공하고 `node scripts/test-notice-sample.mjs --live`를 실행하면 공개 출원 `10-2020-0093844` 한 건만 조회한다. 실호출에는 API 사용량과 비용이 발생한다. 통지서별 거절이유·법조문·첨부목록을 OpenAI에 전송하고 PDF의 발송번호·문헌번호·신규성 근거와 대조한다. 두 모드에서 같은 통지서의 응답을 재사용한다. 시험용 납품 목록은 통지서에서 구성하므로 검색 성능 지표로 사용할 수 없다. 전체 응답과 임시 DB는 실행 종료 시 폐기한다.
+
+검증 기준은 2025년 7월 29일과 2026년 6월 23일에 발송된 두 통지서다. 두 건 모두 `US20090178295`, `US20110203131`, `WO2018015214`를 인용했고, 첫 번째 통지서에서만 `US20090178295`를 신규성 판단에 사용했다. 이후 새 통지서가 발송되면 검증이 중단되므로 발송 이력과 원문을 먼저 확인한다.
 
 Cloudflare Pages에서 검증할 때는 `main` 커밋 제목 끝에 `[check-sample-notices]`를 명시한 빌드에서만 실호출한다. 일반 빌드나 배포된 샘플 화면에서는 호출하지 않는다. 검증 결과는 해당 빌드 로그에서 `[notice-sample]`로 찾을 수 있다.
 

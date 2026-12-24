@@ -58,6 +58,11 @@ assert.equal(patentNumber('대한민국 공개특허공보 제10-2019-0001234호
 assert.equal(patentNumber('한국 등록특허공보 제10-2345678호'),patentNumber('KR102345678B1'));
 assert.equal(patentNumber('미국 특허공보 05711271호'),patentNumber('US5,711,271'));
 assert.equal(patentNumber('국제공개공보 제2015/002233호'),patentNumber('WO2015002233'));
+assert.equal(patentNumber('미국 특허출원공개공보 US2009/0178295호'),'US20090178295');
+assert.equal(patentNumber('미국 특허출원공개공보 US2011/0203131호'),'US20110203131');
+assert.equal(patentNumber('국제공개공보 WO2018/015214'),'WO2018015214');
+assert.equal(patentNumber('한국 등록특허공보 제KR10-2345678호'),'KR2345678B');
+assert.equal(patentNumber('미국 특허출원공개공보 JP2009/0178295호'),'');
 assert.equal(patentNumber('일본 공개특허공보 특개평06-279311호'),patentNumber('JPH6279311'));
 assert.notEqual(patentNumber('EP0001234A1'),patentNumber('EP0001234B1'));
 assert.notEqual(patentNumber('KR20190001234A'),patentNumber('US20190001234A'));
@@ -68,6 +73,10 @@ const s = {
 };
 const a = await analyzeNotice(s);
 assert.equal(a.method,'rules');
+const copyCount = {...s, reasons:'인용발명 1에 의해 진보성이 부정됩니다.',
+  attachments:'인용발명 1: 국제공개공보 WO2018/015214 1부. 끝.'};
+assert.equal((await analyzeNotice(copyCount)).method,'rules');
+assert.equal((await analyzeNotice({...copyCount,reasons:copyCount.reasons+' WO2018/015215'})).kind,'review');
 assert.equal((await analyzeNotice({...s,reasons:s.reasons + ' 추가로 WO2015/999987도 인용합니다.'})).kind,'review');
 const plan = selectHistory([event],'after',requested);
 const cross = evaluate(plan,[a],deliveries);
@@ -118,6 +127,7 @@ try {
     assert.equal(url,'https://api.openai.com/v1/responses');
     assert.equal(opts.redirect,'manual');
     const body = JSON.parse(opts.body);
+    assert.equal(body.model,'gpt-6-luna');
     assert.deepEqual(Object.keys(JSON.parse(body.input)).sort(),['attachments','laws','reasons']);
     assert.equal(body.store,false);
     assert.equal(body.text.format.strict,true);

@@ -32,7 +32,7 @@ export function noticeInterpreter(): Interpreter | undefined {
       // workerd accepts manual or follow. Treat redirects as failures and never forward the key.
       method:'POST', redirect:'manual', signal:AbortSignal.timeout(65_000),
       headers:{Authorization:'Bearer ' + key,'Content-Type':'application/json'},
-      body:JSON.stringify({model:envValue('OPENAI_MODEL') || 'gpt-5.4-mini', store:false,
+      body:JSON.stringify({model:envValue('OPENAI_MODEL') || 'gpt-6-luna', store:false,
         max_output_tokens:8000, instructions, input:JSON.stringify({laws,reasons,attachments}), text:{format}}),
     });
     if (!response.ok) throw new Error('Analysis unavailable');
