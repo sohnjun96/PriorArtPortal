@@ -237,9 +237,18 @@ async function checkCatalog(admin, worker) {
   assert.equal((await admin(cases + '?state=partial')).total,1);
   const withdrawn = await submitRequest(examiner,'10-2024-8100003');
   await examiner('/requests/' + withdrawn.requestId + '/cancel','POST',{});
+  for (const path of ['/requests?limit=1', '/requests?overview=1&limit=1']) {
+    const remaining = await examiner(path);
+    assert.deepEqual(remaining.items.map(r => r.requestId), [other.requestId]);
+    assert.equal(remaining.nextCursor, undefined);
+    assert.equal(remaining.used, 1);
+  }
+  const search = await examiner('/requests?overview=1&q=' + withdrawn.applicationNumber);
+  assert.deepEqual(search.items, []);
+  assert.equal(search.counts.all, 0);
   const cancelled = await examiner('/requests?overview=1&status=cancelled');
-  assert.deepEqual(cancelled.items.map(r => r.requestId),[withdrawn.requestId]);
-  assert.equal(cancelled.counts.cancelled,1);
+  assert.deepEqual(cancelled.items, []);
+  assert.deepEqual(cancelled.counts, {all:1,searching:0,waiting:0,evaluated:1,cancelled:0});
   assert.equal((await admin(cases + '?state=cancelled')).items[0].requestId,withdrawn.requestId);
   assert.equal((await admin('/stats/monthly')).requests,2);
   console.log('Passed current-revision literature, partial delivery and cancelled case checks.');

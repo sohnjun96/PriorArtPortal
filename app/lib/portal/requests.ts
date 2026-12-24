@@ -116,12 +116,11 @@ async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string
   required(!month || /^\d{4}-(0[1-9]|1[0-2])$/.test(month), '의뢰월을 확인해 주세요.');
   required(['', 'searching', 'waiting', 'evaluated', 'cancelled'].includes(status), '진행 상태를 확인해 주세요.');
   const grouped = `WITH scoped AS (
-    SELECT id,created,cancelled,strftime('%Y-%m',created,'+9 hours') AS month,
+    SELECT id,created,strftime('%Y-%m',created,'+9 hours') AS month,
       (instr(lower(title),lower(?))>0 OR (?<>'' AND instr(replace(number,'-',''),?)>0)) AS matches
     FROM portal_requests WHERE ${scope}
   ), grouped AS (
     SELECT s.id,s.created,s.month,s.matches,CASE
-      WHEN s.cancelled IS NOT NULL THEN 'cancelled'
       WHEN COUNT(j.result_id)>COUNT(e.result_id) THEN 'waiting'
       WHEN COUNT(j.id)>0 AND COUNT(j.id)=COUNT(e.result_id) THEN 'evaluated'
       ELSE 'searching' END AS status
@@ -129,8 +128,9 @@ async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string
     LEFT JOIN portal_evaluations e ON e.result_id=j.result_id GROUP BY s.id
   )`;
   const bindings = [q,number,number,...args];
-  const totals = await c.all<{month:string; status:'searching'|'waiting'|'evaluated'|'cancelled'; n:number}>(
+  const totals = await c.all<{month:string; status:'searching'|'waiting'|'evaluated'; n:number}>(
     grouped + ' SELECT month,status,SUM(matches) AS n FROM grouped GROUP BY month,status ORDER BY month DESC',...bindings);
+  // Older clients still query the cancelled tab and expect a zero count.
   const counts = {all:0, searching:0, waiting:0, evaluated:0, cancelled:0};
   for (const row of totals) {
     if (month && row.month !== month) continue;
@@ -148,7 +148,8 @@ async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string
 
 export async function requests(c:Ctx, requestId?:string) {
   const size = pageSize(c), cursor = c.query.get('cursor') || '';
-  const scope = c.demo ? 'bureau=?' : c.includeDemo ? '((owner=? AND bureau=?) OR bureau=?)' : 'owner=? AND bureau=?';
+  const access = c.demo ? 'bureau=?' : c.includeDemo ? '((owner=? AND bureau=?) OR bureau=?)' : 'owner=? AND bureau=?';
+  const scope = requestId ? access : access + ' AND cancelled IS NULL';
   const args = c.demo ? [c.bureau] : [c.actor.id, c.bureau, ...(c.includeDemo ? [c.demoBureau] : [])];
   const overview = !requestId && c.query.get('overview') === '1' ? await requestOverview(c,scope,args,cursor,size) : null;
   const rows = overview?.rows ?? await c.all<RequestRow>(`SELECT id,number,title,created,claim_id,bureau,division,reference_date,notes,targets,cancelled,

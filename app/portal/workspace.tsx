@@ -60,7 +60,7 @@ function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; show
   const { busy } = usePortal();
   const next = item.jobs.find(job => job.resultId && !job.evaluated) ?? item.jobs.find(job => job.resultId);
   const open = next ? () => openResult(go, item, next) : showDetails;
-  const state = item.state === 'cancelled' ? 'cancelled' : next && !next.evaluated ? 'waiting'
+  const state = next && !next.evaluated ? 'waiting'
     : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'in_progress' : item.state;
   return <CaseRow item={item} state={state} open={open} details={showDetails}>
     <button type="button" className="pp-case-open" disabled={busy} onClick={open} data-waiting={state === 'waiting'}
@@ -70,8 +70,8 @@ function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; show
   </CaseRow>;
 }
 
-function RequestDetails({ item, go, close }: { item: RequestRow; go: Go; close: () => void }) {
-  const { busy, bureau, run, refresh } = usePortal();
+function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go: Go; close: () => void; onCancelled: () => void }) {
+  const { busy, bureau, run } = usePortal();
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
   const number = numberText(item.applicationNumber);
@@ -84,7 +84,8 @@ function RequestDetails({ item, go, close }: { item: RequestRow; go: Go; close: 
     if (!confirm([number, item.versionLabel].filter(Boolean).join(' · ') + '\n이 의뢰를 취소할까요?')) return;
     close();
     run(async () => {
-      await call(bureau, '/requests/' + item.requestId + '/cancel', 'POST', {}); refresh();
+      await call(bureau, '/requests/' + item.requestId + '/cancel', 'POST', {});
+      onCancelled();
     }, '의뢰를 취소했습니다.');
   }
   return <dialog ref={dialog} aria-labelledby={label} className="pp-work-dialog pp-work-request" onCancel={close}>
@@ -101,7 +102,7 @@ function RequestDetails({ item, go, close }: { item: RequestRow; go: Go; close: 
       {item.versionLabel && <><dt>청구범위</dt><dd>{item.versionLabel}</dd></>}
       {!!item.targetClaimNumbers?.length && <><dt>중점 청구항</dt><dd>{item.targetClaimNumbers.map(n => '제' + n + '항').join(', ')}</dd></>}
       {item.searchNotes && <><dt>요청사항</dt><dd>{item.searchNotes}</dd></>}
-      {item.state !== 'cancelled' && item.jobs.length > 1 && <>
+      {item.jobs.length > 1 && <>
         <dt>납품</dt><dd>{item.jobs.filter(job => job.resultId).length} / {item.jobs.length}건</dd>
       </>}
     </dl>
@@ -117,7 +118,7 @@ function RequestDetails({ item, go, close }: { item: RequestRow; go: Go; close: 
 }
 
 const tabs = [
-  ['all', '전체'], ['searching', '조사 중'], ['waiting', '평가 대기'], ['evaluated', '평가 완료'], ['cancelled', '취소'],
+  ['all', '전체'], ['searching', '조사 중'], ['waiting', '평가 대기'], ['evaluated', '평가 완료'],
 ] as const;
 type Tab = typeof tabs[number][0];
 type Filters = { tab: Tab; q: string; month: string; stack: string[] };
@@ -167,7 +168,7 @@ export function Requests({ go, actor, filters, setFilters }: {
     <div className="pp-requests">
       <div className="pp-request-bar">
         <div className="pp-request-tabs" role="group" aria-label="진행 상태">
-          {tabs.map(([value, label]) => (value !== 'cancelled' || tab === value || !!summary?.counts.cancelled) &&
+          {tabs.map(([value, label]) =>
             <button key={value} type="button" disabled={busy} aria-pressed={tab === value} onClick={() => filter({ tab: value })}>
               {label} <span>{summary?.counts[value] ?? '–'}</span>
             </button>)}
@@ -195,7 +196,12 @@ export function Requests({ go, actor, filters, setFilters }: {
       </div>
     </div>
     {data && <Pager stack={stack} update={stack => { setFilters({ ...filters, stack }); window.scrollTo(0, 0); }} next={data.nextCursor} />}
-    {selected && <RequestDetails item={selected} go={go} close={() => setSelected(undefined)} />}
+    {selected && <RequestDetails item={selected} go={go} close={() => setSelected(undefined)} onCancelled={() => {
+      if (stack.length && data?.items.length === 1 && !data.nextCursor) {
+        setFilters({ ...filters, stack: stack.slice(0, -1) });
+      }
+      refresh();
+    }} />}
   </>;
 }
 
