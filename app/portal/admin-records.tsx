@@ -130,18 +130,19 @@ function RecordTable({ section, items, select, open }: {
   section: Section; items: (AdminCase | AdminReference)[]; select: (item: AdminCase) => void; open: Open;
 }) {
   const { scope } = usePortal();
-  const columns = section === 'cases' ? ['출원번호','발명의 명칭','심사관','의뢰일','진행 상태']
+  const columns = section === 'cases' ? ['출원번호','발명의 명칭','심사관','의뢰일','인용 여부','품질점수','진행 상태']
     : ['출원번호','선행기술 문헌','심사관','AI 모델','인용여부','품질점수'];
   return <div className="pp-record-table">
     <table aria-label={names[section]}>
       <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
       <tbody>{items.map(item => {
         const isCase = 'jobs' in item;
+        const evaluation = isCase ? item.evaluation : undefined;
         const show = () => isCase ? select(item) : open(item);
         const number = numberText(item.applicationNumber);
         const demo = item.demo && scope !== 'demo' && <span className="pp-demo-label">데모</span>;
         const title = isCase ? item.title : item.referenceTitle || item.documentNumber || item.bibliography;
-        return <tr key={isCase ? item.requestId : item.citationId} onClick={event => {
+        return <tr key={isCase ? item.requestId : item.citationId} data-evaluated={isCase ? !!evaluation : undefined} onClick={event => {
           if ((event.target as Element).closest('button') || window.getSelection()?.type === 'Range') return;
           show();
         }}>
@@ -163,7 +164,16 @@ function RecordTable({ section, items, select, open }: {
           </>}
           <td className="pp-record-owner"><span title={owner(item)}>{item.examiner}</span></td>
           <td className="pp-record-meta">{isCase ? dateText(item) : modelText(item.model)}</td>
-          {isCase ? <td className="pp-record-state"><Status state={item.state} /></td> : <>
+          {isCase ? <>
+            <td className="pp-record-cited" data-label="인용 여부" data-cited={!!evaluation?.cited}
+              title={evaluation && '인용 문헌 수 / 전체 납품 문헌 수'}>
+              {evaluation?.documents ? evaluation.cited + '/' + evaluation.documents : '—'}
+            </td>
+            <td className="pp-record-score" data-label="품질점수" title={evaluation && '평가한 문헌의 평균 품질점수'}>
+              {evaluation?.avgScore == null ? '—' : <b>{evaluation.avgScore.toFixed(2)}</b>}
+            </td>
+            <td className="pp-record-state"><Status state={item.state} /></td>
+          </> : <>
             <td className="pp-record-cited" data-label="인용여부" data-cited={item.cited === 1}>
               {item.score == null ? '—' : citedText(item.cited)}
             </td>

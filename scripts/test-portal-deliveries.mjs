@@ -244,7 +244,9 @@ async function checkCatalog(admin, worker) {
   assert.equal((await admin(query + '&detail=applications')).items.filter(r => r.promptVersion==='v2').length,2);
   assert.equal((await admin(query + '&summary=1')).requests,2);
   assert.equal((await admin(version + '&modelVersion=GPT-test&promptVersion=v1')).requests,0);
-  assert.equal((await admin(cases + '?state=evaluated')).total,1);
+  const evaluated = await admin(cases + '?state=evaluated');
+  assert.equal(evaluated.total,1);
+  assert.deepEqual(evaluated.items[0].evaluation,{documents:0,cited:0,avgScore:null});
   assert.equal((await admin(references + '?includeDemo=1')).total,30);
   assert.equal((await admin('/stats/monthly?includeDemo=1')).complete,9);
   const job = mine.jobs[0];
@@ -308,6 +310,32 @@ async function checkCatalog(admin, worker) {
   assert.deepEqual((await worker('/jobs/' + pinnedRequest.jobs[0].jobId)).prompt, manual);
   assert.equal((await admin(version + '&promptVersion=v1')).requests, 1);
   console.log('Passed manual selections per model, unpinning, inactive drafts, authorization and historical prompt content.');
+
+  // The request average is 25/8. Using the rounded first model average (3.33) would give 3.12.
+  const scores = [[5,3,2],[5,4,2,2,2]];
+  const caseQuery = new URLSearchParams({model, q:automatic.applicationNumber});
+  const readCase = async () => (await frontier(cases + '?' + caseQuery)).items[0];
+  for (const [index,job] of automatic.jobs.entries()) {
+    const path = '/jobs/' + job.jobId;
+    const {leaseId} = await worker(path + '/claim','POST',{});
+    const citations = scores[index].map((_,i) => ({rank:i+1,kind:'npl',title:job.model + ' 문헌 ' + (i+1)}));
+    const receipt = await worker(path + '/results','POST',{leaseId,payload:{model:job.model,claimSetId:job.claimSetId,citations}});
+    const result = '/results/' + receipt.resultId;
+    const {payload,resultVersionId} = await admin(result);
+    const ratings = payload.citations.map(({citationId,rank}) => {
+      const score = scores[index][rank-1];
+      return {citationId,rank,score,cited:score === 3 ? null : score >= 4};
+    });
+    const before = await readCase();
+    assert.equal(before.state,index ? 'rating' : 'partial');
+    assert.equal(before.evaluation,undefined);
+    await admin(result + '/evaluation','PUT',{resultVersionId,ratings});
+  }
+  const completed = await readCase();
+  assert.equal(completed.state,'evaluated');
+  assert.deepEqual(completed.evaluation,{documents:8,cited:3,avgScore:3.13});
+  assert.deepEqual(completed.jobs.map(j => j.avgScore),[3.33,3]);
+  console.log('Passed completed case citation counts and document-weighted scores across models.');
 }
 
 try {
