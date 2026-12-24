@@ -126,20 +126,12 @@ function CaseDetails({ item, open }: { item: AdminCase; open: Open }) {
   </div>;
 }
 
-function ReferenceScore({ item }: { item: AdminReference }) {
-  if (item.score == null) return <Status state="waiting" />;
-  return <span className="pp-record-score">
-    <span data-cited={item.cited === 1}>{citedText(item.cited)}</span>
-    <b>{item.score}점</b>
-  </span>;
-}
-
 function RecordTable({ section, items, select, open }: {
   section: Section; items: (AdminCase | AdminReference)[]; select: (item: AdminCase) => void; open: Open;
 }) {
   const { scope } = usePortal();
   const columns = section === 'cases' ? ['출원번호','발명의 명칭','심사관','의뢰일','진행 상태']
-    : ['출원번호','선행기술 문헌','심사관','AI 모델','평가'];
+    : ['출원번호','선행기술 문헌','심사관','AI 모델','인용여부','품질점수'];
   return <div className="pp-record-table">
     <table aria-label={names[section]}>
       <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
@@ -171,7 +163,14 @@ function RecordTable({ section, items, select, open }: {
           </>}
           <td className="pp-record-owner"><span title={owner(item)}>{item.examiner}</span></td>
           <td className="pp-record-meta">{isCase ? dateText(item) : modelText(item.model)}</td>
-          <td className="pp-record-state">{isCase ? <Status state={item.state} /> : <ReferenceScore item={item} />}</td>
+          {isCase ? <td className="pp-record-state"><Status state={item.state} /></td> : <>
+            <td className="pp-record-cited" data-label="인용여부" data-cited={item.cited === 1}>
+              {item.score == null ? '—' : citedText(item.cited)}
+            </td>
+            <td className="pp-record-score" data-label="품질점수">
+              {item.score == null ? <Status state="waiting" /> : <b>{item.score}점</b>}
+            </td>
+          </>}
         </tr>;
       })}</tbody>
     </table>

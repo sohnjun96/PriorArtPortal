@@ -43,9 +43,11 @@
 .pp .pp-record-table thead th:first-child { width: calc(154px + var(--pad)); }
 .pp .pp-record-table thead th:nth-child(3) { width: clamp(100px, 14cqw, 190px); }
 .pp .pp-record-table thead th:nth-child(4) { width: clamp(110px, 12cqw, 164px); }
+.pp .pp-record-table thead th:nth-child(5):not(:last-child) { width: clamp(74px, 9cqw, 104px); }
 .pp .pp-record-table thead th:last-child { width: 128px; }
 .pp .pp-record-table tr > :first-child { padding-left: var(--pad); }
-.pp .pp-record-table tr > :last-child { text-align: center; padding-right: var(--pad); }
+.pp .pp-record-table tr > :nth-child(n+5) { text-align: center; }
+.pp .pp-record-table tr > :last-child { padding-right: var(--pad); }
 .pp .pp-record-table tbody tr { cursor: pointer; }
 .pp .pp-record-table tbody tr + tr > * { border-top: 1px solid var(--krds-gray-10); }
 .pp .pp-record-table tbody tr:is(:hover,:focus-within) { background: var(--pp-light); }
@@ -64,9 +66,8 @@
 .pp .pp-record-title button { width: 100%; }
 .pp .pp-record-title small { font-size: 13px; letter-spacing: 0; }
 .pp .pp-record-table .pp-status { padding-inline: 8px; }
-.pp .pp-record-score { display: inline-grid; grid-template-columns: 3em 2em; align-items: center; gap: 6px; font-size: 14px; color: var(--pp-muted); white-space: nowrap; }
-.pp .pp-record-score [data-cited=true] { color: #00634e; font-weight: 700; }
-.pp .pp-record-score b { color: var(--pp-ink); font-size: 15px; }
+.pp .pp-record-table .pp-record-cited { color: var(--pp-muted); font-size: 14px; }
+.pp .pp-record-cited[data-cited=true] { color: #00634e; font-weight: 700; }
 .pp dialog.pp-work-dialog.pp-record-dialog {
   --inset: 22px;
   display: flex; flex-direction: column; width: min(940px, 100vw - 32px); max-width: none;
@@ -121,6 +122,9 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-filters { flex-wrap: wrap; }
   .pp .pp-record-search { flex-basis: 100%; margin-right: 0; }
   .pp .pp-record-filters select { flex: 1; }
+  .pp .pp-record-title button > span {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
+  }
 }
 @container (max-width: 610px) {
   .pp .pp-record-heading { gap: 10px; }
@@ -134,12 +138,20 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
     display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
     grid-template-areas: "number state" "title title" "owner meta"; gap: 6px 8px; padding: 12px 14px;
   }
+  .pp .pp-record-table tbody tr:has(.pp-record-cited) {
+    grid-template-areas: "number number" "title title" "owner meta" "cited score";
+  }
   .pp .pp-record-table tbody tr + tr { border-top: 1px solid var(--pp-line); }
   .pp .pp-record-table tbody tr > :is(td,th):nth-child(n) { border: 0; padding: 0; min-width: 0; }
   .pp .pp-record-table .pp-record-number { grid-area: number; }
   .pp .pp-record-table .pp-record-number button { min-height: 32px; }
   .pp .pp-record-title { grid-area: title; }
   .pp .pp-record-table .pp-record-state { grid-area: state; text-align: right; }
+  .pp .pp-record-cited { grid-area: cited; justify-self: start; }
+  .pp .pp-record-score { grid-area: score; justify-self: end; }
+  .pp .pp-record-table td[data-label]::before {
+    content: attr(data-label); margin-right: 6px; color: var(--pp-muted); font-size: 13px; font-weight: 400;
+  }
   .pp .pp-record-table .pp-record-owner { grid-area: owner; }
   .pp .pp-record-table .pp-record-meta { grid-area: meta; text-align: right; }
   .pp .pp-record-table :is(.pp-record-owner,.pp-record-meta) { color: var(--pp-muted); font-size: 14px; }
