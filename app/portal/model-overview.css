@@ -1,0 +1,55 @@
+.pp .pp-model-overview { margin-bottom: 32px; }
+.pp .pp-model-overview > header.pp-head { padding: 18px var(--pad); align-items: center; }
+.pp .pp-model-overview > p { border-top: 1px solid var(--pp-line); padding: 14px var(--pad); font-size: 14px; word-break: keep-all; }
+.pp .pp-model-overview table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; }
+.pp .pp-model-overview :is(th,td) { padding: 8px 10px; font-size: 15px; vertical-align: middle; overflow-wrap: anywhere; }
+.pp .pp-model-overview thead th { padding-block: 12px; background: var(--pp-head); color: var(--pp-muted); font-size: 14px; font-weight: 500; }
+.pp .pp-model-overview tbody { border-top: 1px solid var(--pp-line); }
+.pp .pp-model-overview tr + tr { border-top: 1px solid var(--pp-soft); }
+.pp .pp-model-overview tbody tr:is(:hover,:focus-within) { background: var(--pp-light); }
+.pp .pp-model-overview th[scope=rowgroup] { background: var(--pp-head); font-size: 16px; }
+.pp .pp-model-overview :is(th,td) small { display: block; margin-top: 2px; font-size: 13px; }
+.pp .pp-model-overview :is(.pp-model-current span,.pp-model-unset) { font-size: 14px; color: var(--pp-muted); }
+.pp .pp-model-overview .pp-model-current strong { color: var(--pp-blue); }
+.pp .pp-model-overview .pp-model-state button {
+  min-height: 38px; padding: 4px 0; border: 0; gap: 7px; font-size: 14px;
+  background: transparent; color: var(--pp-muted); white-space: nowrap;
+}
+.pp .pp-model-state button::before {
+  content: ""; width: 34px; height: 20px; border-radius: 12px;
+  background: radial-gradient(circle at 10px center, white 6px, transparent 7px) var(--krds-gray-50);
+}
+.pp .pp-model-state button[aria-checked=true] { color: #08775f; }
+.pp .pp-model-state button[aria-checked=true]::before {
+  background: radial-gradient(circle at 24px center, white 6px, transparent 7px) #09866e;
+}
+.pp .pp-model-state button:disabled { cursor: not-allowed; opacity: .72; }
+.pp .pp-prompt-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.pp .pp-prompt-actions select { min-height: 38px; min-width: 0; flex: 1; padding: 6px 9px; font-size: 14px; text-overflow: ellipsis; }
+.pp .pp-prompt-actions > span { flex: 1; min-width: 0; color: var(--pp-muted); font-size: 14px; }
+.pp .pp-prompt-actions button.pp-small { min-width: 76px; min-height: 38px; padding-inline: 9px; white-space: nowrap; }
+.pp .pp-prompt-actions .pp-activate { color: var(--pp-blue); border-color: var(--krds-primary-20); background: var(--pp-light); }
+@container (width > 800px) {
+  .pp .pp-model-overview tr > :is(th[scope=rowgroup],th[scope=col]:first-child) { width: 15%; padding-left: var(--pad); }
+  .pp .pp-model-overview thead th:nth-child(2) { width: 16%; }
+  .pp .pp-model-overview thead th:nth-child(3) { width: 112px; }
+  .pp .pp-model-overview thead th:last-child { width: 34%; text-align: right; }
+  .pp .pp-model-overview tr > :last-child { padding-right: var(--pad); }
+  .pp .pp-model-overview td.pp-model-unset { text-align: left; }
+}
+@container (max-width: 800px) {
+  .pp .pp-model-overview :is(table,tbody) { display: block; }
+  .pp .pp-model-overview thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .pp .pp-model-overview tbody tr {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 12px; align-items: center;
+    padding: 10px var(--pad) 16px;
+  }
+  .pp .pp-model-overview tbody :is(th,td) { padding: 0; }
+  .pp .pp-model-overview tbody th[scope=rowgroup] {
+    display: flex; justify-content: space-between; align-items: center; grid-column: 1/-1;
+    margin: -10px calc(-1 * var(--pad)) 4px; padding: 10px var(--pad);
+  }
+  .pp .pp-model-overview td:not(.pp-model-state) { grid-column: 1/-1; }
+  .pp .pp-model-overview .pp-model-current { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
+  .pp .pp-model-current strong::before { content: "프롬프트 "; color: var(--pp-muted); font-size: 14px; font-weight: 400; }
+}
