@@ -104,6 +104,7 @@
   .pp .pp-stat-metrics > div { padding: 14px 16px; }
   .pp .pp-stat-metrics dd { font-size: 24px; }
   .pp .pp-stat-panel .pp-table :is(td, th) { padding-inline: 10px; }
+  .pp .pp-stat-notices .pp-notice-table :is(td, th) { padding-inline: 4px; }
   .pp .pp-stat-tabs { gap: 0; }
   .pp .pp-stat-tabs button { padding-inline: 8px; font-size: 15px; }
   .pp .pp-stat-detail > header { padding-inline: 8px; }
@@ -127,11 +128,12 @@
   .pp .pp-notice-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pp .pp-notice-table tr { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
   .pp .pp-stat-notices .pp-notice-table tr th:first-child {
-    grid-column: span 2; max-width: none; min-width: 0; position: static; box-shadow: none; }
+    grid-column: span 2; max-width: none; min-width: 0; position: static; box-shadow: none; align-content: center; }
   .pp .pp-stat-notices .pp-notice-table tr td { padding: 8px 2px; }
   .pp .pp-notice-table td::before { content: attr(data-label); display: block; color: var(--pp-muted); font-size: 13px; font-weight: 400; }
-  .pp .pp-stat-notices .pp-notice-table td:nth-child(2) { grid-column: span 2; text-align: right; padding-right: 16px; }
-  .pp .pp-notice-table td:nth-child(2)::before { display: inline; margin-right: 6px; }
+  .pp .pp-notice-table td:last-child { grid-column: 4; grid-row: 1; }
+  .pp .pp-notice-table td:nth-child(2), .pp .pp-notice-table td:last-child { line-height: 32px; }
+  .pp .pp-notice-table td:is(:nth-child(2),:last-child)::before { line-height: 1.5; }
   .pp .pp-notice-table .pp-full-total button.pp-case-link { white-space: normal; }
 }
 @container (max-width: 460px) {

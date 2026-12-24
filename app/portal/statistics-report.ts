@@ -50,19 +50,20 @@ function noticeTable(stats: Stats['noticeStats'], compact: boolean): Table {
   const counts = (r: NoticeCounts) => {
     const grades = [r.full, r.partial, r.none];
     const details = [r.directGrant,r.noInventive,r.fullMatch];
+    const citations = [r.novelty,r.primaryMatch];
     const rate = (n:number) => percent(n,r.started);
     return compact
-      ? [r.started, ...[r.full,...details,r.partial,r.none,r.novelty].map(n=>r.started ? rate(n)+' ('+n+'건)' : '—'),r.unresolved]
+      ? [r.started, ...[r.full,...details,r.partial,r.none,...citations].map(n=>r.started ? rate(n)+' ('+n+'건)' : '—'),r.unresolved]
       : [r.delivered,r.checked,r.started,...grades,r.unresolved,...grades.map(rate),
-        ...details,unknownBasis(r),r.novelty,...details.map(rate),rate(r.novelty)];
+        ...details,unknownBasis(r),...citations,...details.map(rate),...citations.map(rate)];
   };
   const details = ['착수등록','진보성 미통지','전부활용'];
   return {
     name: '통지서 분석 통계',
-    columns: compact ? ['AI 모델','착수 건수','합계',...details,'일부활용률','미활용률','신규성 부정','미판정']
+    columns: compact ? ['AI 모델','착수 건수','합계',...details,'일부활용률','미활용률','신규성 부정','주인용발명','미판정']
       : ['AI 모델','납품 의뢰','심사이력 확인','착수 건수','전부활용 합계','일부활용','미활용','미판정',
-        '전부활용률','일부활용률','미활용률',...details,'세부 구분 미확인','신규성 부정',
-        '착수등록률','진보성 미통지율','전부활용률(진보성 통지)','신규성 부정률'],
+        '전부활용률','일부활용률','미활용률',...details,'세부 구분 미확인','신규성 부정','주인용발명',
+        '착수등록률','진보성 미통지율','전부활용률(진보성 통지)','신규성 부정률','주인용발명 활용률'],
     rows: stats.models.map(m => [modelText(m.model), ...counts(m)]),
     total: ['AI 전체', ...counts(stats.total)],
   };

@@ -4,15 +4,24 @@ import { deliveryRevisionSql, type Ctx } from './store';
 
 export type NoticeCounts = {
   delivered:number; checked:number; started:number; full:number; partial:number; none:number; unresolved:number;
-  directGrant:number; noInventive:number; fullMatch:number; novelty:number;
+  directGrant:number; noInventive:number; fullMatch:number; novelty:number; primaryMatch:number;
 };
 export type NoticeCases = {
   page:number; hasMore:boolean;
   items:{ applicationNumber:string; bureau:string; requested:string; dispatch:string; reason:string }[];
 };
 
-// Use the same row set for totals, per-model counts and the cases behind clickable numbers.
-// Only the representative post-request notice supplies the grade, grounds and novelty flag.
+// Match the number printed in the notice, regardless of finding order or the AI's ranking.
+// Use the same numbered reference labels as notice-analysis, including e.g. 인용문헌 제1.
+const firstCitationModels = `CASE WHEN json_extract(a.assessment,'$.notices[0].inventiveStep')=1 THEN (
+  SELECT json_group_array(DISTINCT json_extract(hit.value,'$.model'))
+  FROM json_each(a.assessment,'$.notices[0].findings') f JOIN json_each(f.value,'$.matches') hit
+  WHERE replace(replace(replace(replace(replace(json_extract(f.value,'$.label'),
+    ' ',''),char(9),''),char(10),''),char(13),''),'제','')
+    IN ('인용발명1','인용문헌1','인용고안1','인용자료1','인용발명문헌1')
+) END`;
+
+// Use the same representative post-request notice for all grades, grounds and citation counts.
 function scoredRequests(singleModel:boolean) {
   return `, delivered_requests AS (
     SELECT DISTINCT request_id AS id,created FROM jobs WHERE result_id IS NOT NULL
@@ -23,6 +32,7 @@ function scoredRequests(singleModel:boolean) {
       json_extract(a.assessment,'$.grade') AS combined_grade,
       json_extract(a.assessment,'$.novelty') AS combined_novelty,
       json_extract(a.assessment,'$.models') AS model_grades,
+      ${firstCitationModels} AS first_models,
       CASE
         WHEN json_array_length(a.assessment,'$.notices')=0 AND json_extract(a.assessment,'$.grade')='full'
           AND json_extract(a.assessment,'$.history[0].kind')='grant' THEN 'grant'
@@ -32,17 +42,19 @@ function scoredRequests(singleModel:boolean) {
       END AS basis
     FROM delivered_requests r ${historyJoins}
   ), by_model AS (
-    SELECT e.id,j.model,json_extract(m.value,'$.grade') AS grade,json_extract(m.value,'$.novelty') AS novelty
+    SELECT e.id,j.model,json_extract(m.value,'$.grade') AS grade,json_extract(m.value,'$.novelty') AS novelty,
+      EXISTS(SELECT 1 FROM json_each(e.first_models) WHERE value=j.model) AS first_match
     FROM jobs j JOIN evidence e ON e.id=j.request_id
     LEFT JOIN json_each(e.model_grades) m ON json_extract(m.value,'$.model')=j.model
     WHERE j.result_id IS NOT NULL
   ), grades AS (
     SELECT * FROM by_model UNION ALL
-    ${singleModel ? 'SELECT id,NULL,grade,novelty FROM by_model'
-      : 'SELECT id,NULL,combined_grade,combined_novelty FROM evidence'}
+    ${singleModel ? 'SELECT id,NULL,grade,novelty,first_match FROM by_model'
+      : 'SELECT id,NULL,combined_grade,combined_novelty,json_array_length(first_models)>0 FROM evidence'}
   ), scored AS (
     SELECT g.id,g.model,e.checked,e.started,e.decided,e.current_delivery,e.basis,
-      CASE WHEN e.current_delivery THEN g.grade END AS grade, e.current_delivery AND g.novelty AS novelty
+      CASE WHEN e.current_delivery THEN g.grade END AS grade, e.current_delivery AND g.novelty AS novelty,
+      e.current_delivery AND (g.novelty OR g.first_match) AS primary_match
     FROM grades g JOIN evidence e ON e.id=g.id
   ) `;
 }
@@ -58,6 +70,7 @@ export function noticeStatsSql(singleModel:boolean) {
     COUNT(*) FILTER (WHERE started AND grade='partial') AS partial,
     COUNT(*) FILTER (WHERE started AND grade='none') AS none,
     COUNT(*) FILTER (WHERE started AND novelty=1) AS novelty,
+    COUNT(*) FILTER (WHERE started AND primary_match) AS primaryMatch,
     COUNT(*) FILTER (WHERE ${unresolved}) AS unresolved
   FROM scored GROUP BY model ORDER BY model`;
 }

@@ -39,7 +39,7 @@ function checkReport(stats, items) {
   const empty = report.reportTables({...stats, complete:0, utilized:0, models:[]},false,'screen');
   assert.deepEqual(empty.performance.total, ['전체','—','—','—','—','—',0]);
   assert.deepEqual(screen.distribution.total, ['전체', 10, 7, 4, '3.43점']);
-  assert.deepEqual(screen.notices.total,['AI 전체',0,...Array(7).fill('—'),0]);
+  assert.deepEqual(screen.notices.total,['AI 전체',0,...Array(8).fill('—'),0]);
   assert.equal(full.distribution.total[1], '10 (47.6%)');
   assert.equal(full.accounts.columns.length, 8);
   const applications = report.applicationTable(items, { all: false });
@@ -87,12 +87,12 @@ async function checkNoticeStats(admin, items) {
     assert.deepEqual(await admin(url),old);
   }
   assert.deepEqual(total,{model:null,delivered:10,checked:9,started:7,full:2,partial:1,none:1,unresolved:3,
-    directGrant:1,noInventive:1,fullMatch:0,novelty:1});
+    directGrant:1,noInventive:1,fullMatch:0,novelty:1,primaryMatch:1});
   assert.deepEqual(models,[
     {model:'chatgpt',delivered:5,checked:5,started:4,full:1,partial:1,none:1,unresolved:1,
-      directGrant:1,noInventive:0,fullMatch:0,novelty:1},
+      directGrant:1,noInventive:0,fullMatch:0,novelty:1,primaryMatch:1},
     {model:'claude',delivered:5,checked:4,started:3,full:1,partial:0,none:0,unresolved:2,
-      directGrant:0,noInventive:1,fullMatch:0,novelty:0},
+      directGrant:0,noInventive:1,fullMatch:0,novelty:0,primaryMatch:0},
   ]);
   const details=path+'?detail=notice-cases';
   const unresolved=await admin(details);
@@ -104,16 +104,18 @@ async function checkNoticeStats(admin, items) {
   assert.equal((await admin(details+'&month=1999-03')).items.length,0);
   assert.equal((await admin('/stats/monthly?detail=notice-cases')).items.length,0);
   assert.deepEqual((await admin(path+'?model=chatgpt')).noticeStats.total,{...models[0],model:null});
-  assert.equal((await admin(path+'?month=1999-03')).noticeStats.total.started,0);
+  const empty = (await admin(path+'?month=1999-03')).noticeStats.total;
+  assert.deepEqual([empty.started,empty.primaryMatch],[0,0]);
   assert.equal((await admin(path+'?cpc=H05B')).noticeStats.total.delivered,2);
   assert.equal((await admin(path+'?examiner='+encodeURIComponent('가상04'))).noticeStats.total.delivered,2);
   const screen = report.reportTables(stats,false,'screen').notices;
+  assert.deepEqual(screen.columns.slice(-3),['신규성 부정','주인용발명','미판정']);
   assert.deepEqual(screen.total,['AI 전체',7,'28.6% (2건)','14.3% (1건)','14.3% (1건)','0.0% (0건)',
-    '14.3% (1건)','14.3% (1건)','14.3% (1건)',3]);
+    '14.3% (1건)','14.3% (1건)','14.3% (1건)','14.3% (1건)',3]);
   assert.deepEqual(screen.rows[0],['chatgpt',4,'25.0% (1건)','25.0% (1건)','0.0% (0건)','0.0% (0건)',
-    '25.0% (1건)','25.0% (1건)','25.0% (1건)',1]);
+    '25.0% (1건)','25.0% (1건)','25.0% (1건)','25.0% (1건)',1]);
   assert.deepEqual(report.reportTables(stats,false).notices.total,
-    ['AI 전체',10,9,7,2,1,1,3,'28.6%','14.3%','14.3%',1,1,0,0,1,'14.3%','14.3%','0.0%','14.3%']);
+    ['AI 전체',10,9,7,2,1,1,3,'28.6%','14.3%','14.3%',1,1,0,0,1,1,'14.3%','14.3%','0.0%','14.3%','14.3%']);
   assert.equal((await admin('/stats/monthly')).noticeStats.total.started,0);
   assert.deepEqual((await admin('/stats/monthly?includeDemo=1')).noticeStats,stats.noticeStats);
   console.log('Passed post-request notice statistics, decision-only cases, pending cases, rates, export and demo scope.');
@@ -347,7 +349,7 @@ async function checkCatalog(admin, worker) {
   assert.deepEqual(await frontier(utilize),{stale:true,assessment:null});
   const stale = (await frontier('/stats/monthly')).noticeStats.total;
   assert.deepEqual([stale.started,stale.unresolved,stale.none,stale.partial],[1,1,0,0]);
-  assert.equal(stale.novelty,0);
+  assert.deepEqual([stale.novelty,stale.primaryMatch],[0,0]);
   assert.match((await frontier('/stats/monthly?detail=notice-cases')).items[0].reason,/납품본이 변경/);
   assert.deepEqual(await frontier(utilize+'&batch=1','POST',{lastChecked:assessed.checked,example:'defect'}),{outcome:'skipped'});
   assert.equal((await admin('/requests')).items[0].assessments[0].stale,true);
@@ -452,25 +454,54 @@ async function checkCatalog(admin, worker) {
     await worker(root+'/results','POST',{leaseId,payload:{model:job.model,claimSetId:job.claimSetId,citations}});
   }
   const url = '/requests/' + pinnedRequest.requestId + '/utilization?mode=';
-  await frontier(url+'after','POST',{example:'sequence'});
+  const {assessment:sequence}=await frontier(url+'after','POST',{example:'sequence'});
   await frontier(url+'latest','POST',{example:'sequence'});
   const notices = (await frontier('/stats/monthly')).noticeStats;
   assert.deepEqual(notices.total,{model:null,delivered:4,checked:2,started:2,full:2,partial:0,none:0,unresolved:0,
-    directGrant:0,noInventive:2,fullMatch:0,novelty:1});
-  assert.deepEqual(notices.models.map(m=>[m.model,m.started,m.full,m.partial]),[[model,2,1,1],[second,1,0,1]]);
+    directGrant:0,noInventive:2,fullMatch:0,novelty:1,primaryMatch:1});
+  // Both citations negate novelty, including the second model's 인용발명 2. The union is one request.
+  assert.deepEqual(notices.models.map(m=>[m.model,m.started,m.full,m.partial,m.primaryMatch]),[[model,2,1,1,1],[second,1,0,1,1]]);
   const filtered = (await frontier(version+'&promptVersion=v1')).noticeStats;
   assert.deepEqual(filtered.total,{model:null,delivered:1,checked:1,started:1,full:0,partial:1,none:0,unresolved:0,
-    directGrant:0,noInventive:0,fullMatch:0,novelty:1});
+    directGrant:0,noInventive:0,fullMatch:0,novelty:1,primaryMatch:1});
   assert.equal((await admin('/stats/monthly?includeDemo=1')).noticeStats.total.started,9);
-  await frontier(url+'after','POST',{example:'inventive'});
-  const inventive=(await frontier('/stats/monthly')).noticeStats;
-  assert.deepEqual([inventive.total.noInventive,inventive.total.fullMatch,inventive.total.novelty],[1,1,0]);
-  assert.equal(inventive.models.filter(row=>row.fullMatch===1).length,1);
   const db=await sandbox.getD1Database('DB');
+  // Simulate an older saved notice with both grounds, different matches and reversed extraction order.
+  const first=sequence.notices[0];
+  first.inventiveStep=true;
+  const [one,two]=first.findings;
+  first.findings.reverse();
+  one.label='인용발명 제 1';
+  one.novelty=false;
+  sequence.models.find(m=>m.model===model).novelty=false;
+  const primaryCounts=async()=>{
+    await db.prepare("UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode='after'")
+      .bind(JSON.stringify(sequence),pinnedRequest.requestId).run();
+    const {total,models}=(await frontier('/stats/monthly')).noticeStats;
+    return [total.primaryMatch,...models.map(m=>m.primaryMatch)];
+  };
+  assert.deepEqual(await primaryCounts(),[1,1,1]);
+  // For inventive step alone, only the printed 1 qualifies, even if both AI results have rank 1.
+  sequence.novelty=first.novelty=two.novelty=false;
+  sequence.models.find(m=>m.model===second).novelty=false;
+  assert.deepEqual(await primaryCounts(),[1,1,0]);
+  assert.equal((await frontier('/stats/monthly?model='+model)).noticeStats.total.primaryMatch,1);
+  assert.equal((await frontier('/stats/monthly?model='+second)).noticeStats.total.primaryMatch,0);
+  one.label='인용발명 10';
+  assert.deepEqual(await primaryCounts(),[0,0,0]); // Ignore later notices and the latest-mode grade.
+  await frontier(url+'after','POST',{example:'inventive'});
+  const inventiveStats=await frontier('/stats/monthly');
+  const inventive=inventiveStats.noticeStats;
+  assert.deepEqual([inventive.total.noInventive,inventive.total.fullMatch,inventive.total.novelty,inventive.total.primaryMatch],[1,1,0,1]);
+  assert.equal(inventive.models.filter(row=>row.fullMatch===1).length,1);
+  const exported=report.reportTables(inventiveStats,false).notices;
+  assert.deepEqual(['신규성 부정','주인용발명','신규성 부정률','주인용발명 활용률'].map(name=>exported.total[exported.columns.indexOf(name)]),
+    [0,1,'0.0%','50.0%']);
   await db.prepare("UPDATE portal_utilization SET assessment=json_remove(assessment,'$.notices[0].inventiveStep') WHERE request_id=? AND mode='after'")
     .bind(pinnedRequest.requestId).run();
   const legacy=(await frontier('/stats/monthly')).noticeStats.total;
   assert.deepEqual([legacy.full,legacy.fullMatch,legacy.noInventive,report.unknownBasis(legacy)],[2,0,1,1]);
+  assert.equal(legacy.primaryMatch,0);
   assert.equal((await frontier('/stats/monthly?detail=notice-cases&reason=basis')).items.length,1);
   console.log('Passed combined AI coverage, filtered versions, exclusion of undelivered models and stale grades.');
 }

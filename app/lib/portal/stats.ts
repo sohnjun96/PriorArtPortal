@@ -162,7 +162,7 @@ export async function monthlyStats(c:Ctx) {
     models:[] as Record<string,unknown>[],
     total:{
       model:null,delivered:0,checked:0,started:0,full:0,partial:0,none:0,unresolved:0,
-      directGrant:0,noInventive:0,fullMatch:0,novelty:0,
+      directGrant:0,noInventive:0,fullMatch:0,novelty:0,primaryMatch:0,
     } as Record<string,unknown>,
   };
   for (const {waiting,...row} of notices.results) {
