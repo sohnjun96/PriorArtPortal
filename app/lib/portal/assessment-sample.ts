@@ -1,5 +1,9 @@
 import type { ExamEvent, NoticeSource, Reference } from './utilization';
 
+export function isPracticeAssessment({demo,bureau}:{demo:boolean; bureau:string}) {
+  return demo || bureau === '샘플';
+}
+
 export const examples = {
   sequence:'1차 일부 일치 · 2차 모두 일치', none:'일치 문헌 없음', defect:'기재불비만 통지',
   grant:'착수 등록', before:'의뢰 전 통지 후 등록', pending:'통지 전', sameDay:'의뢰 당일 통지',

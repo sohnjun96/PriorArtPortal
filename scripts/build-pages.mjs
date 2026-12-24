@@ -1,5 +1,12 @@
 import { cp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+// Explicit opt-in for one Pages build. Normal builds and browser sessions never run a paid check.
+if (process.env.CF_PAGES === '1' && process.env.CF_PAGES_BRANCH === 'main' &&
+    execFileSync('git',['log','-1','--format=%s'],{encoding:'utf8'}).trim().endsWith('[check-sample-notices]')) {
+  execFileSync(process.execPath,['scripts/test-notice-sample.mjs','--live'],{stdio:'inherit'});
+}
 
 // Pages serves the client assets directly and loads the server as an ES module worker.
 const output = 'dist/pages';

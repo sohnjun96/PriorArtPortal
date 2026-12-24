@@ -29,7 +29,8 @@ export function noticeInterpreter(): Interpreter | undefined {
   return async ({laws,reasons,attachments}) => {
     await recordApiUsage(WORKSPACE_USER_ID,'openai',['의견제출통지서 인용 근거 분석']);
     const response = await fetch('https://api.openai.com/v1/responses',{
-      method:'POST', redirect:'error', signal:AbortSignal.timeout(65_000),
+      // workerd accepts manual or follow. Treat redirects as failures and never forward the key.
+      method:'POST', redirect:'manual', signal:AbortSignal.timeout(65_000),
       headers:{Authorization:'Bearer ' + key,'Content-Type':'application/json'},
       body:JSON.stringify({model:envValue('OPENAI_MODEL') || 'gpt-5-mini', store:false,
         max_output_tokens:8000, instructions, input:JSON.stringify({laws,reasons,attachments}), text:{format}}),

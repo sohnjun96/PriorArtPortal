@@ -116,6 +116,7 @@ try {
   let status = 'completed';
   globalThis.fetch = async (url,opts) => {
     assert.equal(url,'https://api.openai.com/v1/responses');
+    assert.equal(opts.redirect,'manual');
     const body = JSON.parse(opts.body);
     assert.deepEqual(Object.keys(JSON.parse(body.input)).sort(),['attachments','laws','reasons']);
     assert.equal(body.store,false);

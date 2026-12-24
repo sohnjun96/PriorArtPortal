@@ -119,6 +119,14 @@ KIPRIS Plus의 서지상세 `getBibliographyDetailInfoSearch`로 행정처리 �
 
 로컬 `/샘플/portal`에서 연습용 결과를 납품하고 **가상 심사이력**을 선택한다. 연습용 자료와 납품 데모는 외부 서비스를 호출하지 않는다. `node scripts/test-utilization.mjs`와 `node scripts/test-portal-kipris.mjs`는 가상 응답으로 판정과 연동을 검증한다.
 
+### 공개 출원으로 두 모드 검증
+
+`node scripts/test-notice-sample.mjs`는 가상 응답으로 샘플 세션과 임시 D1에서 네 가지 의뢰일에 대한 두 모드의 실행·저장·재조회를 확인한다. 실제 포털의 DB와 연결하지 않는다.
+
+`KIPRIS_API_KEY`와 `OPENAI_API_KEY`를 환경 변수로 제공하고 `node scripts/test-notice-sample.mjs --live`를 실행하면 공개 출원 `10-2020-0093844` 한 건만 조회한다. 실호출에는 API 사용량과 비용이 발생한다. 통지서별 거절이유·법조문·첨부목록을 OpenAI에 전송하고 문헌번호를 대조한다. 두 모드에서 같은 통지서의 응답을 재사용한다. 시험용 납품 목록은 통지서에서 구성하므로 검색 성능 지표로 사용할 수 없다. 외부 응답과 임시 DB는 실행 종료 시 폐기한다.
+
+Cloudflare Pages에서 검증할 때는 `main` 커밋 제목 끝에 `[check-sample-notices]`를 명시한 빌드에서만 실호출한다. 일반 빌드나 배포된 샘플 화면에서는 호출하지 않는다. 검증 결과는 해당 빌드 로그에서 `[notice-sample]`로 찾을 수 있다.
+
 ## API 사용
 
 모든 경로 앞에 `/api/v1`을 붙이고 `?bureau=샘플`처럼 업무 공간을 지정한다. JSON은 UTF-8이며 날짜는 ISO 8601을 사용한다. 브라우저는 세션 쿠키, 자동화 프로그램은 `Authorization: Bearer <키>`로 인증한다. PC 키는 한 심사국의 작업 처리와 본인의 수정 납품에만 쓸 수 있다. [Python 도구 사용법](../frontier/README.md)과 [샘플 프로그램](../frontier/sample_agent.py)에 실행 예제가 있다.

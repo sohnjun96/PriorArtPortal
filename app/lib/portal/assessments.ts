@@ -5,7 +5,7 @@ import { examinationHistory, examinationNotices } from './kipris';
 import { evaluate, selectHistory, type Assessment, type AssessmentSummary, type Delivered } from './utilization';
 import { analyzeNotice } from './notice-analysis';
 import { noticeInterpreter } from './notice-openai';
-import { examples, sampleHistory } from './assessment-sample';
+import { examples, sampleHistory, isPracticeAssessment } from './assessment-sample';
 
 // Every delivery or revision increments exactly one job's version, including zero-document results.
 const revision = '(SELECT coalesce(sum(version),0) FROM portal_jobs WHERE request_id=r.id)';
@@ -62,7 +62,7 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
   const deliveries = await loadDeliveries(c,requestId);
   required(deliveries.length,'AI 검색 결과가 납품되면 평가할 수 있습니다.');
   const requested = koreaDate(Date.parse(row.created));
-  const sample = c.demo || c.bureau === '샘플';
+  const sample = isPracticeAssessment(c);
   const example = c.body.example ?? 'sequence';
   required((sample || c.body.example === undefined) && typeof example === 'string' &&
     Object.hasOwn(examples,example),'연습 이력을 확인해 주세요.');
