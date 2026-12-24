@@ -1,7 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { recordApiUsage, WORKSPACE_USER_ID } from '@/app/lib/db';
 import { recordKiprisApiCall } from '@/app/lib/kipris-usage';
-import { createPatentDocumentService, validatedDocumentUrl } from '@/app/lib/patent-document';
+import { assertPdfBytes, boundedBytes, createPatentDocumentService, validatedDocumentUrl } from '@/app/lib/patent-document';
 import { normalizeApplicationNumber } from '@/app/lib/patent-number';
 import { envValue } from '@/app/lib/runtime-env';
 import { digest, iso, PortalError } from './common';
@@ -19,10 +19,11 @@ const paths = {
   rejectDecisionInfo: notices + 'rejectDecisionInfo',
   additionRejectInfo: notices + 'additionRejectInfo',
   examineResultInfo: notices + 'examineResultInfo',
+  pdfInfoV2: notices + 'pdfInfoV2',
 };
 const labels = { bibliography: '서지상세', document: '공개공보 XML', amendments: '보정이력순서', changes: '보정이력상세내역',
   bibliographicInfo:'통지서 서지정보', rejectDecisionInfo:'통지서 거절결정내용', additionRejectInfo:'통지서 추가거절내용',
-  examineResultInfo:'통지서 심사결과' };
+  examineResultInfo:'통지서 심사결과', pdfInfoV2:'통지서 PDF 정보' };
 const parser = new XMLParser({ parseTagValue: false, trimValues: true, ignoreAttributes: false });
 // Keep embedded paragraphs in source order, including mixed text and tables.
 const noticeParser = new XMLParser({ parseTagValue:false, trimValues:true, stopNodes:[
@@ -132,9 +133,10 @@ async function xml(url: URL, maxBytes: number, operation?:string, dispatch?:Disp
   return source;
 }
 
-async function metadata(conn: ReturnType<typeof connection>, endpoint: keyof typeof paths) {
+async function metadata(conn: ReturnType<typeof connection>, endpoint: keyof typeof paths, sendNumber?:string) {
   const url = new URL(paths[endpoint], base);
   url.searchParams.set('applicationNumber', conn.number);
+  if (sendNumber) url.searchParams.set('sendNumber',sendNumber);
   if (endpoint === 'bibliography') url.searchParams.set('ServiceKey', conn.serviceKey);
   else url.searchParams.set('accessKey', conn.accessKey);
   const source = await xml(url, 2 * 1024 * 1024, labels[endpoint], conn.dispatch);
@@ -372,6 +374,35 @@ export async function examinationNotices(applicationNumber: string, selected: Ex
       attachments:collect(main,['attachmentfileContent','attachmentFileContent']),
       laws:collect(laws,['refusalLawTabularstatement','refusalLawarticleContent'])};
   });
+}
+
+// PDF recovery is scoped to a verified dispatch from examinationHistory. Never use the
+// first file for the application, and count both provider calls against the shared limit.
+export async function examinationNoticePdf(applicationNumber:string,event:ExamEvent,dispatch:Dispatch) {
+  const conn=connection(applicationNumber,dispatch);
+  const invalid=()=>new PortalError(502,'통지서 PDF의 출원번호와 발송번호를 확인할 수 없습니다.','NOTICE_PDF_UNVERIFIED');
+  if (event.kind!=='notice' || !/^\d{10,20}$/.test(event.sendNumber)) throw invalid();
+  try {
+    const rows=records(await metadata(conn,'pdfInfoV2',event.sendNumber),'pdfInfoV2');
+    if (!rows.length) return;
+    const matches=rows.filter(r=>compact(r.applicationNumber)===conn.number && compact(r.sendNumber)===event.sendNumber);
+    if (matches.length!==1) throw invalid();
+    const path=text(matches[0].filePath);
+    if (!path) return;
+    const url=validatedDocumentUrl(path);
+    const res=await dispatch(async()=>{
+      await onCall('통지서 PDF 원문');
+      return fetch(url,{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(20_000)});
+    });
+    if (res.status===429) throw new PortalError(429,'키프리스플러스 요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.','KIPRIS_RATE_LIMIT');
+    if (!res.ok) throw fail();
+    const bytes=await boundedBytes(res,8*1024*1024);
+    assertPdfBytes(bytes);
+    return bytes;
+  } catch (e) {
+    if (e instanceof PortalError) throw e;
+    throw new PortalError(502,'KIPRIS Plus 통지서 PDF를 가져오지 못했습니다. 잠시 후 다시 평가해 주세요.','NOTICE_PDF_UNAVAILABLE');
+  }
 }
 
 /** Called after the job's bureau and access rights have been checked by the portal. */

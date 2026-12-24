@@ -88,6 +88,33 @@ assert.equal((await analyzeNotice(copyCount)).method,'rules');
 assert.equal((await analyzeNotice({...copyCount,reasons:copyCount.reasons+' WO2018/015215'})).kind,'review');
 assert.equal((await analyzeNotice({...s,reasons:s.reasons + ' 추가로 WO2015/999987도 인용합니다.'})).kind,'review');
 const plan = selectHistory([event],'after',requested);
+const article='Park, J., Sample Journal 5(2): p. 1-9 (2020.03.01.)';
+const journalSource={...s, reasons:'인용발명 4 : '+article+'\n인용발명 4로부터 쉽게 발명할 수 있습니다.',
+  attachments:'첨부 4 '+article+' 끝.'};
+const journalAnalysis=await analyzeNotice(journalSource);
+assert.equal(journalAnalysis.method,'rules');
+assert.deepEqual(journalAnalysis.findings.map(f=>[f.kind,f.name]),[['npl',article]]);
+const issue={publication:'Sample Journal',publicationDate:'2020-03-01',volume:'제5권',issue:'제2호',pages:'pp. 1–9'};
+const journalGrade=details=>evaluate(plan,[journalAnalysis],[delivered('chatgpt',{...paper,...details})]).grade;
+assert.equal(journalGrade(issue),'full');
+assert.equal(journalGrade({bibliography:article}),'full');
+for (const mismatch of [{publication:'Another Journal'},{publicationDate:'2021'},{volume:'4'},{issue:'1'},{pages:'1-8'},{pages:''}])
+  assert.equal(journalGrade({...issue,...mismatch}),'none');
+assert.equal((await analyzeNotice({...journalSource,attachments:journalSource.attachments.replace('1-9','1-5')})).kind,'review');
+
+const {noticeFromText}=load('notice-pdf');
+const pdfSource={...s,event:{...event,sendNumber:'952026001234501'},reasons:'',attachments:''};
+const cover='의견제출통지서\n수신자 비공개\n발송번호 95-2026-001234501\n출원번호 10-2020-0093844';
+const pdfText=cover+'\n[구체적인 거절이유]\n'+s.reasons+'\n1 / 2\n10-2020-0093844\n[첨부]\n'+s.attachments+
+  '\n2026. 3. 1.\n지 식 재 산 처\n담당 심사관 비공개\n전화번호 비공개';
+const fromPdf=text=>noticeFromText(text,'1020200093844',pdfSource);
+assert.deepEqual(fromPdf(pdfText),{...s,event:pdfSource.event});
+assert.equal(fromPdf(pdfText.split('\n2026.')[0]).attachments,s.attachments);
+for (const altered of [pdfText.replace('4501','45010'),pdfText.replace('0093844','0093845'),
+  pdfText.replace('통지서','결정서'),pdfText.replace('구체적인','일반적인'),pdfText.replace('거절이유]','거절이유]\n수신자'),
+  pdfText.split('[첨부]')[0]]) assert.equal(fromPdf(altered),undefined);
+const emptyNotice=evaluate(plan,[await analyzeNotice({...s,reasons:''})],deliveries);
+assert.deepEqual([emptyNotice.grade,emptyNotice.novelty,...emptyNotice.models.map(m=>m.grade)],['awaiting',null,'awaiting','awaiting']);
 const cross = evaluate(plan,[a],deliveries);
 assert.equal(cross.grade,'full');
 assert.equal(cross.novelty,false);

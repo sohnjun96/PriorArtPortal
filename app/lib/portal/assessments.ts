@@ -1,14 +1,21 @@
 import { iso, PortalError, required } from './common';
 import { deliveryRevisionSql as revision, notFound, type Ctx } from './store';
 import { koreaDate } from './prompts';
-import { examinationHistory, examinationNotices } from './kipris';
-import { evaluate, selectHistory, type Assessment, type AssessmentMode, type AssessmentSummary, type Delivered } from './utilization';
-import { claimCheck, paceNoticeCall, type NoticeOutcome } from './notice-checks';
+import { examinationHistory, examinationNoticePdf, examinationNotices } from './kipris';
+import { readNoticePdf } from './notice-pdf';
+import { evaluate, selectHistory, type Assessment, type AssessmentMode, type AssessmentSummary, type Delivered, type DeliveredCitation } from './utilization';
+import { claimCheck, missingBodyReason, paceNoticeCall, retryBodyReason, type NoticeOutcome } from './notice-checks';
 import { analyzeNotice } from './notice-analysis';
 import { noticeInterpreter } from './notice-openai';
 import { examples, sampleHistory, isPracticeAssessment } from './assessment-sample';
 
 type RequestInfo = { number:string; created:string; revision:number; jobs:number };
+
+function showSourceStatus(item:Pick<AssessmentSummary,'grade'|'reason'>) {
+  if (item.grade!=='review' || item.reason!==missingBodyReason) return;
+  item.grade='awaiting';
+  item.reason=retryBodyReason;
+}
 
 // IDs must come from the caller's already authorized page, including any allowed demo rows.
 export async function assessmentSummaries(c:Ctx, ids:string[]) {
@@ -16,10 +23,12 @@ export async function assessmentSummaries(c:Ctx, ids:string[]) {
   if (!ids.length) return result;
   const rows = await c.all<Pick<AssessmentSummary,'mode'|'grade'|'reason'> & {id:string; novelty:number|null; stale:number}>(
     `SELECT r.id,u.mode,json_extract(u.assessment,'$.grade') AS grade,json_extract(u.assessment,'$.novelty') AS novelty,
-      CASE WHEN json_extract(u.assessment,'$.grade')='review' THEN json_extract(u.assessment,'$.reason') END AS reason,
+      CASE WHEN json_extract(u.assessment,'$.grade') IN ('review','awaiting') THEN json_extract(u.assessment,'$.reason') END AS reason,
       u.delivery_revision<>${revision} AS stale FROM portal_utilization u JOIN portal_requests r ON u.request_id=r.id
       WHERE u.request_id IN (SELECT value FROM json_each(?)) ORDER BY u.mode`,JSON.stringify(ids));
-  for (const {id,mode,grade,novelty,stale,reason} of rows) {
+  for (const row of rows) {
+    showSourceStatus(row);
+    const {id,mode,grade,novelty,stale,reason}=row;
     result.set(id,[...(result.get(id) ?? []),{mode,grade:stale ? 'review' : grade,
       novelty:stale || novelty === null ? null : !!novelty,stale:!!stale,...(!stale && reason && {reason})}]);
   }
@@ -27,17 +36,20 @@ export async function assessmentSummaries(c:Ctx, ids:string[]) {
 }
 
 async function loadDeliveries(c:Ctx, requestId:string) {
-  const rows = await c.all<{model:string; version:number; delivered:string; rank:number|null;
-    kind:'patent'|'npl'; name:string}>(`SELECT j.model,j.version,s.delivered,a.rank,
+  const rows = await c.all<Omit<DeliveredCitation,'rank'> & {model:string; version:number; delivered:string; rank:number|null}>(
+    `SELECT j.model,j.version,s.delivered,a.rank,
     json_extract(a.citation,'$.kind') AS kind,
+    json_extract(a.citation,'$.publication') AS publication,json_extract(a.citation,'$.publicationDate') AS publicationDate,
+    json_extract(a.citation,'$.volume') AS volume,json_extract(a.citation,'$.issue') AS issue,
+    json_extract(a.citation,'$.pages') AS pages,json_extract(a.citation,'$.bibliography') AS bibliography,
     coalesce(nullif(json_extract(a.citation,'$.documentNumber'),''),json_extract(a.citation,'$.title')) AS name
     FROM portal_jobs j JOIN portal_results s ON s.id=j.result_id AND s.job_id=j.id
     LEFT JOIN portal_citations a ON a.result_id=s.id
     WHERE j.request_id=? AND j.state='delivered' ORDER BY j.rowid,a.rank`,requestId);
   const jobs = new Map<string,Delivered>();
-  for (const {model,version,delivered,rank,kind,name} of rows) {
+  for (const {model,version,delivered,rank,...citation} of rows) {
     if (!jobs.has(model)) jobs.set(model,{model,version,delivered,citations:[]});
-    if (rank !== null) jobs.get(model)!.citations.push({rank,kind,name});
+    if (rank !== null) jobs.get(model)!.citations.push({rank,...citation});
   }
   return [...jobs.values()];
 }
@@ -55,7 +67,14 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
     const saved = await c.first<{assessment:string;delivery_revision:number}>(
       'SELECT assessment,delivery_revision FROM portal_utilization WHERE request_id=? AND mode=?',requestId,mode);
     const stale = !!saved && saved.delivery_revision !== row.revision;
-    return {stale,assessment:saved && !stale ? JSON.parse(saved.assessment) as Assessment : null};
+    const assessment:Assessment|null=saved && !stale ? JSON.parse(saved.assessment) : null;
+    if (assessment) {
+      showSourceStatus(assessment);
+      assessment.notices.forEach(showSourceStatus);
+      if (assessment.grade==='awaiting') for (const model of assessment.models)
+        if (model.grade==='review') model.grade='awaiting';
+    }
+    return {stale,assessment};
   }
   const batch = c.query.get('batch')==='1';
   if (batch) required(mode==='after','일괄 조회는 의뢰 후 첫 통지 기준으로만 가능합니다.');
@@ -97,12 +116,24 @@ async function assess(c:Ctx, requestId:string, row:RequestInfo, mode:AssessmentM
   const sources = fixture ? selected.map(e => fixture.texts.find(t => t.event === e)!)
     : selected.length ? await examinationNotices(row.number,selected,pace) : [];
   const interpret = sample || !sources.length ? undefined : noticeInterpreter();
-  const analyses = await Promise.all(sources.map(source => analyzeNotice(source,interpret)));
+  const analyses = await Promise.all(sources.map(async source => {
+    if (sample || source.reasons.trim()) return analyzeNotice(source,interpret);
+    const bytes=await examinationNoticePdf(row.number,source.event,pace);
+    if (!bytes) return analyzeNotice(source);
+    const pdf=await readNoticePdf(bytes,row.number,source).catch(()=>undefined);
+    if (!pdf) return {event:source.event,method:'unavailable' as const,kind:'review' as const,findings:[],
+      reason:'통지서 PDF에서 출원번호·발송번호와 거절이유를 함께 확인하지 못했습니다. 원문을 확인해 주세요.'};
+    return {...await analyzeNotice(pdf,interpret),source:'pdf' as const};
+  }));
   const assessment:Assessment = {
     ...evaluate(plan,analyses,deliveries), mode, requested, checked, sample, outstanding:row.jobs-deliveries.length,
     ...(sample && {example:example as keyof typeof examples}),
   };
   const json = JSON.stringify(assessment);
+  if (assessment.grade==='awaiting' && await c.first(`SELECT 1 FROM portal_utilization
+    WHERE request_id=? AND mode=? AND delivery_revision=? AND json_extract(assessment,'$.grade') IN ('full','partial','none')`,
+    requestId,mode,row.revision))
+    throw new PortalError(502,'KIPRIS Plus에 통지서 원문이 없어 이전 판정을 유지했습니다.','NOTICE_SOURCE_MISSING');
   required(new TextEncoder().encode(json).length < 1_800_000,'평가 근거가 너무 많습니다. 통지서 원문을 확인해 주세요.');
   await c.commit([
     c.sql(`INSERT INTO portal_utilization(request_id,mode,delivery_revision,checked,assessment)

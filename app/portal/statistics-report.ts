@@ -11,7 +11,7 @@ type Count = { ratings: number; cited: number; confirmed: number; avgScore: numb
 type Scores = { higher: number; equal: number; lower: number; points: number; ratings: number };
 export type Stats = Progress & {
   asOf: string;
-  noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; waiting:number; retryable:number };
+  noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; waiting:number; retryable:number; awaiting:number };
   divisions?: Division[];
   accounts?: (Division & { examiner: string })[];
   versions: (Count & { model: string; modelVersion: string; methodVersion: string; requests: number; utilized: number })[];

@@ -4,6 +4,9 @@ import { deliveryRevisionSql, type Ctx } from './store';
 // r is the request. Reuse these predicates for the counts, the work list and the final atomic claim.
 export const historyJoins = `LEFT JOIN portal_utilization a ON a.request_id=r.id AND a.mode='after'
   LEFT JOIN portal_utilization l ON l.request_id=r.id AND l.mode='latest'`;
+// A saved check predating the PDF lookup can be displayed without rechecking KIPRIS.
+export const missingBodyReason = '거절이유 본문이 없어 원문 확인이 필요합니다.';
+export const retryBodyReason = '지난 조회에서 거절이유 본문을 받지 못했습니다. KIPRIS Plus에서 원문을 다시 조회해 주세요.';
 export const lastChecked = "max(coalesce(a.checked,''),coalesce(l.checked,''))";
 export const started = `EXISTS (SELECT 1 FROM json_each(CASE WHEN a.request_id IS NULL OR l.checked>a.checked
   THEN l.assessment ELSE a.assessment END,'$.history') h
@@ -14,7 +17,7 @@ export const decided = `(coalesce(json_extract(a.assessment,'$.grade'),'') IN ('
   OR coalesce(json_extract(l.assessment,'$.grade'),'') IN ('full','partial','none'))`;
 // Only an unresolved first notice can benefit from running the extractor again.
 // Same-day ambiguity and decisions without a notice need a human decision.
-export const retryable = `(json_extract(a.assessment,'$.grade')='review'
+export const retryable = `(json_extract(a.assessment,'$.grade') IN ('review','awaiting')
   AND json_extract(a.assessment,'$.notices[0].event.kind')='notice'
   AND a.delivery_revision=${deliveryRevisionSql} AND NOT ${decided})`;
 function targetCondition(c:Ctx) {
@@ -25,7 +28,7 @@ export type NoticeTarget = {
   requestId:string; applicationNumber:string; bureau:string; demo:boolean; lastChecked:string;
 };
 export type NoticePage = { items:NoticeTarget[]; cursor:string };
-export type NoticeOutcome = 'full' | 'partial' | 'none' | 'review' | 'waiting' | 'skipped';
+export type NoticeOutcome = 'full' | 'partial' | 'none' | 'review' | 'awaiting' | 'waiting' | 'skipped';
 
 export async function noticeTargets(c:Ctx, base:string, args:string[]):Promise<NoticePage> {
   c.allow(c.actor.via==='session' && (c.manager || c.demo));

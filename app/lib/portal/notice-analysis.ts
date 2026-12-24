@@ -1,4 +1,4 @@
-import { patentNumber, referenceKey, type Analysis, type Finding, type NoticeSource } from './utilization';
+import { patentNumber, printedJournal, referenceKey, type Analysis, type Finding, type NoticeSource } from './utilization';
 
 type Interpretation = { kind:'cited' | 'defect' | 'review'; evidence:string; findings:Finding[] };
 export type Interpreter = (source: NoticeSource) => Promise<unknown>;
@@ -82,7 +82,11 @@ function defectOnly(s:NoticeSource, interpreted = false) {
 
 function printedReference(value:string) {
   if (value.length > 600) return;
-  const clean = value.replace(/^[\s:：.·\-]+/,'')
+  const entry=value.replace(/^[\s:：.·\-]+/,'');
+  const paper=printedJournal(entry);
+  if (paper && /^(?:\s*\d+\s*부)?[\s.]*(?:끝[.]?)?\s*$/.test(entry.slice(paper.name.length)))
+    return {kind:'npl' as const,name:paper.name};
+  const clean = entry
     .replace(/(?:\s*[,.(]?\s*\d{4}\s*[.년/-]\s*\d{1,2}\s*[.월/-]\s*\d{1,2}\s*[.일]?\s*\)?[\s.,]*)?(?:\s*\d+\s*부)?[\s.]*?(?:끝[.]?)?\s*$/,'')
     .trim();
   if (!clean || clean.length > 300) return;
@@ -106,7 +110,9 @@ function attachmentRows(s:NoticeSource) {
 
 function bodyRows(s:NoticeSource) {
   const rows=[];
-  for (const line of s.reasons.split(/\n|(?<=다\.)\s*/)) {
+  // XML and PDF may have lost the line breaks between consecutive definitions.
+  const lines=s.reasons.replace(/인용\s*(?:발명문헌|발명|문헌|고안|자료)\s*(?:제\s*)?\d+\s*[:：]/gu,'\n$&');
+  for (const line of lines.split(/\n|(?<=다\.)\s*/)) {
     const evidence=line.trim().replace(/^(?:[•·※○\-*]|\d+[.)])\s*/,'');
     const label=labels(evidence)[0];
     if (!label || !evidence.startsWith(label)) continue;
@@ -294,7 +300,7 @@ function evidenceProblem(s:NoticeSource, raw:unknown) {
 
 async function extractNotice(s:NoticeSource, interpret?:Interpreter): Promise<Analysis> {
   const review = (reason:string):Analysis => ({event:s.event, method:'unavailable', kind:'review', reason, findings:[]});
-  if (!s.reasons.trim()) return review('거절이유 본문이 없어 원문 확인이 필요합니다.');
+  if (!s.reasons.trim()) return {...review('발송 이력은 있지만 KIPRIS Plus에서 거절이유 본문과 PDF를 제공하지 않았습니다. 나중에 원문을 다시 조회해 주세요.'),source:'awaiting'};
   if (sourceText(s).length > 100_000) return review('통지서가 길어 자동 분석하지 않았습니다. 원문을 확인해 주세요.');
   const known = rules(s);
   if (known && !known.findings.some(f => f.novelty === null)) return known;

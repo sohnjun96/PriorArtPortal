@@ -17,9 +17,13 @@ const dates = ['2025-07-01','2026-01-05','2026-11-01','2025-07-29'];
 const log = (...items) => console.log('[notice-sample]', ...items);
 const hash = data => createHash('sha256').update(data).digest('hex').slice(0,16);
 const clean = s => String(s || '').replace(/[^A-Za-z0-9_.-]/g,'').slice(0,36);
+const reviewCategory = reason => ['통지서 PDF','인용번호','발췌','명확하지','ChatGPT','OpenAI','납품 문헌']
+  .find(text=>reason.includes(text)) || 'unknown';
 const ids = s => [...new Set(s.match(/\d[\d,/-]{4,}\d/g) || [])].slice(0,24);
 const books = ['getBibliographyDetailInfoSearch','bibliographicInfo','rejectDecisionInfo','additionRejectInfo','examineResultInfo'];
 const cache = new Map(), models = new Map();
+let pdfFallback=false;
+let recoveredPdf;
 const env = process.env;
 
 function printedNumbers(text) {
@@ -31,7 +35,9 @@ async function checkPdf(sendNumber) {
   const url = new URL('https://plus.kipris.or.kr/openapi/rest/IntermediateDocumentOPService/pdfInfoV2');
   url.searchParams.set('applicationNumber',number);
   url.searchParams.set('sendNumber',sendNumber);
-  const {bytes} = await vendor('pdfInfoV2',url);
+  const meta=await vendor('pdfInfoV2',url);
+  if (recovery) cache.set('pdfInfoV2',meta);
+  const {bytes}=meta;
   const xml = new XMLParser({parseTagValue:false}).parse(bytes.toString());
   const info = [xml.response?.body?.items?.pdfInfoV2].flat().find(row =>
     row?.applicationNumber?.replace(/\D/g,'')===number && row.sendNumber?.replace(/\D/g,'')===sendNumber);
@@ -49,8 +55,15 @@ async function checkPdf(sendNumber) {
   const digits = text.replace(/\D/g,'');
   if (recovery) {
     assert(digits.includes(number) && digits.includes(sendNumber));
+    recoveredPdf={url:file.href,bytes:pdf,text};
     log('verified PDF',totalPages,'pages');
     describeSource('pdf',text);
+    log('PDF markers',JSON.stringify({
+      title:compact.includes('의견제출통지서'),heading:/[\[【]구체적인거절이유[\]】]/.test(compact),
+      department:/\n\s*(?:지\s*식\s*재\s*산\s*처|특\s*허\s*청)/.test(text.slice(text.indexOf('거절이유')+1)),
+      attachment:compact.lastIndexOf('첨부'),end:compact.lastIndexOf('끝.'),agency:compact.lastIndexOf('지식재산처'),
+      footer:compact.lastIndexOf('특허청'),guidance:compact.lastIndexOf('안내'),
+    }));
     return;
   }
   const present = printedNumbers(text);
@@ -99,6 +112,18 @@ function offline(op, body) {
   const application = '<applicationNumber>' + number + '</applicationNumber>';
   if (op===books[0]) return xml('<item><biblioSummaryInfo>' + application +
     '<openNumber>1020220014141</openNumber><openDate>20220204</openDate></biblioSummaryInfo><legalStatusInfo><documentName>출원서</documentName></legalStatusInfo></item>');
+  if (recovery==='body' && op!=='bibliographicInfo') return xml('');
+  if (recovery==='references') {
+    const paper='Park, J., Sample Journal 5(2): p. 1-9 (2020.03.01.)';
+    const fields={
+      bibliographicInfo:'<sendDate>20260623</sendDate>',
+      rejectDecisionInfo:'<rejectionContentDetail>'+[1,2,3].map(title).join('\n')+'\n인용발명 4 : '+paper+
+        '\n인용발명 1 내지 4로부터 쉽게 발명할 수 있습니다.</rejectionContentDetail><attachmentfileContent>'+
+        [...[1,2,3].map(ref),paper].map((s,i)=>'첨부 '+(i+1)+' '+s+(i===3 ? ' 끝.' : ' 1부.')).join('\n')+'</attachmentfileContent>',
+      examineResultInfo:'<refusalLawTabularstatement>제29조 제2항</refusalLawTabularstatement>',additionRejectInfo:'',
+    };
+    return xml('<'+op+'>'+application+'<sendNumber>'+last+'</sendNumber>'+fields[op]+'</'+op+'>');
+  }
   return xml([last,first].map(id => {
     const one = id===first;
     const fields = {
@@ -162,7 +187,7 @@ async function vendor(op,url,body) {
       const compact=s=>s.normalize('NFKC').replace(/\s/g,'').toLowerCase();
       const source=compact([input.laws,input.reasons,input.attachments].join('\n'));
       log('model evidence',clean(result.kind),JSON.stringify(result.findings.map(f =>
-        [f.label.match(/\d+/)?.[0],f.name.replace(/[^A-Z0-9가-힣., /-]/g,'').slice(0,58),f.novelty,
+        [f.label.match(/\d+/)?.[0],recovery ? clean(f.kind) : f.name.replace(/[^A-Z0-9가-힣., /-]/g,'').slice(0,58),f.novelty,
           source.includes(compact(f.evidence)),compact(f.evidence).includes(compact(f.name)),
           compact(f.evidence).includes(compact(f.label)),source.includes(compact(f.noveltyEvidence)),
           f.noveltyEvidence.length,compact(f.noveltyEvidence).includes(compact(f.label)),
@@ -197,6 +222,8 @@ let dispatchFailures=0;
 async function outbound(req) {
   try {
     const url = new URL(req.url);
+    if (recoveredPdf && url.href===recoveredPdf.url && req.method==='GET')
+      return new Response(recoveredPdf.bytes,{headers:{'Content-Type':'application/pdf'}});
     const model = req.method==='POST' && url.href==='https://api.openai.com/v1/responses';
     const op = model ? 'responses' : url.pathname.split('/').pop();
     if (historyOnly) assert(books.slice(0,2).includes(op));
@@ -210,8 +237,10 @@ async function outbound(req) {
       key += hash(body);
       if (!cache.has(key)) assert([...cache.keys()].filter(k=>k.startsWith(op)).length<2);
     } else {
-      assert(req.method==='GET' && url.origin==='https://plus.kipris.or.kr' && books.includes(op));
+      assert(req.method==='GET' && url.origin==='https://plus.kipris.or.kr' && (books.includes(op) || recovery && op==='pdfInfoV2'));
       assert.equal(url.searchParams.get('applicationNumber'),number);
+      if (recovery && pdfFallback && [books[2],books[3]].includes(op))
+        return new Response('<response><header><resultCode>00</resultCode></header><body><items/></body></response>');
       if (!live) {
         callTimes.push(performance.now());
         if (missingHistory && op===books[0]) return new Response(offline(op).replace(/<legalStatusInfo>.*?<\/legalStatusInfo>/,''));
@@ -242,14 +271,18 @@ async function outbound(req) {
 async function start() {
   const worker = await build({
     write:false, bundle:true, platform:'browser', format:'esm', target:'es2022', tsconfig:'tsconfig.json',
-    conditions:['worker','browser','import'],external:['cloudflare:workers','node:*'],
+    conditions:['workerd','worker','browser','import'],external:['cloudflare:workers','node:*'],
     stdin:{resolveDir:process.cwd(),contents:
       'import {GET,POST,PUT} from "./app/api/v1/[...path]/route.ts";' +
       'import {examinationHistory,examinationNotices} from "./app/lib/portal/kipris.ts";' +
       'import {paceNoticeCall} from "./app/lib/portal/notice-checks.ts";' +
       'import {noticeInterpreter} from "./app/lib/portal/notice-openai.ts";' +
+      'import {noticeFromText} from "./app/lib/portal/notice-pdf.ts";' +
       'export default {async fetch(r,env){const u=new URL(r.url);' +
       'if(u.hostname!=="localhost"||u.searchParams.get("bureau")!=="샘플")return new Response(null,{status:403});' +
+      'if(u.pathname==="/api/v1/sample-pdf"){const {text,source}=await r.json();' +
+      'const parts=noticeFromText(text,"'+number+'",source);' +
+      'return Response.json([parts?.reasons.length,parts?.attachments.length]);}' +
       'if(u.pathname==="/api/v1/sample-sources"){' +
       'const number="' + number + '";' +
       (historyOnly
@@ -332,6 +365,12 @@ async function checkBatch(db,worker,examiner,req,setDay) {
 
   // A partial history that dropped the first notice must not silently promote the second.
   const unresolved={...fixed,grade:'review',novelty:null,reason:'거절이유 본문 누락'};
+  const legacy={...unresolved,reason:'거절이유 본문이 없어 원문 확인이 필요합니다.'};
+  await db.prepare("UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode='after'")
+    .bind(JSON.stringify(legacy),req.requestId).run();
+  assert.equal((await examiner(path)).assessment.grade,'awaiting');
+  assert.equal((await stats()).awaiting,1);
+  assert.equal(callTimes.length-before,7);
   await db.prepare("UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode='after'")
     .bind(JSON.stringify(unresolved),req.requestId).run();
   const retry=()=>worker(path+'&batch=1&retry=review','POST',{lastChecked:fixed.checked});
@@ -436,20 +475,19 @@ async function run(sandbox) {
     const s=sources.at(-1);
     for (const key of ['laws','reasons','attachments']) describeSource(key,s[key]);
     if (live) await checkPdf(s.event.sendNumber);
-    log('PASS recovery inputs',recovery);
-    return;
-  }
-  for (const s of sources) {
+    if (recoveredPdf) log('PDF sections',JSON.stringify(await examiner('/sample-pdf','POST',
+      {text:recoveredPdf.text,source:{...s,reasons:'',attachments:''}})));
+  } else for (const s of sources) {
     log('dispatch',s.event.sendNumber,s.event.date,'body length',s.reasons.length,
       'attachments',ids(s.attachments).join(','),'body ids',ids(s.reasons).join(','),
       'articles',s.laws.replace(/\s/g,'').match(/\d+조(?:제?\d+항)?/g)?.join(',') || '-');
   }
-  assert.deepEqual(sources.map(s=>[s.event.sendNumber,s.event.date]),[[first,'2025-07-29'],[last,'2026-06-23']]);
+  if (!recovery) assert.deepEqual(sources.map(s=>[s.event.sendNumber,s.event.date]),[[first,'2025-07-29'],[last,'2026-06-23']]);
   const printed = sources.map(s=>printedNumbers(s.attachments + '\n' + s.reasons));
-  log('printed numbers',JSON.stringify(printed));
+  if (!recovery) log('printed numbers',JSON.stringify(printed));
   const delivered = sampleDocs;
-  log('synthetic submission',delivered.join(','));
-  if (live) for (const send of [first,last]) await checkPdf(send);
+  if (!recovery) log('synthetic submission',delivered.join(','));
+  if (live && !recovery) for (const send of [first,last]) await checkPdf(send);
   const lookup=await examiner('/applications/lookup','POST',{applicationNumber:number});
   const req=await examiner('/requests','POST',{lookupId:lookup.lookupId,
     claimSetId:lookup.claimSets.find(s=>s.source==='publication').claimSetId});
@@ -462,7 +500,10 @@ async function run(sandbox) {
   for (const [i,job] of req.jobs.entries()) {
     const base='/jobs/'+job.jobId;
     const {leaseId}=await worker(base+'/claim','POST',{});
-    await worker(base+'/results','POST',{leaseId,payload:payload(job,i ? [] : delivered)});
+    const delivery=payload(job,i ? [] : delivered);
+    if (recovery==='references' && !live && i===1) delivery.citations.push({kind:'npl',rank:1,title:'실습 논문',
+      authors:'Park, J.',publication:'Sample Journal',publicationDate:'2020',volume:'Vol. 5',issue:'No. 2',pages:'pp. 1-9'});
+    await worker(base+'/results','POST',{leaseId,payload:delivery});
   }
   const setDay=async requested=>{
     const time=requested+'T01:00:00Z';
@@ -471,6 +512,37 @@ async function run(sandbox) {
     await db.prepare('UPDATE portal_results SET delivered=?, searched=? WHERE job_id IN (SELECT id FROM portal_jobs WHERE request_id=?)')
       .bind(requested+'T03:00:00Z',requested+'T02:00:00Z',req.requestId).run();
   };
+  if (recovery) {
+    const latest=sources.at(-1);
+    await setDay(new Date(Date.parse(latest.event.date)-86400000).toISOString().slice(0,10));
+    for (const mode of ['after','latest']) {
+      const {assessment:a}=await examiner(path+mode,'POST',{});
+      const n=a.notices[0];
+      log('recovery',recovery,mode,a.grade,n.method,n.findings.map(f=>f.kind).join(','),n.inventiveStep);
+      if (a.grade==='review') log('reason category',reviewCategory(a.reason));
+      assert.equal(n.event.sendNumber,latest.event.sendNumber);
+      if (recovery==='body' && !latest.reasons && !recoveredPdf) {
+        assert.equal(a.grade,'awaiting');
+        assert.equal(a.novelty,null);
+      } else if (recovery==='references') {
+        assert.equal(a.total,4);
+        assert.equal(n.findings.filter(f=>f.kind==='npl').length,1);
+        assert.equal(n.inventiveStep,true);
+        assert.ok(['none','partial','full'].includes(a.grade));
+        if (!live) assert.deepEqual([a.grade,...a.models.map(m=>m.matched)],['full',3,1]);
+      }
+    }
+    if (recovery==='references' && recoveredPdf) {
+      // Exercise the Worker PDF path with a real notice and artificially absent XML text.
+      pdfFallback=true;
+      const {assessment:a}=await examiner(path+'after','POST',{});
+      log('PDF fallback',a.notices[0].source,a.notices[0].method,a.total,a.grade==='review' ? reviewCategory(a.reason) : 'ok');
+      assert.equal(a.notices[0].source,'pdf');
+      assert.equal(a.total,4);
+    }
+    log('PASS recovery',recovery);
+    return;
+  }
   if (!live) await checkBatch(db,worker,examiner,req,setDay);
   const checks=[];
   for (const requested of dates) {
@@ -542,7 +614,7 @@ async function run(sandbox) {
 
 async function main() {
   log(live ? 'live' : 'offline',bureau,number);
-  if (live) for (const k of historyOnly || recovery ? ['KIPRIS_API_KEY'] : ['KIPRIS_API_KEY','OPENAI_API_KEY']) if (!env[k]?.trim()) {
+  if (live) for (const k of historyOnly ? ['KIPRIS_API_KEY'] : ['KIPRIS_API_KEY','OPENAI_API_KEY']) if (!env[k]?.trim()) {
     log('Missing binding',k);
     throw Error('Missing binding');
   }

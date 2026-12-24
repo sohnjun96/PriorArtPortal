@@ -6,7 +6,7 @@ import { call, modelText, problem, timeText, useData, usePortal } from './common
 
 type Item = { requestId:string; bureau:string; demo?:boolean };
 type ResponseData = { assessment:Assessment | null; stale:boolean };
-const grades = {full:'전부활용', partial:'일부활용', none:'미활용', review:'확인 필요', pending:'발송 대기'};
+const grades = {full:'전부활용', partial:'일부활용', none:'미활용', review:'확인 필요', pending:'발송 대기', awaiting:'원문 대기'};
 const modes = {after:'의뢰 후 첫 통지', latest:'마지막 결정'};
 const methods = {rules:'규칙 분석', openai:'ChatGPT 분석', unavailable:'분석 보류'};
 
@@ -27,7 +27,7 @@ function Badge({grade,stale}:{grade:Grade; stale?:boolean}) {
 }
 
 function Novelty({hit,grade}:{hit:boolean | null; grade:Grade}) {
-  if (grade==='pending' || (grade==='review' && hit===null)) return null;
+  if (grade==='pending' || grade==='awaiting' || (grade==='review' && hit===null)) return null;
   return <span className="pp-util-novelty" data-hit={hit}>
     {hit && <span className="pp-tick" aria-hidden="true" />}
     신규성 {hit === null ? '확인 필요' : hit ? '일치' : '일치 없음'}
@@ -36,7 +36,7 @@ function Novelty({hit,grade}:{hit:boolean | null; grade:Grade}) {
 
 function Notice({notice}:{notice:Assessment['notices'][number]}) {
   return <div className="pp-util-notice">
-    <small>발송번호 {notice.event.sendNumber} · {methods[notice.method]}</small>
+    <small>발송번호 {notice.event.sendNumber} · {notice.source==='pdf' && '통지서 PDF · '}{methods[notice.method]}</small>
     {notice.findings.map((ref,i) => <div key={i} className="pp-util-ref">
       <div>
         <b>{ref.label || '인용문헌 ' + (i+1)}</b>
@@ -68,7 +68,7 @@ function Outcome({data}:{data:Assessment}) {
       <p>{data.reason}</p>
       {data.outstanding > 0 && <small>아직 납품하지 않은 모델 {data.outstanding}개는 제외했습니다.</small>}
     </div>
-    {data.models.map(m => <div key={m.model} className="pp-util-model">
+    {data.grade!=='awaiting' && data.models.map(m => <div key={m.model} className="pp-util-model">
       <span title={timeText(m.delivered) + ' 납품'}>{modelText(m.model)} <small>v{m.version} · {m.documents}건 제공</small></span>
       <Novelty hit={m.novelty} grade={m.grade} />
       <Badge grade={m.grade} />
@@ -130,7 +130,7 @@ function AssessmentForm({bureau,path,mode,sample,change}:{
       <small>{sample ? '연습용 자료로만 평가합니다.' : '필요한 경우 통지서의 거절이유·조문·첨부 목록을 OpenAI로 보냅니다.'}
         {' '}심사관이 입력한 평가는 유지됩니다.</small>
       <button type="button" className="pp-primary pp-small" onClick={run} disabled={loading || (!current && !saved.error)}>
-        {loading ? '분석 중…' : visible ? '다시 평가' : '자동평가 실행'}
+        {loading ? '분석 중…' : visible ? data.grade==='awaiting' ? '원문 다시 조회' : '다시 평가' : '자동평가 실행'}
       </button>
     </div>
     {loading && <p role="status">심사이력과 모델별 납품 문헌을 대조하고 있습니다.</p>}

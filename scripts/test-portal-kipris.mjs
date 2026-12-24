@@ -83,6 +83,7 @@ if (live) {
     if (url.pathname.includes('/IntermediateDocumentOPService/')) {
       const op = url.pathname.split('/').pop();
       assert.equal(url.searchParams.get('accessKey'),'test-only-key');
+      if (op==='pdfInfoV2') assert.equal(url.searchParams.get('sendNumber'),'952026001234501');
       assert.ok(op in notices);
       return new Response('<response><header><resultCode/><resultMsg/></header><body><items>' + notices[op] + '</items></body></response>');
     }
@@ -224,6 +225,28 @@ if (live) {
     const [one,two] = await provider.examinationNotices(application,eventsForTest.slice(1));
     assert.deepEqual([one.reasons,one.laws,one.attachments],['첫 문단\n둘째 문단\n추가 문단','특허법 제29조 제1항','인용발명 1: KR20190001234A']);
     assert.deepEqual([two.reasons,two.laws,two.attachments],['다음 통지','','']);
+    let slots=0;
+    const download=()=>provider.examinationNoticePdf(application,one.event,send=>{slots++; return send();});
+    const path='<filePath>http://plus.kipris.or.kr/openapi/fileToss.jsp?arg=pdf</filePath>';
+    const info=notice('pdfInfoV2',number,path);
+    notices.pdfInfoV2=notice('pdfInfoV2',later,path.replace('arg=pdf','arg=other'))+info;
+    assert.equal(new TextDecoder().decode(await download()),'%PDF-1.7');
+    assert.equal(slots,2);
+    notices.pdfInfoV2='';
+    assert.equal(await download(),undefined);
+    for (const bad of [info.replace(application,'1020200000000'),info.replace(number,later),info+info]) {
+      notices.pdfInfoV2=bad;
+      await assert.rejects(download,{code:'NOTICE_PDF_UNVERIFIED'});
+    }
+    assert.equal(slots,6);
+    notices.pdfInfoV2=info.replace('plus.kipris.or.kr','example.invalid');
+    await assert.rejects(download,{code:'NOTICE_PDF_UNAVAILABLE'});
+    assert.equal(slots,7);
+    notices.pdfInfoV2=info.replace('arg=pdf','arg=xml');
+    await assert.rejects(download,{code:'NOTICE_PDF_UNAVAILABLE'});
+    assert.equal(slots,9);
+    await assert.rejects(provider.examinationNoticePdf(application,one.event,()=>Promise.resolve(new Response(null,{status:429}))),
+      {code:'KIPRIS_RATE_LIMIT'});
     // Only the failed read is repeated and every attempt has to use the shared dispatcher.
     const success = globalThis.fetch;
     const historyOp = 'getBibliographyDetailInfoSearch', indexOp = 'bibliographicInfo';

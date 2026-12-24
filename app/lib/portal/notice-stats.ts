@@ -1,5 +1,5 @@
 import { integer, value } from './common';
-import { decided, historyJoins, retryable, started } from './notice-checks';
+import { decided, historyJoins, missingBodyReason, retryable, retryBodyReason, started } from './notice-checks';
 import { deliveryRevisionSql, type Ctx } from './store';
 
 export type NoticeCounts = {
@@ -30,6 +30,7 @@ function scoredRequests(singleModel:boolean) {
       ${started} AS started, ${decided} AS decided, ${retryable} AS retryable,
       CASE WHEN a.request_id IS NOT NULL THEN a.delivery_revision=${deliveryRevisionSql} END AS current_delivery,
       json_extract(a.assessment,'$.grade') AS combined_grade,
+      json_extract(a.assessment,'$.grade')='review' AND json_extract(a.assessment,'$.reason')='${missingBodyReason}' AS missing_body,
       json_extract(a.assessment,'$.novelty') AS combined_novelty,
       json_extract(a.assessment,'$.models') AS model_grades,
       ${firstCitationModels} AS first_models,
@@ -53,7 +54,8 @@ function scoredRequests(singleModel:boolean) {
       : 'SELECT id,NULL,combined_grade,combined_novelty,json_array_length(first_models)>0 FROM evidence'}
   ), scored AS (
     SELECT g.id,g.model,e.checked,e.started,e.decided,e.retryable,e.current_delivery,e.basis,
-      CASE WHEN e.current_delivery THEN g.grade END AS grade, e.current_delivery AND g.novelty AS novelty,
+      CASE WHEN e.current_delivery AND e.missing_body THEN 'awaiting' WHEN e.current_delivery THEN g.grade END AS grade,
+      e.current_delivery AND g.novelty AS novelty,
       e.current_delivery AND (g.novelty OR g.first_match) AS primary_match
     FROM grades g JOIN evidence e ON e.id=g.id
   ) `;
@@ -64,6 +66,7 @@ export function noticeStatsSql(singleModel:boolean) {
   return scoredRequests(singleModel) + `SELECT model,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
     COUNT(*) FILTER (WHERE checked AND NOT started AND NOT decided) AS waiting,
     COUNT(*) FILTER (WHERE started AND retryable) AS retryable,
+    COUNT(*) FILTER (WHERE started AND retryable AND grade='awaiting') AS awaiting,
     COUNT(*) FILTER (WHERE started AND grade='full') AS full,
     COUNT(*) FILTER (WHERE started AND grade='full' AND basis='grant') AS directGrant,
     COUNT(*) FILTER (WHERE started AND grade='full' AND basis='noInventive') AS noInventive,
@@ -97,7 +100,8 @@ export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:bo
       WHEN a.request_id IS NULL THEN '마지막 결정만 평가했습니다. 의뢰 후 첫 통지 기준으로 평가해 주세요.'
       WHEN NOT s.current_delivery THEN '평가 후 납품본이 변경됐습니다. 최신 문헌으로 다시 평가해 주세요.'
       WHEN json_extract(a.assessment,'$.grade')='pending' THEN '새 발송 이력이 있습니다. 의뢰 후 첫 통지 기준으로 다시 평가해 주세요.'
-      WHEN json_extract(a.assessment,'$.grade')='review' THEN json_extract(a.assessment,'$.reason')
+      WHEN s.grade='awaiting' AND json_extract(a.assessment,'$.grade')='review' THEN '${retryBodyReason}'
+      WHEN json_extract(a.assessment,'$.grade') IN ('review','awaiting') THEN json_extract(a.assessment,'$.reason')
       ELSE '해당 모델의 납품 문헌과 인용문헌을 대조해 주세요.'
     END AS reason
     FROM selected s JOIN portal_requests r ON r.id=s.id ${historyJoins} ORDER BY r.created DESC,r.id`,

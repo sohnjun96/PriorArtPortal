@@ -5,16 +5,20 @@ export type ExamEvent = {
 };
 export type NoticeSource = { event: ExamEvent; reasons: string; attachments: string; laws: string };
 export type Reference = { kind: 'patent' | 'npl'; name: string };
-export type Delivered = { model: string; version: number; delivered: string; citations: (Reference & { rank: number })[] };
+export type DeliveredCitation = Reference & {
+  rank:number; bibliography?:string; publication?:string; publicationDate?:string; volume?:string; issue?:string; pages?:string;
+};
+export type Delivered = { model: string; version: number; delivered: string; citations: DeliveredCitation[] };
 export type Finding = Reference & {
   label: string; evidence: string; novelty: boolean | null; noveltyEvidence: string;
 };
 export type Analysis = {
   event: ExamEvent; method: 'rules' | 'openai' | 'unavailable';
+  source?: 'pdf' | 'awaiting';
   inventiveStep?: boolean | null;
   kind: 'cited' | 'defect' | 'review'; reason: string; findings: Finding[];
 };
-export type Grade = 'full' | 'partial' | 'none' | 'review' | 'pending';
+export type Grade = 'full' | 'partial' | 'none' | 'review' | 'pending' | 'awaiting';
 export type AssessmentSummary = { mode: AssessmentMode; grade: Grade; novelty: boolean | null; stale: boolean; reason?:string };
 type Plan = { history: ExamEvent[]; selected: ExamEvent[]; grade?: 'full' | 'review' | 'pending'; reason: string };
 
@@ -76,9 +80,38 @@ export function patentNumber(raw: string) {
   return country + serial + kind;
 }
 
+const titleKey=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu,'');
+// Untitled journal references have an independent identity. A volume or page
+// number by itself must never establish a match with a delivered paper.
+function journalKey(publication:string,year:string,volume:string,issue:string,pages:string) {
+  const journal=titleKey(publication);
+  const v=/^(?:vol(?:ume)?\.?|제)?\s*(\d{1,5})\s*권?$/i.exec(volume.trim());
+  const i=/^(?:no\.?|issue|제)?\s*(\d{1,4})\s*호?$/i.exec(issue.trim());
+  const p=/^(?:pp?\.?|pages?)?\s*(\d{1,6})\s*[-‐‑–—~∼]\s*(\d{1,6})\s*쪽?$/i.exec(pages.trim());
+  if (journal.length<2 || !/^(?:19|20)\d{2}$/.test(year) || !v || !i || !p || Number(p[2])<Number(p[1])) return '';
+  return ['npl:journal',journal,year,v[1],i[1],p[1],p[2]].join('/');
+}
+
+// Preserve the original spelling as evidence, including the year. No invented paper title.
+export function printedJournal(value:string) {
+  const entry=/^(.{2,240},\s*[^,]{2,100}?)\s*(\d{1,5})\s*\(\s*(\d{1,4})\s*\)\s*[:：]\s*((?:pp?\.?\s*)?\d{1,6}\s*[-‐‑–—~∼]\s*\d{1,6})\s*\.?\s*\(\s*((?:19|20)\d{2})(?:\s*[.\/-]\s*\d{1,2}){0,2}\s*\.?\s*\)/iu.exec(value.trim());
+  if (!entry) return;
+  const publication=entry[1].slice(entry[1].lastIndexOf(',')+1);
+  const key=journalKey(publication,entry[5],entry[2],entry[3],entry[4]);
+  if (key) return {name:entry[0],key};
+}
+
+function deliveredJournal(c:DeliveredCitation) {
+  if (c.kind!=='npl') return '';
+  return journalKey(c.publication||'',c.publicationDate?.slice(0,4)||'',c.volume||'',c.issue||'',c.pages||'')
+    || printedJournal(c.bibliography||'')?.key || '';
+}
+
 export function referenceKey(ref: Reference) {
   if (ref.kind === 'patent') return patentNumber(ref.name);
-  const title = ref.name.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu,'');
+  const journal=printedJournal(ref.name);
+  if (journal && journal.name===ref.name.trim()) return journal.key;
+  const title = titleKey(ref.name);
   return title ? 'npl:' + title : '';
 }
 
@@ -91,10 +124,11 @@ function match(key: string, other: string) {
 }
 
 function compare(notice: Analysis | undefined, deliveries: Delivered[], plan?: Plan) {
-  const documents = deliveries.flatMap(d => d.citations.map(c => ({ ...c, model:d.model, key:referenceKey(c) })));
+  const documents = deliveries.flatMap(d => d.citations.map(c => ({ ...c, model:d.model, key:referenceKey(c),journal:deliveredJournal(c) })));
   const findings = (notice?.findings ?? []).map(f => {
     const key = referenceKey(f);
-    const matches = documents.filter(c => match(key,c.key)).map(({model,rank,name}) => ({model, rank, name}));
+    const matches = documents.filter(c => match(key,c.key) || !!c.journal && c.journal===key)
+      .map(({model,rank,name}) => ({model, rank, name}));
     return {...f, key, matches};
   });
   const unique = new Set(findings.map(f => f.key));
@@ -106,6 +140,8 @@ function compare(notice: Analysis | undefined, deliveries: Delivered[], plan?: P
   if (plan?.grade) {
     grade = plan.grade;
     reason = plan.reason;
+  } else if (notice?.source==='awaiting') {
+    grade = 'awaiting';
   } else if (notice?.kind === 'defect' && !unique.size) {
     grade = 'full';
   } else if (findings.some(f=>!f.key)) {
@@ -117,7 +153,7 @@ function compare(notice: Analysis | undefined, deliveries: Delivered[], plan?: P
     grade = matched.size === unique.size ? 'full' : matched.size ? 'partial' : 'none';
     reason = '인용문헌 ' + unique.size + '건 중 AI 제공 문헌과 ' + matched.size + '건이 일치합니다.';
   }
-  const unknown = grade === 'review' || grade === 'pending' || findings.some(f => f.matches.length && f.novelty === null);
+  const unknown = grade === 'review' || grade === 'pending' || grade === 'awaiting' || findings.some(f => f.matches.length && f.novelty === null);
   const novelty = hit || (unknown ? null : false);
   return { grade, reason, novelty, total:unique.size, matched:matched.size, findings };
 }

@@ -158,19 +158,20 @@ export async function monthlyStats(c:Ctx) {
     ] : []),
   ]);
   const noticeStats = {
-    waiting:0,retryable:0,
+    waiting:0,retryable:0,awaiting:0,
     models:[] as Record<string,unknown>[],
     total:{
       model:null,delivered:0,checked:0,started:0,full:0,partial:0,none:0,unresolved:0,
       directGrant:0,noInventive:0,fullMatch:0,novelty:0,primaryMatch:0,
     } as Record<string,unknown>,
   };
-  for (const {waiting,retryable,...row} of notices.results) {
+  for (const {waiting,retryable,awaiting,...row} of notices.results) {
     if (row.model!==null) noticeStats.models.push(row);
     else {
       noticeStats.total=row;
       noticeStats.waiting=Number(waiting);
       noticeStats.retryable=Number(retryable);
+      noticeStats.awaiting=Number(awaiting);
     }
   }
   return {...summary.results[0],month:month||null,asOf,models:models.results,ranks:ranks.results,versions:versions.results,paired:paired.results,

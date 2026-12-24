@@ -79,7 +79,7 @@ export function validatedDocumentUrl(raw: unknown): string {
   return url.toString();
 }
 
-async function boundedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+export async function boundedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
   if (Number(response.headers.get('content-length') ?? 0) > maxBytes) {
     throw new PatentDocumentError(502, '전문 파일이 허용 크기를 초과했습니다.');
   }
