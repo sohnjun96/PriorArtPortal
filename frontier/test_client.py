@@ -102,7 +102,7 @@ class ClientTest(unittest.TestCase):
              'publicationPlace': '서울', 'publisher': '학회', 'publicationDate': '2020-03', 'volume': '제10권',
              'issue': '제2호', 'pages': 'pp 101-110', 'url': 'https://example.com/paper'},
         ]
-        del payload['shortfallReason']
+        self.assertNotIn('shortfallReason', payload)
         with patch.object(self.pc, 'api', return_value={}) as send:
             for variant in ('missing', None, '', '  ', '# 개별 보고서', '# 종합 보고서'):
                 with self.subTest(variant=variant):
@@ -116,6 +116,8 @@ class ClientTest(unittest.TestCase):
     def test_citation_formats(self):
         path = self.folder / 'result.json'
         payload = read(path)
+        write(path, dict(payload, citations=[]))
+        self.assertTrue(self.pc.submit(self.job, check_only=True)['validated'])
         patent = {'rank': 1, 'kind': 'patent', 'documentNumber': 'KR 2010-000,1234 A'}
         paper = {'rank': 1, 'kind': 'npl', 'title': '기술 문서'}
         for item in (patent, dict(patent, title='기존 특허', publicationDate='2024-02-29'),
@@ -166,7 +168,7 @@ class ClientTest(unittest.TestCase):
             self.pc.submit(self.job, check_only=True, expected='old')
         path = self.folder / 'result.json'
         payload = read(path)
-        for change in ({'model': 'other'}, {'overallReportMd': self.key}, {'shortfallReason': ''},
+        for change in ({'model': 'other'}, {'overallReportMd': self.key}, {'shortfallReason': 'x' * 1001},
                        {'citations': payload['citations'] + [dict(payload['citations'][0], rank=2)]},
                        {'citations': [dict(payload['citations'][0], relatedClaims=[2])]}):
             write(path, {**payload, **change})

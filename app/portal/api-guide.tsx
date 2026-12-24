@@ -43,7 +43,7 @@ $job | Select-Object model, prompt, versionLabel, claimSetId, maxCitations`;
 const report = `{
   "model": "<작업의 model>",
   "claimSetId": "<작업의 claimSetId>",
-  "shortfallReason": "<문헌 수가 상한보다 적은 이유>",
+  "overallReportMd": "## 종합 보고서\\n\\n<조사 결과 요약>",
   "citations": [
     {
       "rank": 1,
@@ -84,7 +84,7 @@ function Workflow() {
         <li>모델과 프롬프트 버전은 작업의 <code>prompt</code>에서 가져옵니다. <code>searchedAt</code>을 생략하면 최초 납품 시각을 사용합니다.</li>
         <li>순위는 1부터 매깁니다. 특허는 <code>documentNumber</code>에 국가코드·번호·공보종류 기호를, 비특허는 <code>title</code>에 논문명이나 문서 제목을 넣습니다. 원문은 <code>url</code>로 연결합니다.</li>
         <li>비특허는 발행장소·발행처(<code>publicationPlace</code>, <code>publisher</code>), 권·호(<code>volume</code>, <code>issue</code>)도 지원합니다. 발행일을 모르면 입수일 <code>acquiredDate</code>와 사유 <code>dateNote</code>를 사용하세요.</li>
-        <li>문헌 수가 <code>maxCitations</code>보다 적으면 <code>shortfallReason</code>을 적습니다. 문헌이 없으면 <code>citations</code>에 빈 배열 <code>[]</code>을 넣습니다.</li>
+        <li>문헌은 <code>maxCitations</code>건까지 입력합니다. 문헌이 없으면 <code>citations</code>에 빈 배열 <code>[]</code>을 넣습니다. 사유는 필요 없습니다.</li>
         <li>보고서는 선택입니다. 문헌별로 <code>reportMd</code>(최대 30,000자), 최상위에 <code>overallReportMd</code>(최대 120,000자)를 추가할 수 있습니다. 요청 전체는 UTF-8 기준 1,750,000바이트까지 보낼 수 있습니다.</li>
       </ul>
       <p>실행 즉시 <code>{'{"leaseId": "...", "payload": {...}}'}</code> 형식으로 납품합니다. 검토를 마친 결과만 전송하세요.</p>

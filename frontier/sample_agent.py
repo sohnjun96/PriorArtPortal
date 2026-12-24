@@ -12,7 +12,6 @@ def generate(folder):
     payload = {
         'claimSetId': claims['claimSetId'], 'model': job['model'],
         'overallReportMd': '# 연습용 종합 보고서\n\n가상 조명 제어 사례입니다. 실제 검색이나 외부 AI 호출은 수행하지 않았습니다.',
-        'shortfallReason': '연습용 문헌 한 건으로 자동화 흐름을 확인했습니다.',
         'citations': [{
             'rank': 1, 'kind': 'npl', 'title': '[가상] 조도 감지형 조명 장치',
             'authors': '연습용 연구팀', 'publication': '조명 장치 실습 자료',

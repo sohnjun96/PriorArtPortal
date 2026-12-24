@@ -182,10 +182,13 @@ async function checkCatalog(admin, worker) {
     const registered = job.model === model;
     assert.deepEqual((await worker(path)).prompt,registered ? current : undefined);
     const {leaseId} = await worker(path + '/claim','POST',{});
-    const payload = {model:job.model,claimSetId:job.claimSetId,shortfallReason:'연습',citations:[]};
+    const payload = {model:job.model,claimSetId:job.claimSetId,citations:[],
+      overallReportMd:registered ? '## 종합 보고서' : ''};
     const receipt = await worker(path + '/results','POST',{leaseId,payload});
     const result = '/results/' + receipt.resultId;
     const original = (await examiner(result)).payload;
+    assert.equal(original.shortfallReason,'');
+    assert.equal(original.overallReportMd,payload.overallReportMd);
     assert.deepEqual([original.modelVersion,original.methodVersion,original.searchedAt],
       [registered ? 'GPT-test' : '',registered ? 'v2' : '',receipt.deliveredAt]);
     await worker(result,'PUT',{version:1,payload:{...payload,modelVersion:'changed',methodVersion:'new',searchedAt:earlier.effectiveDate + 'T00:00:00Z'}});
@@ -214,7 +217,7 @@ async function checkCatalog(admin, worker) {
   const job = mine.jobs[0];
   const path = '/jobs/' + job.jobId;
   const {leaseId} = await worker(path + '/claim','POST',{});
-  const payload = {model:job.model,claimSetId:job.claimSetId,shortfallReason:'검증용',
+  const payload = {model:job.model,claimSetId:job.claimSetId,
     citations:[{rank:1,kind:'npl',title:'이전 문헌'}]};
   const receipt = await worker(path + '/results','POST',{leaseId,payload});
   assert.equal((await admin(references)).items[0].referenceTitle,'이전 문헌');

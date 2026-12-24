@@ -85,7 +85,7 @@ function ReportDetails({ report }: { report: Report }) {
               {(report.author || versions(report)) && <span>{[report.author && 'AI 담당자 ' + report.author, versions(report)].filter(Boolean).join(' · ')}</span>}
             </div>
             <ReportDocument result={result.data} citation={selected} />
-            {!payload.citations.length && <p className="pp-record-note">선행기술 0건 · {payload.shortfallReason}</p>}
+            {!payload.citations.length && <p className="pp-record-note">선행기술 0건{payload.shortfallReason && ' · ' + payload.shortfallReason}</p>}
             {review?.comment && <p className="pp-record-note"><b>평가 의견</b> {review.comment}</p>}
           </div>
         </>}

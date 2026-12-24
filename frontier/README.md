@@ -47,7 +47,6 @@ python -X utf8 -B frontier/client.py submit $job
 {
   "claimSetId": "demo-1020240000001",
   "model": "chatgpt",
-  "shortfallReason": "연습용 문헌 2건만 사용했습니다.",
   "citations": [
     {
       "rank": 1,
@@ -74,7 +73,7 @@ python -X utf8 -B frontier/client.py submit $job
 
 - **특허문헌**은 `kind`를 `patent`로 지정하고 `documentNumber`에 국가코드, 번호, 공보종류 기호를 연결해 씁니다. 문헌명은 생략할 수 있습니다.
 - **비특허문헌**은 `kind`를 `npl`로 지정하고 `title`에 논문명이나 문서 제목을 씁니다. 나머지 서지정보는 확인된 항목만 입력합니다. 발행일은 확인한 범위까지 `YYYY`, `YYYY-MM`, `YYYY-MM-DD`로 씁니다. 발행일이 불명확하면 `acquiredDate`에 입수일, `dateNote`에 그 사유를 기록합니다. 기존의 한 줄 서지정보인 `bibliography`도 사용할 수 있습니다.
-- **공통 항목**인 `rank`는 1부터 연속으로 매깁니다. `url`에는 로그인 정보가 없는 HTTP(S) 원문 주소를, `relatedClaims`에는 관련 청구항 번호 배열을 선택적으로 넣습니다. 문헌이 없으면 `citations`를 `[]`로 두고 문헌 수가 `maxCitations`보다 적을 때는 `shortfallReason`을 적습니다.
+- **공통 항목**인 `rank`는 1부터 연속으로 매깁니다. `url`에는 로그인 정보가 없는 HTTP(S) 원문 주소를, `relatedClaims`에는 관련 청구항 번호 배열을 선택적으로 넣습니다. 문헌은 `maxCitations`건까지 입력할 수 있습니다. 문헌이 없으면 `citations`를 `[]`로 두세요. 별도 사유는 필요 없습니다.
 - **보고서**는 해당 문헌의 `reportMd`에 최대 30,000자, 결과 최상위의 `overallReportMd`에 최대 120,000자의 Markdown으로 작성합니다. 보고서를 포함한 예시는 [sample_agent.py](sample_agent.py)에 있습니다.
 
 ## 로컬 Python 프로그램 연동

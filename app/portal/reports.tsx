@@ -2,7 +2,7 @@ import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import LiteratureLink from '@/app/components/literature-link';
 import { CitationEditor, ReportEditor } from './result-editor';
-import { CitationImportDialog } from './citation-import-dialog';
+import { ResultImport } from './result-import';
 import { call, Download, Heading, modelText, numberText, usePortal } from './common';
 import type { Citation, Go, Payload, Result, View } from './types';
 
@@ -15,9 +15,9 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   const [citations, setCitations] = useState<Citation[]>(draft?.citations || []);
   const [editing, edit] = useState<{ kind: 'citation' | 'report'; rank: number }>();
   const [overall, setOverall] = useState(draft?.overallReportMd || '');
-  const [reason, setReason] = useState(draft?.shortfallReason || '');
+  const [source, setSource] = useState('');
   const [key] = useState(() => crypto.randomUUID());
-  const short = citations.length < job.maxCitations;
+  const pendingImport = !!source.trim();
   function append(entries: Citation[], summary?: string) {
     setCitations(current => [...current, ...entries]);
     if (summary) setOverall(summary);
@@ -32,14 +32,13 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   }
   const fillSample = () => {
     if (bureau !== '샘플' || draft) return;
-    if ((citations.length || overall || reason) && !confirm('작성 중인 내용을 연습용 결과로 바꿀까요?')) return;
+    if ((citations.length || overall) && !confirm('작성 중인 내용을 연습용 결과로 바꿀까요?')) return;
     setOverall('## 조명 제어 장치 조사 결과\n\n연습용 자료입니다. 조도 센서로 밝기를 조절하는 기술을 비교했습니다.');
     setCitations([{
       rank: 1, kind: 'npl', title: '주변 밝기에 따른 조명 제어 실습',
       bibliography: '가상 조명 연구회, 학습 자료집 1권, 2022년 (연습용 문헌)', relatedClaims: [1],
       reportMd: '### 청구항별 비교\n\n- **제1항** · 조도 센서의 측정값에 따라 밝기를 조절합니다.\n- 재실 여부는 감지하지 않습니다.',
     }]);
-    setReason('연습용 자료집에서 관련 문헌 1건만 확인했습니다.');
     setDirty(true);
   };
   const submit = () => run(async () => {
@@ -47,7 +46,6 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
       model: job.model, claimSetId: job.claimSetId,
       overallReportMd: overall || undefined,
       citations: citations.map(c => ({ ...c, citationId: undefined, reportMd: c.reportMd || undefined })),
-      shortfallReason: short ? reason : undefined,
     };
     const saved = result
       ? await call<Result>(bureau, '/results/' + result.resultId, 'PUT', { version: result.version, payload }, key)
@@ -59,7 +57,9 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
     <Heading title={result ? '수정본 납품' : '검색 결과 납품'} info={numberText(job.applicationNumber) + ' · ' + modelText(job.model)}>
       <button className="pp-small" aria-label="AI 검색으로 돌아가기" disabled={busy} onClick={() => go({ page: 'jobs' })}><AppIcon name="arrow-left" size={18} />AI 검색</button>
     </Heading>
-    <form onChange={() => setDirty(true)} onSubmit={e => { e.preventDefault(); submit(); }}>
+    <form onChange={() => setDirty(true)} onSubmit={e => { e.preventDefault(); if (!pendingImport) submit(); }}>
+      <ResultImport existing={citations} limit={job.maxCitations} append={append} overall={overall}
+        source={source} setSource={setSource} />
       <section className="pp-card pp-stack">
         <div className="pp-head">
           <div>
@@ -77,11 +77,8 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
       <section className="pp-card pp-stack">
         <div className="pp-head">
           <h2>선행기술 목록 <small>{citations.length} / {job.maxCitations}건</small></h2>
-          {short && <div className="pp-row">
-            <button type="button" className="pp-small" disabled={busy} aria-haspopup="dialog"
-              onClick={() => edit({ kind: 'citation', rank: citations.length + 1 })}><AppIcon name="plus" size={18} />문헌 추가</button>
-            <CitationImportDialog existing={citations} limit={job.maxCitations} append={append} hasOverall={!!overall.trim()} />
-          </div>}
+          {citations.length < job.maxCitations && <button type="button" className="pp-small" disabled={busy} aria-haspopup="dialog"
+            onClick={() => edit({ kind: 'citation', rank: citations.length + 1 })}><AppIcon name="plus" size={18} />문헌 추가</button>}
         </div>
         {!!citations.length && <div className="pp-delivery-list">
           <table aria-label="선행기술 목록">
@@ -113,14 +110,12 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
             })}</tbody>
           </table>
         </div>}
-        {short && <label>{citations.length ? job.maxCitations + '건 미만인 이유' : '문헌이 없는 이유'}
-          <textarea required maxLength={1000} rows={2} name="reason" value={reason} onChange={e => setReason(e.target.value)} />
-        </label>}
         <div className="pp-head pp-overall-row">
-          <h3>종합 보고서 <small>(선택)</small></h3>
+          <h3>종합 보고서 <small>{overall ? overall.length.toLocaleString('ko-KR') + '자' : '(선택)'}</small></h3>
           {reportButton(0, overall)}
         </div>
-        <button type="submit" disabled={busy} className="pp-primary pp-submit">{result ? '수정본 납품' : '결과 납품'}</button>
+        {pendingImport && <p className="pp-result-error">납품 전에 위의 JSON을 수정하거나 입력을 지워 주세요.</p>}
+        <button type="submit" disabled={busy || pendingImport} className="pp-primary pp-submit">{result ? '수정본 납품' : '결과 납품'}</button>
       </section>
     </form>
     {editing?.kind === 'citation' && <CitationEditor rank={editing.rank} entries={citations}

@@ -53,7 +53,7 @@ export async function deliver(c:Ctx,jobId:string,edit=false) {
     const claims = await c.first<{claims:string}>('SELECT claims FROM portal_requests WHERE id=?',row.request_id);
     if (!claims) throw notFound();
     const citations = citationList(data.citations,maxCitations,JSON.parse(claims.claims));
-    const shortfall = value(data.shortfallReason,1000,citations.length===maxCitations);
+    const shortfall = value(data.shortfallReason,1000,true);
     const version = row.version+1, resultVersionId = id();
     const update = edit
       ? c.sql(`UPDATE portal_jobs SET result_id=?,version=version+1,revision=revision+1

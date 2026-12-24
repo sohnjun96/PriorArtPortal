@@ -19,7 +19,7 @@ async function load(path) {
   return mod;
 }
 await load('app/lib/portal/citations');
-const { parseCitationImport: parse, parseResultImport } = await load('app/portal/citation-import');
+const { parseCitationImport: parse, parseResultImport, resultImportExample, resultImportPrompt } = await load('app/portal/citation-import');
 const example = rules.LITERATURE_IMPORT_EXAMPLE;
 const { documents } = JSON.parse(example);
 const [patent, paper] = parse(example, [], 5);
@@ -61,6 +61,26 @@ assert.equal(list[1].bibliography, '문헌 제목');
 const combined = parseResultImport(fenced(JSON.stringify({documents:bare,overallReportMd:'## 결과'})), [], 5);
 assert.equal(combined.overallReportMd, '## 결과');
 assert.deepEqual(combined.citations, list);
+for (const remaining of [0, 1, 5]) {
+  const sample = resultImportExample(remaining);
+  const prompt = resultImportPrompt(remaining);
+  assert.ok(prompt.includes(sample));
+  assert.ok(prompt.includes('overallReportMd'));
+  const parsed = parseResultImport(sample, existing, existing.length + remaining);
+  assert.equal(parsed.citations.length, Math.min(remaining, 2));
+  assert.match(parsed.overallReportMd, /^## 종합 보고서\n/);
+}
+for (const shape of [{}, {documents:[]}, {citations:[]}]) {
+  const reportOnly = JSON.stringify({...shape, overallReportMd:'  ## 종합 보고서\n\n검토 결과  '});
+  assert.deepEqual(parseResultImport(fenced(reportOnly), existing, existing.length),
+    {citations:[], overallReportMd:'## 종합 보고서\n\n검토 결과'});
+}
+for (const invalid of [{documents:null}, {documents:false}, {citations:{unknown:true}},
+  {documents:[],citations:[]}, {other:[]}, {overallReportMd:' '}, {overallReportMd:123}]) {
+  assert.throws(() => parseResultImport(JSON.stringify({overallReportMd:'보고서',...invalid}), [], 5));
+}
+assert.throws(() => parseResultImport(JSON.stringify({ documents, overallReportMd:'보고서' }), [patent], 5), /중복/);
+assert.throws(() => parseResultImport(example + '\n{"overallReportMd":"다른 보고서"}', [], 5), /여러 개/);
 assert.throws(() => parseResultImport(JSON.stringify({documents:bare,overallReportMd:'x'.repeat(120001)}), [], 5));
 const nativeBare = [{kind:'patent',documentNumber:'KR 2010-0001234 A', reportMd:null}, {kind:'npl',title:'문헌 제목'}];
 assert.deepEqual(parse(JSON.stringify({citations:nativeBare}), [], 5), list);

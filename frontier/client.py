@@ -263,7 +263,7 @@ def validate(payload, job, claims):
             raise PortalError('searchedAt 형식을 확인하세요.') from None
     citations = payload.get('citations')
     require(isinstance(citations, list) and len(citations) <= job['maxCitations'], '문헌 수를 확인하세요.')
-    field(payload, 'shortfallReason', 1000, len(citations) == job['maxCitations'])
+    field(payload, 'shortfallReason', 1000, optional=True)
     seen = set()
     numbers = {row['number'] for row in claims['claims']}
     for rank, item in enumerate(citations, 1):
