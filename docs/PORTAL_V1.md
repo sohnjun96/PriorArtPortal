@@ -115,7 +115,7 @@ Cloudflare Pages에서 화면과 `/api/v1`을 함께 제공한다. 운영 D1은 
 
 KIPRIS Plus의 서지상세 `getBibliographyDetailInfoSearch`로 행정처리 이력을 새로 읽는다. [의견제출통지서 REST 서비스](https://plus.kipris.or.kr/portal/data/service/DBII_000000000000242/view.do?entYn=N&menuNo=200101&subTab=SC003)의 서지정보(`bibliographicInfo`), 거절결정내용(`rejectDecisionInfo`), 추가거절내용(`additionRejectInfo`), 심사결과(`examineResultInfo`) 이용 권한이 필요하다. 출원번호와 발송번호로 통지서를 구분한다.
 
-규칙으로 문헌 목록 또는 신규성 적용 관계를 해석하기 어려운 경우 해당 통지서의 거절이유·조문·첨부 목록을 OpenAI Responses API에 보낸다. `OPENAI_MODEL` 기본값은 `gpt-5-mini`다. [구조화된 출력](https://developers.openai.com/api/docs/guides/structured-outputs/)을 지원하는 모델을 지정한다. `store: false`로 요청하며 의뢰인 정보나 AI 납품본을 별도로 보내지 않는다. 발췌문과 식별 정보를 서버에서 원문과 대조하고 등급은 코드로 계산한다. D1에는 [모드별 최신 평가와 발췌 근거](../migrations/0011_utilization.sql)를 저장한다.
+규칙으로 문헌 목록 또는 신규성 적용 관계를 해석하기 어려운 경우 해당 통지서의 거절이유·조문·첨부 목록을 OpenAI Responses API에 보낸다. 통지서 분석의 기본 모델은 `gpt-5.4-mini`다. `OPENAI_MODEL` 환경 변수가 있으면 그 값을 우선한다. [구조화된 출력](https://developers.openai.com/api/docs/guides/structured-outputs/)을 지원하는 모델을 지정한다. `store: false`로 요청하며 의뢰인 정보나 AI 납품본을 별도로 보내지 않는다. 발췌문과 식별 정보를 서버에서 원문과 대조하고 등급은 코드로 계산한다. D1에는 [모드별 최신 평가와 발췌 근거](../migrations/0011_utilization.sql)를 저장한다.
 
 로컬 `/샘플/portal`에서 연습용 결과를 납품하고 **가상 심사이력**을 선택한다. 연습용 자료와 납품 데모는 외부 서비스를 호출하지 않는다. `node scripts/test-utilization.mjs`와 `node scripts/test-portal-kipris.mjs`는 가상 응답으로 판정과 연동을 검증한다.
 

@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { XMLParser } from 'fast-xml-parser';
 
 const live = process.argv.includes('--live');
 const bureau = '샘플', number = '1020200093844';
 const first = '952025071682793', last = '952026056648249';
+const sampleDocs = ['US20090178295','US20110203131','WO2018015214'];
 const dates = ['2025-07-01','2026-01-05','2026-11-01','2025-07-29'];
 const log = (...items) => console.log('[notice-sample]', ...items);
 const hash = data => createHash('sha256').update(data).digest('hex').slice(0,16);
@@ -19,7 +19,25 @@ const books = ['getBibliographyDetailInfoSearch','bibliographicInfo','rejectDeci
 const cache = new Map(), models = new Map();
 const env = process.env;
 
-// Pick the sample submission independently of ChatGPT, from the bibliographic lines in the XML.
+async function checkModels() {
+  if (!live) return '';
+  const configured = env.OPENAI_MODEL?.trim();
+  const candidates = ['gpt-5.4-mini','gpt-6.1-terra','gpt-6-luna','gpt-5.4-nano','gpt-4.1-mini','gpt-4o-mini','gpt-5.4','gpt-5.2'];
+  try {
+    const res = await fetch('https://api.openai.com/v1/models',{redirect:'error',signal:AbortSignal.timeout(10000),
+      headers:{Authorization:'Bearer ' + env.OPENAI_API_KEY}});
+    const allowed = (await res.json()).data?.map(m=>m.id) || [];
+    const options = candidates.filter(id=>allowed.includes(id));
+    log('model list',res.status,options.join(','),'configured override',!!configured);
+    if (!configured && options.length && options[0]!==candidates[0]) {
+      log('test model',options[0]);
+      return options[0];
+    }
+  } catch { log('model list unavailable'); }
+  return configured || '';
+}
+
+// Read printed numbers from the public sample XML independently of model output.
 function printedNumbers(text) {
   const docs = new Set();
   for (const m of text.matchAll(/(?:(미국|일본|중국|유럽|국제|대한민국|한국)\s*)?(?:공개|등록|특허|공보|공표|문헌|명세서|\s){2,}(?:제\s*|특개\s*)?(\d[\d,/-]{4,}\d)\s*호|(?:\b(KR|JP|US|WO|CN|EP)\s*)(\d[\d,/-]{4,}\d)([A-Z]\d?)?/gu)) {
@@ -45,11 +63,16 @@ async function checkPdf(sendNumber) {
   const pdf = Buffer.from(await res.arrayBuffer());
   assert(res.ok && pdf.toString('ascii',0,5)==='%PDF-');
   log('PDF',sendNumber,pdf.length,hash(pdf));
-  const result = spawnSync('pdftotext',['-layout','-','-'],{input:pdf,timeout:10000,env:{PATH:env.PATH}});
-  if (result.status===0) {
-    const text = result.stdout.toString();
-    log('PDF text',sendNumber,text.length,printedNumbers(text).join(','));
-  }
+  const {extractText} = await import('unpdf');
+  const {text,totalPages} = await extractText(new Uint8Array(pdf),{mergePages:true});
+  const compact = text.replace(/\s/g,'');
+  const digits = text.replace(/\D/g,'');
+  const present = sampleDocs.filter(doc=>digits.includes(doc.replace(/\D/g,'')));
+  log('PDF text',sendNumber,totalPages,'pages',text.length,'application',digits.includes(number),
+    'dispatch',digits.includes(sendNumber),'docs',present.join(','),'novelty basis',/29조제?1항/.test(compact));
+  const terms=compact.match(/29조제?[12]항|인용(?:발명|문헌)\d+|동일|신규성|진보성|용이|쉽게/g);
+  log('PDF evidence order',sendNumber,terms?.slice(0,48).join(' ') || '-');
+  return {present,novelty:/29조제?1항/.test(compact)};
 }
 
 function offline(op, body) {
@@ -108,8 +131,13 @@ async function vendor(op,url,body) {
     if (result.status==='completed' && part?.type==='output_text') {
       const result = JSON.parse(part.text);
       models.set(hash(JSON.parse(body).input),result);
+      const input=JSON.parse(JSON.parse(body).input);
+      const compact=s=>s.normalize('NFKC').replace(/\s/g,'').toLowerCase();
+      const source=compact([input.laws,input.reasons,input.attachments].join('\n'));
       log('model evidence',clean(result.kind),JSON.stringify(result.findings.map(f =>
-        [ids(f.name),f.novelty,f.evidence.length,f.noveltyEvidence.length])));
+        [f.label.match(/\d+/)?.[0],f.name.replace(/[^A-Z0-9가-힣., /-]/g,'').slice(0,58),f.novelty,
+          source.includes(compact(f.evidence)),compact(f.evidence).includes(compact(f.name)),
+          compact(f.evidence).includes(compact(f.label)),source.includes(compact(f.noveltyEvidence))])));
     }
   } else {
     const code = bytes.toString('ascii',0,1000).match(/<resultCode>\s*([A-Za-z0-9_-]+)/)?.[1];
@@ -152,7 +180,7 @@ async function start() {
     write:false, bundle:true, platform:'browser', format:'esm', target:'es2022', tsconfig:'tsconfig.json',
     conditions:['worker','browser','import'],external:['cloudflare:workers','node:*'],
     stdin:{resolveDir:process.cwd(),contents:
-      'import {GET,POST} from "./app/api/v1/[...path]/route.ts";' +
+      'import {GET,POST,PUT} from "./app/api/v1/[...path]/route.ts";' +
       'import {examinationHistory,examinationNotices} from "./app/lib/portal/kipris.ts";' +
       'import {noticeInterpreter} from "./app/lib/portal/notice-openai.ts";' +
       'export default {async fetch(r){const u=new URL(r.url);' +
@@ -162,7 +190,7 @@ async function start() {
       'const sources=await examinationNotices(number,h.filter(e=>e.kind==="notice"));' +
       'return Response.json(sources);}' +
       'if(u.pathname==="/api/v1/sample-crosscheck"){await noticeInterpreter()(await r.json());return Response.json({});}' +
-      'return (r.method==="POST"?POST:GET)(r)}};'},
+      'return ({GET,POST,PUT})[r.method](r)}};'},
     plugins:[{name:'sample-sources',setup(b){
       b.onResolve({filter:/^\.\/assessment-sample$/},args => args.importer.endsWith('assessments.ts')
         ? {path:'test-only',namespace:'fixed-sample'} : undefined);
@@ -175,7 +203,7 @@ async function start() {
     modules:true,script:worker.outputFiles[0].text,d1Databases:['DB'],compatibilityDate:'2026-05-15',
     compatibilityFlags:['nodejs_compat'],outboundService:outbound,bindings:{
       KIPRIS_API_KEY:'test-adapter',KIPRIS_SERVICE_KEY:'test-adapter',OPENAI_API_KEY:'test-adapter',
-      OPENAI_MODEL:live && env.OPENAI_MODEL || 'gpt-5-mini',
+      OPENAI_MODEL:await checkModels(),
     },
   });
 }
@@ -209,10 +237,11 @@ async function run(sandbox) {
   assert.deepEqual(sources.map(s=>[s.event.sendNumber,s.event.date]),[[first,'2025-07-29'],[last,'2026-06-23']]);
   const printed = sources.map(s=>printedNumbers(s.attachments + '\n' + s.reasons));
   log('printed numbers',JSON.stringify(printed));
-  const delivered = (printed[0].length ? printed[0] : printed[1]).slice(0,5);
+  const delivered = live ? sampleDocs : printed[0];
   log('synthetic submission',delivered.join(','));
+  const pdfs = [];
   if (live) for (const send of [first,last]) {
-    try { await checkPdf(send); } catch { log('PDF not verified',send); }
+    try { pdfs.push(await checkPdf(send)); } catch (e) { log('PDF not verified',send,clean(e.name)); }
   }
   const lookup=await examiner('/applications/lookup','POST',{applicationNumber:number});
   const req=await examiner('/requests','POST',{lookupId:lookup.lookupId,
@@ -221,18 +250,23 @@ async function run(sandbox) {
   assert.equal(req.applicationNumber.replaceAll('-',''),number);
   const db=await sandbox.getD1Database('DB');
   const path='/requests/'+req.requestId+'/utilization?mode=';
+  const payload=(job,refs)=>({model:job.model,claimSetId:job.claimSetId,
+    citations:refs.map((documentNumber,index)=>({rank:index+1,kind:'patent',documentNumber}))});
   for (const [i,job] of req.jobs.entries()) {
     const base='/jobs/'+job.jobId;
     const {leaseId}=await worker(base+'/claim','POST',{});
-    const citations=i ? [] : delivered.map((documentNumber,index)=>({rank:index+1,kind:'patent',documentNumber}));
-    await worker(base+'/results','POST',{leaseId,payload:{model:job.model,claimSetId:job.claimSetId,citations}});
+    await worker(base+'/results','POST',{leaseId,payload:payload(job,i ? [] : delivered)});
   }
-  const checks=[];
-  for (const requested of dates) {
+  const setDay=async requested=>{
     const time=requested+'T01:00:00Z';
     const changed=await db.prepare('UPDATE portal_requests SET created=? WHERE id=? AND bureau=?').bind(time,req.requestId,bureau).run();
     assert.equal(changed.meta.changes,1);
-    await db.prepare('UPDATE portal_results SET delivered=?, searched=?').bind(requested+'T03:00:00Z',requested+'T02:00:00Z').run();
+    await db.prepare('UPDATE portal_results SET delivered=?, searched=? WHERE job_id IN (SELECT id FROM portal_jobs WHERE request_id=?)')
+      .bind(requested+'T03:00:00Z',requested+'T02:00:00Z',req.requestId).run();
+  };
+  const checks=[];
+  for (const requested of dates) {
+    await setDay(requested);
     const modes=[];
     for (const mode of ['after','latest']) {
       const {assessment:a}=await examiner(path+mode,'POST',{});
@@ -250,7 +284,8 @@ async function run(sandbox) {
   }
   for (const source of sources) {
     const {laws,reasons,attachments}=source;
-    if (!models.has(hash(JSON.stringify({laws,reasons,attachments}))) && reasons && models.size<2) {
+    const input=JSON.stringify({laws,reasons,attachments});
+    if (!models.has(hash(input)) && reasons && [...cache.keys()].filter(k=>k.startsWith('responses')).length<2) {
       log('supplementary model check',source.event.sendNumber);
       await examiner('/sample-crosscheck','POST',source);
     }
@@ -264,14 +299,40 @@ async function run(sandbox) {
   for (const pair of checks) for (const result of pair) {
     if (!result.selected.length) continue;
     assert(['partial','none','full'].includes(result.grade));
-    if (!live) assert.deepEqual([result.grade,result.novelty],result.selected[0]===first ? ['full',true] : ['none',false]);
+    const initial=result.selected[0]===first;
+    assert.deepEqual([result.grade,result.novelty],[live || initial ? 'full' : 'none',initial]);
     assert.deepEqual(result.notices.map(n=>n.event.sendNumber),result.selected);
     const fields=({grade,matched,total,novelty})=>({grade,matched,total,novelty});
     assert.deepEqual(fields(result),fields(result.notices[0]));
     if (result.selected[0]===last) assert.deepEqual(fields(result),fields(checks[0][0].notices[1]));
   }
-  assert(delivered.length);
-  log('PASS',live ? 'live' : 'offline',checks.length*2,'mode checks and readbacks');
+  if (live) for (const [i,n] of checks[0][0].notices.entries()) {
+    assert.deepEqual(printed[i].sort(),[...sampleDocs].sort());
+    assert.deepEqual(n.findings.map(f=>f.key.replace(/[AB]\d?$/,'')).sort(),[...sampleDocs].sort());
+    assert(n.findings.every(f=>typeof f.novelty==='boolean'));
+    if (pdfs.length===2) {
+      assert.deepEqual(pdfs[i].present,sampleDocs);
+      assert.equal(pdfs[i].novelty,i===0);
+    }
+  }
+  let version=1;
+  const job=req.jobs[0];
+  for (const refs of [[delivered[0]],['KR19990000001A']]) {
+    const edit=await worker('/results/'+job.jobId,'PUT',{version,payload:payload(job,refs)});
+    version=edit.version;
+    await setDay(dates[0]);
+    for (const mode of ['after','latest']) {
+      assert.deepEqual(await examiner(path+mode),{stale:true,assessment:null});
+      const {assessment:a}=await examiner(path+mode,'POST',{});
+      log('revised',mode,refs[0],a.grade,a.matched+'/'+a.total,'novelty',a.novelty);
+      const hit=refs[0]===delivered[0] && (live || mode==='after');
+      assert.equal(a.grade,hit ? 'partial' : 'none');
+      assert.equal(a.matched,Number(hit));
+      if (mode==='latest' || !hit) assert.equal(a.novelty,false);
+      assert.deepEqual(await examiner(path+mode),{assessment:a,stale:false});
+    }
+  }
+  log('PASS',live ? 'live' : 'offline',checks.length*2+4,'mode checks and readbacks');
 }
 
 async function main() {
