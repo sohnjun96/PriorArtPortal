@@ -8,6 +8,7 @@ export type IntakePolicy = {
 };
 
 export type RequestQuota = IntakePolicy & { used: number; bureauUsed: number };
+export type BureauIntake = IntakePolicy & { bureau: string; bureauUsed: number; version: number };
 
 export const pausedMessage = '이 심사국은 새 의뢰 접수를 일시 중지했습니다.';
 

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { activePrompt, koreaDate, type ModelPrompt } from '@/app/lib/portal/prompts';
-import { maxBureauLimit, maxExaminerLimit } from '@/app/lib/portal/quota';
 import type { Policy } from '@/app/lib/portal/store';
 import { AdminDialog } from './admin-dialog';
 import { Examiners } from './admin-examiners';
+import { IntakeOverview, Limits } from './intake';
 import { NoticePanel } from './notice';
 import { BureauPicker, call, Heading, modelText, problem, useData, usePortal } from './common';
 import { historyFor, PromptVersions } from './prompt-versions';
@@ -137,69 +137,6 @@ function Models({ go, ...props }: PolicyProps & { go: Go }) {
   </section>;
 }
 
-function Limits({ policy, save, target, used }: PolicyProps & { used?: number }) {
-  const { busy, run, refresh } = usePortal();
-  const [editing, edit] = useState(false);
-  const [limit, setLimit] = useState(String(policy.limit));
-  const [total, setTotal] = useState(String(policy.bureauLimit ?? ''));
-  const bureauLimit = total === '' ? null : Number(total);
-  const changed = Number(limit) !== policy.limit || bureauLimit !== policy.bureauLimit;
-  const paused = policy.requestsPaused;
-  const full = policy.bureauLimit !== null && used !== undefined && used >= policy.bureauLimit;
-  const count = (n: number) => n.toLocaleString('ko-KR') + '건';
-  function toggleIntake() {
-    run(async () => {
-      await save({ ...policy, requestsPaused: !paused });
-      refresh();
-    }, target + (paused ? ' 의뢰 접수 중지를 해제했습니다.' : ' 신규 의뢰 접수를 중지했습니다.'));
-  }
-  return <section className="pp-admin-panel pp-admin-limits">
-    <header className="pp-head">
-      <div className="pp-row">
-        <h2>{target} 조사 운영 기준</h2>
-        <span role="status" className="pp-status" data-state={paused ? 'failed' : full ? 'pending' : 'complete'}>
-          {paused ? '접수 중지' : full ? '심사국 한도 도달' : '접수 중'}
-        </span>
-      </div>
-      <div className="pp-row">
-        <button disabled={busy} className="pp-small" aria-haspopup="dialog" onClick={() => edit(true)}>한도 수정</button>
-        <button disabled={busy} className={'pp-small ' + (paused ? 'pp-primary' : 'pp-danger')} onClick={toggleIntake}>
-          {paused ? '의뢰 재개' : '의뢰 중지'}
-        </button>
-      </div>
-    </header>
-    <dl className="pp-meta">
-      <div><dt>심사관별 의뢰 한도</dt><dd>{count(policy.limit)}</dd></div>
-      <div><dt>심사국 전체 의뢰 한도</dt><dd>{policy.bureauLimit === null ? '제한 없음' : count(policy.bureauLimit)}</dd></div>
-      <div><dt>심사국 누적 의뢰</dt><dd>{used === undefined ? '—' : count(used)}
-        {policy.bureauLimit !== null && used !== undefined &&
-          <small> · {count(Math.max(0, policy.bureauLimit - used))} 남음</small>}
-      </dd></div>
-    </dl>
-    <p>취소한 의뢰는 한도에서 제외합니다. 접수를 중지해도 기존 의뢰는 계속 처리할 수 있습니다.</p>
-    {editing && <AdminDialog title={target + ' 의뢰 한도 수정'} changed={changed}
-      close={() => {
-        setLimit(String(policy.limit)); setTotal(String(policy.bureauLimit ?? '')); edit(false);
-      }}
-      action={{
-        label: '변경 저장', disabled: !changed,
-        submit: () => save({ ...policy, limit: Number(limit), bureauLimit }),
-        success: target + ' 의뢰 한도를 저장했습니다.',
-      }}>
-      <label>심사관별 의뢰 한도 (건)
-        <input data-initial="" required disabled={busy} type="number" min={1} max={maxExaminerLimit} value={limit} onChange={e => setLimit(e.target.value)} />
-      </label>
-      <label>심사국 전체 의뢰 한도 (건)
-        <input disabled={busy} type="number" min={1} max={maxBureauLimit} value={total}
-          placeholder="제한 없음" onChange={e => setTotal(e.target.value)} />
-        <small>비워 두면 심사국 전체 한도를 적용하지 않습니다.</small>
-      </label>
-      {bureauLimit !== null && used !== undefined && bureauLimit <= used &&
-        <p className="pp-admin-warning" role="status">이미 {count(used)}을 접수해 이 한도에서는 새 의뢰를 받을 수 없습니다.</p>}
-    </AdminDialog>}
-  </section>;
-}
-
 function PolicyPanel({ target, section, go, promptModel, used }: { target: string; section: Section; go: Go; promptModel?: string; used?: number }) {
   const { revision, refresh } = usePortal();
   const path = '/admin/bureaus/' + encodeURIComponent(target) + '/policy';
@@ -212,11 +149,12 @@ function PolicyPanel({ target, section, go, promptModel, used }: { target: strin
     return <PromptVersions model={promptModel} policy={data} save={save} />;
   }
   return section === 'models' ? <Models go={go} policy={data} target={target} save={save} />
-    : <Limits policy={data} target={target} save={save} used={used} />;
+    : <Limits policy={data} target={target} used={used} />;
 }
 
 export function Administration({ actor, go, section, promptModel }: { actor: Actor; go: Go; section: Section; promptModel?: string }) {
-  const { bureau: target, revision, refresh, busy, discard } = usePortal();
+  const { bureau: target, bureaus, revision, refresh, busy, discard } = usePortal();
+  const overview = section === 'admin' && actor.role === 'admin';
   const summary = useData<Progress>(target, section === 'admin' ? '/stats/monthly?summary=1' : '', revision);
   if (promptModel) return <>
     <Heading title={modelText(promptModel) + ' 프롬프트 관리'} info={target}>
@@ -234,7 +172,7 @@ export function Administration({ actor, go, section, promptModel }: { actor: Act
   return <>
     <Heading title={sections[section]}>
       <div className="pp-row">
-        {(section !== 'examiners' || actor.role !== 'admin') && <BureauPicker label="적용 심사국" />}
+        {(section === 'models' || actor.role !== 'admin') && <BureauPicker label="적용 심사국" />}
         <button type="button" className="pp-small" disabled={busy} onClick={refresh}>
           <AppIcon name="refresh" size={18} />새로고침
         </button>
@@ -242,7 +180,11 @@ export function Administration({ actor, go, section, promptModel }: { actor: Act
     </Heading>
     {section === 'examiners'
       ? <Examiners actor={actor} />
-      : <PolicyPanel section={section} go={go} target={target} used={summary.data?.requests} />}
+      : overview ? <IntakeOverview /> : <PolicyPanel section={section} go={go} target={target} used={summary.data?.requests} />}
+    {overview && bureaus.length > 1 && <div className="pp-row pp-intake-picker">
+      <h2>심사국별 공지와 운영 현황</h2>
+      <BureauPicker label="공지와 운영 현황을 볼 심사국" />
+    </div>}
     {section === 'admin' && <NoticePanel manage />}
     {section === 'admin' && <OperationsSummary go={go} data={summary.data} error={summary.error} />}
   </>;

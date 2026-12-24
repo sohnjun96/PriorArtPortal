@@ -1,9 +1,10 @@
+import { managedBureaus } from '@/app/lib/bureaus';
 import { validApplicationYear } from '@/app/lib/patent-number';
 import { conflict, day, id, integer, iso, object, PortalError, required, value } from './common';
 import { promptConflict, promptContentLimit } from './prompts';
-import { maxBureauLimit, maxExaminerLimit, pausedMessage, requestAvailability, type RequestQuota } from './quota';
+import { maxBureauLimit, maxExaminerLimit, pausedMessage, requestAvailability, type BureauIntake, type RequestQuota } from './quota';
 import { lookupApplication, lookupByteLimit } from './kipris';
-import { jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow, type Policy } from './store';
+import { defaultPolicy, jobSelect, jobView, notFound, pageSize, type Body, type Ctx, type JobRow, type Policy } from './store';
 
 type Snapshot = Awaited<ReturnType<typeof lookupApplication>>;
 type RequestRow = {
@@ -196,26 +197,32 @@ export async function cancelRequest(c:Ctx, requestId:string) {
   return {requestId,state:'cancelled'};
 }
 
-export async function policyEndpoint(c:Ctx) {
-  c.allow(c.manager);
-  const current = await c.policy({ includeInactive: true });
-  if (c.method === 'GET') return current;
+export async function bureauIntake(c:Ctx):Promise<{items:BureauIntake[]}> {
+  c.allow(c.admin && c.manager);
+  const defaults = defaultPolicy();
+  // Start with the authorized bureaus so empty workspaces are included without loading prompt content.
+  const rows = await c.all<Omit<BureauIntake,'requestsPaused'> & {requestsPaused:number}>(`SELECT b.value AS bureau,
+    coalesce(json_extract(p.policy,'$.limit'),?) AS "limit", json_extract(p.policy,'$.bureauLimit') AS bureauLimit,
+    coalesce(json_extract(p.policy,'$.requestsPaused'),?) AS requestsPaused, coalesce(p.version,?) AS version,
+    (SELECT count(*) FROM portal_requests r WHERE r.bureau=b.value AND r.cancelled IS NULL) AS bureauUsed
+    FROM json_each(?) b LEFT JOIN portal_policies p ON p.bureau=b.value ORDER BY b.key`,
+    defaults.limit, Number(defaults.requestsPaused), defaults.version, JSON.stringify(managedBureaus(c.actor)));
+  return {items:rows.map(row => ({...row, requestsPaused:!!row.requestsPaused}))};
+}
+
+function updateCatalog(next:Policy, body:Body) {
   // Older clients omit inactiveModels when saving limits. Only an explicit [] clears the list.
-  const {models, inactiveModels = current.inactiveModels ?? [], limit, version,
-    bureauLimit = current.bureauLimit, requestsPaused = current.requestsPaused} = c.body;
+  const {models = next.models, inactiveModels = next.inactiveModels ?? []} = body;
   required(Array.isArray(models) && models.length>0 && models.length<=8, '활성 AI 종류는 1~8개로 지정해 주세요.');
   required(Array.isArray(inactiveModels), '비활성 AI 종류 목록을 확인해 주세요.');
-  if (version !== current.version) throw conflict();
   const names = [...models, ...inactiveModels];
   required(names.every(m => typeof m==='string' && /^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,39}$/u.test(m) && m===m.trim()),
     'AI 종류 이름은 한글·영문·숫자 등으로 시작하는 40자 이내로 입력해 주세요.');
   required(new Set(names.map(m=>m.toLowerCase())).size===names.length, '이미 등록된 AI 종류 이름입니다.');
-  required(typeof requestsPaused === 'boolean', '의뢰 접수 상태를 확인해 주세요.');
-  const next: Policy = {models,limit:integer(limit,1,maxExaminerLimit),
-    bureauLimit:bureauLimit === null ? null : integer(bureauLimit,1,maxBureauLimit), requestsPaused,
-    maxCitations:current.maxCitations,version:current.version+1};
+  next.models = models;
   if (inactiveModels.length) next.inactiveModels = inactiveModels;
-  const entries = c.body.prompts === undefined ? (current.prompts ?? []).filter(p => names.includes(p.model)) : c.body.prompts;
+  else delete next.inactiveModels;
+  const entries = body.prompts === undefined ? (next.prompts ?? []).filter(p => names.includes(p.model)) : body.prompts;
   required(Array.isArray(entries), '프롬프트 목록을 확인해 주세요.');
   if (entries.length) {
     next.prompts = entries.map(entry => {
@@ -232,11 +239,29 @@ export async function policyEndpoint(c:Ctx) {
     });
     const issue = promptConflict(next.prompts);
     required(!issue, issue);
-  }
+  } else delete next.prompts;
+}
+
+export async function policyEndpoint(c:Ctx) {
+  c.allow(c.manager);
+  const current = await c.policy({ includeInactive: true });
+  if (c.method === 'GET') return current;
+  const {limit = current.limit, bureauLimit = current.bureauLimit, requestsPaused = current.requestsPaused} = c.body;
+  const version = integer(c.body.version,0,Number.MAX_SAFE_INTEGER-1);
+  const stale = '심사국 설정이 변경되었습니다. 새로고침한 뒤 다시 저장해 주세요.';
+  if (version !== current.version) throw conflict(stale);
+  const catalog = ['models','inactiveModels','prompts'].some(key => c.body[key] !== undefined);
+  required(catalog || ['limit','bureauLimit','requestsPaused'].some(key => c.body[key] !== undefined),
+    '변경할 심사국 설정을 지정해 주세요.');
+  required(typeof requestsPaused === 'boolean', '의뢰 접수 상태를 확인해 주세요.');
+  const next: Policy = {...current,limit:integer(limit,1,maxExaminerLimit),
+    bureauLimit:bureauLimit === null ? null : integer(bureauLimit,1,maxBureauLimit), requestsPaused,
+    version:version+1};
+  if (catalog) updateCatalog(next, c.body);
   await c.commit([
     c.sql(`INSERT INTO portal_policies VALUES(?,?,?) ON CONFLICT(bureau) DO UPDATE SET
       policy=excluded.policy,version=excluded.version WHERE portal_policies.version=?`,c.bureau,next.version,JSON.stringify(next),current.version),
     c.guard(),c.event(c.bureau,JSON.stringify(next, (key, v) => key === 'content' ? undefined : v)),
-  ]);
+  ], stale);
   return next;
 }

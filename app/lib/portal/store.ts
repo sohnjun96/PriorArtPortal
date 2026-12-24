@@ -10,6 +10,10 @@ export type Policy = IntakePolicy & {
 export type Body = Record<string, unknown>;
 export type Ctx = ReturnType<typeof context>;
 
+export function defaultPolicy(): Policy {
+  return { models:['chatgpt','claude'], limit:4, bureauLimit:null, requestsPaused:false, maxCitations:5, version:0 };
+}
+
 export function context(db: D1Database, actor: Actor, bureau: string, request: Request, path: string, body: Body) {
   const admin = actor.role === 'admin';
   const manager = actor.via === 'session' && managedBureaus(actor).includes(bureau);
@@ -38,10 +42,9 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
   const event = (resource: string, detail = '') => sql('INSERT INTO portal_events VALUES(?,?,?,?,?,?,?)',
     id(), actor.id, bureau, operation, resource, iso(), detail);
   async function policy({ includeInactive = false, at = Date.now() } = {}): Promise<Policy> {
-    const row = await first<{policy:string}>('SELECT policy FROM portal_policies WHERE bureau=?', workspace);
-    const defaults: Policy = { models:['chatgpt','claude'], limit:4, bureauLimit:null, requestsPaused:false, maxCitations:5, version:0 };
-    if (!row) return defaults;
-    const catalog: Policy = { ...defaults, ...JSON.parse(row.policy) };
+    const row = await first<{policy:string; version:number}>('SELECT policy,version FROM portal_policies WHERE bureau=?', workspace);
+    if (!row) return defaultPolicy();
+    const catalog: Policy = { ...defaultPolicy(), ...JSON.parse(row.policy), version:row.version };
     if (includeInactive) return catalog;
     const { models, limit, bureauLimit, requestsPaused, maxCitations, version, prompts = [] } = catalog;
     const date = koreaDate(at);
@@ -55,10 +58,10 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
     });
     return { models, limit, bureauLimit, requestsPaused, maxCitations, version, ...(selected.length && { prompts: selected }) };
   }
-  async function commit(statements: D1PreparedStatement[]) {
+  async function commit(statements: D1PreparedStatement[], conflictMessage?: string) {
     try { await db.batch(statements); }
     catch (error) {
-      if (error instanceof Error && /portal_stale|UNIQUE constraint failed|CHECK constraint failed/i.test(error.message)) throw conflict();
+      if (error instanceof Error && /portal_stale|UNIQUE constraint failed|CHECK constraint failed/i.test(error.message)) throw conflict(conflictMessage);
       throw error;
     }
   }

@@ -171,6 +171,7 @@ async function lookup(api = examiner, applicationNumber = randomNumber()) {
 }
 
 async function checkModelPolicy(policy, previous, pc) {
+  for (const api of [examiner, frontier, pc]) await api('/admin/intake', 'GET', undefined, 403);
   for (const api of [examiner, pc]) {
     await api(policyPath, 'GET', undefined, 403);
     await api(policyPath, 'PUT', policy, 403);
@@ -239,15 +240,21 @@ async function checkLastSlot(limit) {
   console.log('Passed simultaneous requests for the final quota slot.');
 }
 
+async function intakeRow({ limit, bureauLimit, requestsPaused, version }, bureauUsed) {
+  const overview = await admin('/admin/intake');
+  assert.deepEqual(overview, { items: [{ bureau, limit, bureauLimit, bureauUsed, requestsPaused, version }] });
+  return overview.items[0];
+}
+
 async function checkIntake(request, inputs, requestToken, initialUsed) {
   const peer = client();
   await createUser(peer, undefined, '예시심사과');
   const original = await admin(policyPath);
   let policy = original;
-  async function save(api, patch) {
-    const next = { ...policy, ...patch, version: policy.version };
-    policy = await api(policyPath, 'PUT', next);
-    assert.deepEqual(policy, { ...next, version: next.version + 1 });
+  async function save(api, patch, version = policy.version) {
+    const expected = { ...policy, ...patch, version: version + 1 };
+    policy = await api(policyPath, 'PUT', { ...patch, version });
+    assert.deepEqual(policy, expected);
   }
   async function usage(api, used, bureauUsed, path = '/requests') {
     // Neither the visible tab nor pagination should affect the two quotas.
@@ -263,11 +270,20 @@ async function checkIntake(request, inputs, requestToken, initialUsed) {
   const replay = () => examiner('/requests', 'POST', inputs, success, requestToken);
   try {
     await usage(examiner, 1, initialUsed);
-    await save(admin, { limit: 1, bureauLimit: 1_000_000 });
+    // Make a reset to the default catalog or a dropped prompt visible on partial updates.
+    const model = original.models.at(-1);
+    await save(admin, { ...original, models: [...original.models].reverse(), inactiveModels: ['연습용 AI'],
+      prompts: [{ model, modelVersion: 'test-model', version: 'v1', selected: true, effectiveDate: '',
+        description: '샘플 설정', content: '기존 프롬프트 보존 확인' }] });
+    const row = await intakeRow(policy, initialUsed);
+    await save(admin, { limit: 1, bureauLimit: 1_000_000 }, row.version);
+    await admin(policyPath, 'PUT', { version: row.version, requestsPaused: true }, 409);
+    assert.deepEqual(await admin(policyPath), policy);
     await examiner('/requests', 'POST', await lookup(), 409);
     await usage(examiner, 1, initialUsed);
 
-    await save(frontier, { limit: original.limit, bureauLimit: capacity, requestsPaused: true });
+    await save(frontier, { requestsPaused: true });
+    await save(frontier, { limit: original.limit, bureauLimit: capacity });
     // A catalog update from an older client must keep both intake settings.
     const { models, limit, version } = policy;
     const retained = { ...policy, version: version + 1 };
@@ -282,14 +298,17 @@ async function checkIntake(request, inputs, requestToken, initialUsed) {
     assert.equal(existing.state, 'pending');
     assert.deepEqual(existing.jobs.map(job => job.jobId), request.jobs.map(job => job.jobId));
 
-    await save(admin, { requestsPaused: false });
+    const paused = await intakeRow(policy, initialUsed);
+    await save(admin, { requestsPaused: false }, paused.version);
     const accepted = await peer('/requests', 'POST', pending);
+    await intakeRow(policy, capacity);
     await usage(peer, 1, capacity);
     await usage(examiner, 1, capacity, '/requests?overview=1&status=cancelled&limit=1');
     await examiner('/requests', 'POST', await lookup(), 409);
     assert.deepEqual(await replay(), request);
     await cancel(peer, accepted);
     await usage(peer, 0, initialUsed);
+    await intakeRow(policy, initialUsed);
 
     // Both examiners have personal quota left, but only one bureau slot remains.
     const applicants = [examiner, peer];
@@ -304,10 +323,14 @@ async function checkIntake(request, inputs, requestToken, initialUsed) {
     await cancel(applicants[winner], race[winner]);
     await usage(examiner, 1, initialUsed);
   } finally {
-    await save(admin, original);
+    const restored = await admin(policyPath, 'PUT', { ...original, version: policy.version,
+      inactiveModels: original.inactiveModels ?? [], prompts: original.prompts ?? [] });
+    assert.deepEqual(restored, { ...original, version: policy.version + 1 });
+    policy = restored;
   }
   await usage(peer, 0, initialUsed);
-  console.log('Passed intake pause, replay, old policy clients, shared quota, concurrent submissions and cancellation.');
+  await intakeRow(policy, initialUsed);
+  console.log('Passed admin intake overview, partial updates, pause, replay, shared quota, concurrent submissions and cancellation.');
 }
 
 async function checkStatisticsFilters(request, examinerLogin, cancelledDivision) {
@@ -472,10 +495,14 @@ try {
   assert.ok(!('leaseMinutes' in policy));
   assert.equal(policy.bureauLimit, null);
   assert.equal(policy.requestsPaused, false);
+  if (policy.version === 0) assert.equal(policy.limit, 4);
+  const before = await admin('/stats/monthly');
+  await intakeRow(policy, before.requests);
+  await admin(policyPath, 'PUT', { version: policy.version }, 400);
+  await admin(policyPath, 'PUT', { requestsPaused: true }, 400);
   const saved = await admin(policyPath, 'PUT', policy);
   assert.deepEqual(saved, { ...policy, version: policy.version + 1 });
   await admin(policyPath, 'PUT', policy, 409);
-  const before = await admin('/stats/monthly');
   assert.ok(policy.models.length >= 2 && policy.limit >= 2 && policy.limit <= 10, 'Use an isolated D1 with the default sample policy');
   const examinerId = await createUser(examiner);
   const examinerLogin = (await examiner('/me')).loginId;
