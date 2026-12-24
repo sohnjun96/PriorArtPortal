@@ -29,7 +29,7 @@
 .pp .pp-reader-tabs small { font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 5px; color: white; background: var(--badge-blue); }
 .pp .pp-reader-tabs small[data-state=draft] { background: var(--badge-amber); }
 .pp .pp-reader-overall {
-  position: relative; padding: 22px var(--reader-pad); border: 1px solid #c9dcff; border-radius: var(--pp-radius); background: #ebf2ff;
+  position: relative; padding: 22px var(--reader-pad); border: 1px solid #c9dcff; border-radius: var(--pp-radius); background: var(--pp-light);
 }
 .pp .pp-reader-dialog > header h2,
 .pp .pp-reader-session > section > header h2 { display: flex; align-items: center; gap: 10px; }
@@ -56,7 +56,28 @@
 .pp .pp-reader-paper .pp-reader-facts { grid-template-columns: 58px minmax(0, 1fr); gap: 16px 12px; }
 .pp .pp-reader-references { border-radius: var(--pp-radius); background: white; border: 1px solid var(--pp-line); }
 .pp .pp-reader-session .pp-reader-overall + .pp-reader-references { margin-top: 22px; }
-.pp .pp-reader-references > header { min-height: 68px; padding: 15px var(--reader-pad); }
+.pp .pp-reader-references > header {
+  min-height: 68px; padding: 13px var(--reader-pad); background: white; border-radius: var(--pp-radius) var(--pp-radius) 0 0;
+  gap: 8px 12px; align-items: center;
+}
+.pp .pp-reader-progress small {
+  font-weight: 600; color: var(--pp-good); background: var(--pp-good-bg);
+  font-size: 13px; padding: 4px 9px; border-radius: 6px;
+}
+.pp .pp-reader-progress small[data-state=draft] { color: var(--pp-pending); background: var(--pp-pending-bg); }
+.pp .pp-reader-progress button.pp-next-score {
+  font-size: 14px; min-height: 38px; color: var(--pp-blue); padding: 6px 10px; gap: 5px;
+}
+.pp .pp-reader-progress .pp-next-score svg { transform: rotate(90deg); }
+@media (min-height: 600px) {
+  .pp .pp-reader-references[data-evaluate=true] > header { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px var(--pp-soft); }
+  .pp .pp-reader-footer[data-complete=false] { display: none; }
+  .pp .pp-reader-list :focus-visible { scroll-margin-top: 100px; }
+}
+@media (max-width: 1023px) and (min-height: 600px) {
+  .pp .pp-reader-references[data-evaluate=true] > header { top: 64px; }
+  .pp .pp-reader-list :focus-visible { scroll-margin-top: 192px; }
+}
 .pp .pp-reader-progress { gap: 12px; color: var(--pp-muted); font-size: 14px; font-weight: 500; }
 .pp .pp-reader-progress b { font-size: 15px; margin-left: 8px; color: var(--pp-blue); }
 .pp .pp-reader-progress progress {
@@ -76,9 +97,11 @@
   height: 47px; padding-block: 10px; font-size: 14px; font-weight: 500; color: var(--pp-muted);
   background: var(--pp-head); border-block: 1px solid var(--pp-soft);
 }
-.pp .pp-reader-list tbody tr { height: 98px; }
+.pp .pp-reader-list tbody tr { height: 90px; transition: background-color var(--pp-speed); }
+.pp .pp-reader-list tr[data-scored=true] .pp-reader-rank { color: var(--pp-good); }
+.pp .pp-reader-list tbody tr:hover, .pp .pp-reader-list tbody tr:focus-within { background: var(--pp-head); }
 .pp .pp-reader-list tbody tr + tr { border-top: 1px solid var(--pp-soft); }
-.pp .pp-reader-list tbody tr:focus-within { background: #fbfcff; }
+.pp .pp-reader-list tbody tr:focus-within { box-shadow: inset 3px 0 var(--pp-primary); }
 .pp .pp-reader-list .pp-reader-rank { font-size: 16px; font-weight: 700; color: var(--pp-blue); }
 .pp .pp-reader-list .pp-reader-claims { font-weight: 500; color: var(--pp-text); }
 .pp .pp-reader-list .pp-reader-title {
@@ -92,14 +115,14 @@
 .pp .pp-reader-meta .pp-text:hover { text-decoration: underline; }
 .pp .pp-reader-scale { display: flex; gap: 6px; justify-content: center; }
 .pp .pp-reader-scale button {
-  width: 34px; min-height: 36px; padding: 0; font-size: 15px; border: 1px solid var(--pp-field); border-radius: 7px; color: var(--pp-muted);
+  width: 36px; min-height: 40px; padding: 0; font-size: 15px; border: 1px solid var(--pp-field); border-radius: 7px; color: var(--pp-muted);
 }
 .pp .pp-reader-scale button:hover:not(:disabled) { color: var(--pp-primary); border-color: var(--pp-primary); background: var(--pp-light); }
-.pp .pp-reader-scale button[aria-pressed=true], .pp .pp-reader-scale button[aria-pressed=true]:hover:not(:disabled) {
+.pp .pp-reader-scale button[aria-checked=true], .pp .pp-reader-scale button[aria-checked=true]:hover:not(:disabled) {
   background: var(--pp-primary); border-color: var(--pp-primary); color: white; font-weight: 700;
 }
 .pp button.pp-reader-cite {
-  min-height: 42px; min-width: 94px; justify-content: flex-start; gap: 9px; padding: 0;
+  min-height: 44px; min-width: 94px; justify-content: flex-start; gap: 9px; padding: 0;
   background: transparent; border: 0; color: var(--pp-muted); font-size: 14px;
 }
 .pp button.pp-reader-cite:hover:not(:disabled) { background: transparent; color: var(--pp-blue); }
@@ -131,7 +154,7 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
 .pp .pp-reader-dialog > header button { background: var(--pp-head); }
 .pp .pp-reader-dialog > header button svg { color: var(--pp-muted); }
 .pp .pp-reader-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.pp .pp-reader-dialog footer { padding: 20px 31px 23px; justify-content: space-between; gap: 10px; }
+.pp .pp-reader-dialog footer { border-top: 1px solid var(--pp-soft); background: var(--pp-head); padding: 16px 25px; justify-content: space-between; gap: 10px; }
 .pp .pp-reader-dialog footer .pp-row { gap: 8px; }
 .pp .pp-reader-dialog footer .pp-row:last-child { margin-left: auto; }
 .pp .pp-reader-dialog footer .pp-primary { min-width: 92px; }
@@ -147,7 +170,7 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
 .pp .pp-reader-paper > header h2.pp-reader-reference { font-size: 17px; font-weight: 400; line-height: 1.75; letter-spacing: -.01em; }
 .pp .pp-reader-paper > header p { margin-top: 8px; font-size: 15px; }
 .pp .pp-reader-paper > :is(.notice-markdown,.pp-reader-facts) { margin-top: 18px; padding: 20px 24px; background: var(--pp-light); border-radius: 12px; }
-.pp .pp-reader-paper .notice-markdown { font-size: 15px; }
+.pp .pp-reader-paper .notice-markdown { font-size: 16px; line-height: 1.75; }
 .pp .pp-reader-paper .notice-markdown p { font-size: inherit; line-height: 1.75; }
 @container (max-width: 1030px) {
   .pp .pp-reader-stage { --reader-pad: 20px; }
@@ -191,6 +214,9 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-delivery { font-size: 14px; gap: 6px; }
   .pp .pp-reader-delivery time { font-size: 13px; padding-left: 6px; }
   .pp .pp-reader-progress { font-size: 13px; gap: 6px; }
+  .pp .pp-reader-references .pp-reader-progress { flex: 1 0 100%; }
+  .pp .pp-reader-progress button.pp-next-score { margin-left: auto; min-height: 44px; }
+  .pp .pp-reader-scale button { min-height: 44px; }
   .pp .pp-reader-progress progress { width: 52px; }
   .pp .pp-reader-progress b { margin-left: 3px; }
   .pp .pp-reader-footer { padding-block: 16px; gap: 12px; }
@@ -207,7 +233,7 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
     gap: 6px; padding-block: 12px 16px;
   }
   .pp .pp-reader-list tbody tr .pp-reader-claims { max-width: 145px; }
-  .pp .pp-reader-list .pp-reader-title { min-height: 0; }
+  .pp .pp-reader-list .pp-reader-title { min-height: 40px; }
   .pp .pp-reader-meta { font-size: 13px; margin-bottom: 5px; }
   .pp :is(.pp-reader-paper,.pp-reader-overall) .pp-reader-facts { grid-template-columns: 1fr; gap: 2px; }
   .pp .pp-reader-facts dd + dt { margin-top: 9px; }
@@ -215,10 +241,13 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-scale button { width: clamp(28px, 10.4cqw, 42px); }
   .pp button.pp-reader-cite { min-width: 0; gap: 5px; }
   .pp .pp-reader-progress progress { display: none; }
+  .pp .pp-reader-progress small { padding: 3px 6px; font-size: 12px; }
   .pp .pp-reader-dialog footer .pp-row { gap: 6px; }
 }
 @container (max-width: 334px) {
   .pp .pp-reader-stage { --reader-pad: 10px; }
+  .pp .pp-reader-progress button.pp-next-score { padding-inline: 6px; font-size: 13px; }
+  .pp .pp-next-score svg { display: none; }
   .pp .pp-reader-list tbody tr { grid-template-areas: "rank claims" "title title" "score score" "switch switch"; }
   .pp .pp-reader-list .pp-reader-scale button { width: 100%; }
   .pp .pp-reader-dialog footer button.pp-small { padding-inline: 9px; }

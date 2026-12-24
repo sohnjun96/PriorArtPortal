@@ -11,7 +11,7 @@ import { Accounts, Profile } from './management';
 import { Administration } from './administration';
 import { AdminRecords } from './admin-records';
 import { Statistics } from './statistics';
-import { Jobs, Requests, initialFilters } from './workspace';
+import { Jobs, Requests, initialFilters, initialJobFilters } from './workspace';
 import NewRequest from './new-request';
 import { Deliver } from './reports';
 import { Read } from './report-reader';
@@ -44,6 +44,8 @@ export default function Portal({ bureau }: { bureau: string }) {
     : view.page === 'deliver' ? view.job.bureau
     : view.page === 'requests' || view.page === 'lookup' || view.page === 'profile' ? bureau : target ?? bureau;
   const [filters, setFilters] = useState(initialFilters);
+  const [jobFilters, setJobFilters] = useState(initialJobFilters);
+  const [returnTo, setReturnTo] = useState<string>();
   const [chosenScope, setScope] = useState<DataScope>('combined');
   const scope = actor?.role === 'admin' && ['stats', 'cases', 'literature'].includes(view.page) ? chosenScope : 'real';
   const demo = view.page === 'read' ? view.demo : scope === 'demo';
@@ -65,12 +67,18 @@ export default function Portal({ bureau }: { bureau: string }) {
   const selectBureau = (name: string) => {
     if (name === target || !bureaus.includes(name) || !discard()) return;
     setNotice(undefined);
+    setJobFilters(initialJobFilters);
+    setReturnTo(undefined);
     setSelectedBureau(name);
   };
   const main = useRef<HTMLElement>(null);
   const go = (next: View) => {
     if (!discard()) return;
-    if (next.page === 'requests' && view.page !== 'read' && view.page !== 'lookup') setFilters(initialFilters);
+    if (next.page === 'requests' && !['requests', 'read', 'lookup'].includes(view.page)) setFilters(initialFilters);
+    if (next.page === 'jobs' && !['jobs', 'deliver', 'read'].includes(view.page)) setJobFilters(initialJobFilters);
+    const source = view.page === 'deliver' ? 'jobs' : view.page === 'read' ? view.from : undefined;
+    setReturnTo((view.page === 'read' || view.page === 'deliver') && next.page === source
+      ? source === 'jobs' ? view.job.jobId : view.job.requestId : undefined);
     setNotice(undefined);
     setView(next);
     main.current?.focus({ preventScroll: true });
@@ -117,6 +125,7 @@ export default function Portal({ bureau }: { bureau: string }) {
     if (next === null) throw new Error('소속 심사국을 확인해 주세요.');
     if (next) return window.location.replace(next);
     setScope('combined');
+    setJobFilters(initialJobFilters);
     setFilters(initialFilters);
     setSelectedBureau(bureau);
     go(defaultView(me));
@@ -140,7 +149,7 @@ export default function Portal({ bureau }: { bureau: string }) {
         setFilters(initialFilters);
         go({ page: 'requests' });
       }} />; break;
-      case 'jobs': page = target && <Jobs key={target} go={go} actor={actor} />; break;
+      case 'jobs': page = target && <Jobs key={target} go={go} actor={actor} filters={jobFilters} setFilters={setJobFilters} returnTo={returnTo} />; break;
       case 'read': page = <Read key={view.resultId} view={view} go={go} />; break;
       case 'deliver': page = <Deliver view={view} go={go} />; break;
       case 'stats': page = target && <Statistics key={scope} actor={actor} />; break;
@@ -151,7 +160,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'literature': page = target && <AdminRecords key={view.page + scope} section={view.page} admin={actor.role === 'admin'} />; break;
       case 'keys': page = target && <Accounts key={target} />; break;
       case 'profile': page = <Profile actor={actor} />; break;
-      default: page = <Requests key={actor.id} go={go} actor={actor} filters={filters} setFilters={setFilters} />;
+      default: page = <Requests key={actor.id} go={go} actor={actor} filters={filters} setFilters={setFilters} returnTo={returnTo} />;
     }
   }
   return <PortalContext.Provider value={{ bureau: activeBureau, bureaus, selectBureau,
@@ -164,7 +173,8 @@ export default function Portal({ bureau }: { bureau: string }) {
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
       </main>
-      {(busy || notice) && <aside className={'pp-message' + (notice?.failed ? ' is-error' : '')} role={notice?.failed ? 'alert' : 'status'}>
+      {(busy || notice) && <aside className={'pp-message' + (notice?.failed ? ' is-error' : '')} role={notice?.failed ? 'alert' : 'status'} data-busy={busy}>
+        {!busy && (notice?.failed ? <AppIcon name="info-circle" /> : <span aria-hidden="true" className="pp-tick" />)}
         {busy ? '처리 중' : notice?.text}
         {notice && <button aria-label="알림 닫기" onClick={() => setNotice(undefined)}><AppIcon name="x" size={19} /></button>}
       </aside>}

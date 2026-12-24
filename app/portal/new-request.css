@@ -8,10 +8,11 @@
 .pp .pp-version-form > header button { margin-right: -8px; }
 .pp .pp-lookup > .pp-alert, .pp .pp-application-info > .pp-hint { margin-top: 12px; }
 .pp .pp-application-info h2 { flex: 1 1 290px; }
+.pp .pp-application-info > .pp-row > span { padding: 5px 10px; border-radius: 7px; background: var(--pp-info-bg); color: var(--pp-blue); }
 .pp .pp-application-info > .pp-row > span { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pp .pp-application-info > dl {
   display: flex; flex-wrap: wrap; gap: 6px 24px; margin-top: 10px;
-  color: var(--pp-text); font-size: 14px;
+  padding: 14px 16px; border-radius: 10px; background: var(--pp-head); color: var(--pp-text); font-size: 14px;
 }
 .pp .pp-application-info > dl div { display: flex; gap: 7px; }
 .pp .pp-application-info > dl dt { color: var(--pp-muted); flex: none; }

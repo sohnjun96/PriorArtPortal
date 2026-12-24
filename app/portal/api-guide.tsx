@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { usePortal } from './common';
 
 const endpoints = [
-  ['GET', '/jobs', '작업 목록', 'state, model, limit(1~80)으로 조회합니다. includeModels=1이면 모델 목록도 받습니다. 다음 페이지는 cursor에 nextCursor 값을 넣으세요.'],
+  ['GET', '/jobs', '작업 목록', 'q(출원번호·발명의 명칭), state, model, limit(1~80)으로 조회합니다. includeModels=1이면 모델 목록도 받습니다. 다음 페이지는 cursor에 nextCursor 값을 넣으세요.'],
   ['GET', '/jobs/{jobId}', '작업 상세', '모델, 청구범위 ID, 대상 청구항, 최대 문헌 수, 작업 상태'],
   ['POST', '/jobs/{jobId}/claim', '작업 착수', '대기 작업을 맡고 응답의 jobId와 leaseId를 저장하세요.'],
   ['GET', '/jobs/{jobId}/claims', '청구범위 조회', '의뢰자가 선택한 버전의 청구항, 검색 기준일, 요청 사항(JSON)'],
@@ -95,6 +96,7 @@ function Workflow() {
 }
 
 export function ApiGuide({ bureau }: { bureau: string }) {
+  const [reference, setReference] = useState(false);
   // Accounts is only mounted after the browser receives a valid signed-in identity.
   const api = (typeof window === 'undefined' ? '' : window.location.origin) + '/api/v1';
   const connect = `$api = '${api}'
@@ -104,9 +106,13 @@ $auth = @{ Authorization = 'Bearer ' + [Net.NetworkCredential]::new('', $key).Pa
 $options = @{ MaximumRedirection = 0; ContentType = 'application/json; charset=utf-8'; ErrorAction = 'Stop' }
 $list = Invoke-RestMethod @options -Headers $auth -Uri "$api/jobs?$scope&state=queued"
 $list | ConvertTo-Json -Depth 6`;
-  return <>
-    <section className="pp-card pp-stack pp-api">
-      <h2>API 연결 방법</h2>
+  return <section className="pp-card pp-api">
+    <div className="pp-guide-tabs" role="group" aria-label="API 안내">
+      <button aria-pressed={!reference} onClick={() => setReference(false)}>API 연결 방법</button>
+      <button aria-pressed={reference} onClick={() => setReference(true)}>지원 API <span>{endpoints.length}</span></button>
+    </div>
+    {!reference ? <div className="pp-stack" key="connect">
+      <h2 className="ui-sr-only">API 연결 방법</h2>
       <dl>
         <div><dt>기본 주소</dt><dd><code>{api}</code></dd></div>
         <div><dt>필수 쿼리</dt><dd><code>bureau={bureau}</code> <small>모든 요청에 한 번만 지정</small></dd></div>
@@ -117,9 +123,8 @@ $list | ConvertTo-Json -Depth 6`;
       <Example label="연결 확인 · 대기 작업 조회" code={connect} />
       <p>응답에 <code>items</code>가 있으면 연결된 것입니다. <code>[]</code>은 대기 작업이 없다는 뜻입니다. 키가 남지 않도록 작업 후 PowerShell 세션을 종료하세요.</p>
       <Workflow />
-    </section>
-    <section className="pp-card pp-stack pp-api">
-      <h2>지원 API <small>{endpoints.length}개</small></h2>
+    </div> : <div className="pp-stack" key="reference">
+      <h2 className="ui-sr-only">지원 API</h2>
       <p>발급한 심사국의 AI 검색 전용입니다. 의뢰, 보고서 열람·평가, 통계, 키·사용자 관리는 포털에서 이용하세요.</p>
       <div className="pp-table" tabIndex={0} role="region" aria-label="지원 API 목록">
         <table>
@@ -141,6 +146,6 @@ $list | ConvertTo-Json -Depth 6`;
         </ul>
         <p>문의할 때는 응답의 <code>requestId</code>와 오류 메시지만 전달하세요. 키나 인증 헤더는 공유하지 마세요.</p>
       </details>
-    </section>
-  </>;
+    </div>}
+  </section>;
 }

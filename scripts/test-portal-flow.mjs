@@ -41,7 +41,7 @@ async function verifyPageStyles() {
     'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog', 'pp-notice',
     'pp-stat-metrics', 'pp-performance-chart', 'pp-notice-overview', 'pp-notice-table',
     'pp-api', 'pp-reader-stage', 'pp-import', 'pp-work-dialog',
-    'pp-request-tabs', 'pp-request-search', 'pp-reader-progress', 'pp-reader-cite', 'pp-reader-facts']) {
+    'pp-rail-toggle', 'pp-login-steps', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search', 'pp-reader-progress', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
   }
   assert.ok(css.some(text => text.includes('Noto Sans KR Variable') && text.includes('noto-sans-kr-')),
@@ -556,6 +556,16 @@ try {
   for (const model of policy.models) assert.ok(jobsPage.models.includes(model));
   assert.equal(new Set(jobsPage.models).size, jobsPage.models.length);
   assert.equal((await pc('/jobs')).models, undefined);
+  const searchJob = jobsPage.items[0];
+  const searchJobs = q => pc('/jobs?' + new URLSearchParams({ q, model: firstModel, state: searchJob.state }));
+  for (const q of [searchJob.applicationNumber, searchJob.applicationNumber.replace(/-/g,''), searchJob.title.slice(0,12)]) {
+    const matches = await searchJobs(q);
+    assert.ok(matches.items.some(item => item.jobId === searchJob.jobId));
+    assert.ok(matches.items.every(item => item.model === firstModel && item.state === searchJob.state));
+  }
+  assert.deepEqual((await searchJobs('검색결과없음-' + randomUUID())).items, []);
+  await pc('/jobs?q=' + 'a'.repeat(121), 'GET', undefined, 400);
+  console.log('Passed search by job application number and title with model and state filters.');
   await examiner('/jobs?includeModels=1', 'GET', undefined, 403);
   const requestPath = '/requests/' + request.requestId;
   await other(requestPath, 'GET', undefined, 404);

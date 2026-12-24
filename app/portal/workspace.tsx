@@ -22,7 +22,7 @@ function CaseRow({ item, state, open, details, children }: {
   const { busy } = usePortal();
   const number = numberText(item.applicationNumber);
   const request = 'jobs' in item;
-  return <tr className="pp-work-row" data-evaluated={request ? !!item.evaluation : undefined} data-clickable={!!open && !busy} onClick={event => {
+  return <tr className="pp-work-row" data-item={request ? item.requestId : item.jobId} data-evaluated={request ? !!item.evaluation : undefined} data-clickable={!!open && !busy} onClick={event => {
     if (!open || busy || event.defaultPrevented || !(event.target instanceof Element)) return;
     if (event.target.closest('button, a, dialog, input, select, textarea') || window.getSelection()?.type === 'Range') return;
     open();
@@ -41,8 +41,10 @@ function CaseRow({ item, state, open, details, children }: {
   </tr>;
 }
 
-function WorkList({ requests = false, children }: { requests?: boolean; children: ReactNode }) {
-  return <div className="pp-work-list" data-requests={requests}>
+function WorkList({ requests = false, children, restore }: {
+  requests?: boolean; children: ReactNode; restore: (list: HTMLDivElement | null) => void;
+}) {
+  return <div className="pp-work-list" data-requests={requests} ref={restore}>
     <table aria-label={requests ? '내 의뢰 목록' : 'AI 검색 목록'}>
       <thead><tr>
         <th scope="col">출원번호</th><th scope="col">발명의 명칭</th>
@@ -121,6 +123,46 @@ function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go
   </dialog>;
 }
 
+function SearchField({ value, change }: { value: string; change: (value: string) => void }) {
+  return <label className="pp-work-search">
+    <AppIcon name="search" size={19} />
+    <input type="search" aria-label="출원번호 또는 발명의 명칭" placeholder="출원번호 또는 발명의 명칭"
+      maxLength={120} value={value} onChange={event => change(event.target.value)} />
+  </label>;
+}
+
+type ListFilters = { q: string; stack: string[] };
+type ListProps<T extends ListFilters> = {
+  go: Go; actor: Actor; filters: T; setFilters: (value: T) => void; returnTo?: string;
+};
+
+function useWorkList<T extends ListFilters>({ filters, setFilters, returnTo }: ListProps<T>) {
+  const [search, setSearch] = useState(filters.q);
+  const pending = useRef(returnTo);
+  useEffect(() => {
+    if (search === filters.q) return;
+    const timer = setTimeout(() => setFilters({ ...filters, q: search, stack: [] }), 250);
+    return () => clearTimeout(timer);
+  }, [search, filters, setFilters]);
+  function filter(patch: Partial<T>) {
+    setFilters({ ...filters, q: search, stack: [], ...patch });
+  }
+  function reset(initial: T) {
+    setSearch('');
+    setFilters(initial);
+  }
+  // Consume the return target once. A later filter change must never steal focus.
+  function restore(list: HTMLDivElement | null) {
+    if (!list || !pending.current) return;
+    const row = list.querySelector<HTMLElement>('[data-item="' + CSS.escape(pending.current) + '"]');
+    pending.current = undefined;
+    if (!row) return;
+    row.querySelector<HTMLButtonElement>('.pp-work-action button:enabled, .pp-case-open:enabled')?.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest' });
+  }
+  return { search, setSearch, filter, reset, restore };
+}
+
 const tabs = [
   ['all', '전체'], ['searching', '조사 중'], ['waiting', '평가 대기'], ['evaluated', '평가 완료'],
 ] as const;
@@ -132,19 +174,13 @@ type Overview = RequestQuota & {
   counts: Record<Tab, number>; months: string[];
 };
 
-export function Requests({ go, actor, filters, setFilters }: {
-  go: Go; actor: Actor; filters: Filters; setFilters: (value: Filters) => void;
-}) {
+export function Requests(props: ListProps<Filters>) {
+  const { go, actor, filters, setFilters } = props;
+  const { search, setSearch, filter, reset, restore } = useWorkList(props);
   const { busy, refresh, revision, bureau } = usePortal();
   const canRequest = actor.bureau === bureau || actor.role === 'admin';
   const [selected, setSelected] = useState<RequestRow>();
   const { q, tab, month, stack } = filters;
-  const [search, setSearch] = useState(q);
-  useEffect(() => {
-    if (search === q) return;
-    const timer = setTimeout(() => setFilters({ ...filters, q: search, stack: [] }), 250);
-    return () => clearTimeout(timer);
-  }, [search, q, filters, setFilters]);
   const query = new URLSearchParams({ overview: '1' });
   if (q.trim()) query.set('q', q.trim());
   if (month) query.set('month', month);
@@ -154,7 +190,7 @@ export function Requests({ go, actor, filters, setFilters }: {
   const summary = data ?? previous;
   const availability = canRequest && summary ? requestAvailability(summary) : undefined;
   const months = new Set([...(summary?.months ?? []), ...(month ? [month] : [])]);
-  const filter = (patch: Partial<Filters>) => setFilters({ ...filters, stack: [], q: search, ...patch });
+  const filtered = q || month || tab !== 'all' || stack.length;
   return <>
     <NoticePanel />
     <Heading title="내 의뢰">
@@ -178,10 +214,7 @@ export function Requests({ go, actor, filters, setFilters }: {
             </button>)}
         </div>
         <div className="pp-request-search">
-          <label><AppIcon name="search" size={19} />
-            <input type="search" aria-label="출원번호 또는 발명의 명칭" placeholder="출원번호 또는 발명의 명칭"
-              maxLength={120} value={search} onChange={e => setSearch(e.target.value)} />
-          </label>
+          <SearchField value={search} change={setSearch} />
           <label><AppIcon name="calendar" size={18} />
             <select aria-label="의뢰월" value={month} onChange={e => filter({ month: e.target.value })}>
               <option value="">전체 기간</option>
@@ -194,9 +227,11 @@ export function Requests({ go, actor, filters, setFilters }: {
       <div aria-busy={!data && !error}>
         {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
           : !data ? <div role="status" className="pp-wait">불러오는 중</div>
-          : data.items.length ? <WorkList requests>{data.items.map(item =>
+          : data.items.length ? <WorkList requests restore={restore}>{data.items.map(item =>
             <RequestItem key={item.requestId} item={item} go={go} showDetails={() => setSelected(item)} />)}</WorkList>
-          : <Empty>{q || month || tab !== 'all' ? '조건에 맞는 의뢰가 없습니다.' : '의뢰 내역이 없습니다.'}</Empty>}
+          : <Empty>{filtered ? <>조건에 맞는 의뢰가 없습니다.
+            <button className="pp-small" onClick={() => reset(initialFilters)}><AppIcon name="refresh" size={16} />전체 의뢰 보기</button>
+          </> : '의뢰 내역이 없습니다.'}</Empty>}
       </div>
     </div>
     {data && <Pager stack={stack} update={stack => { setFilters({ ...filters, stack }); window.scrollTo(0, 0); }} next={data.nextCursor} />}
@@ -280,17 +315,20 @@ function JobItem({ job, go, admin, act }: { job: Job; go: Go; admin: boolean; ac
   </CaseRow>;
 }
 
-export function Jobs({ go, actor }: { go: Go; actor: Actor }) {
+export const initialJobFilters = { state: '', model: '', q: '', stack: [] as string[] };
+
+export function Jobs(props: ListProps<typeof initialJobFilters>) {
+  const { go, actor, filters, setFilters } = props;
   const { run, busy, bureau, refresh, revision } = usePortal();
-  const [state, setState] = useState('');
-  const [model, setModel] = useState('');
-  const [stack, update] = useState<string[]>([]);
+  const { search, setSearch, filter, reset, restore } = useWorkList(props);
+  const { state, model, q, stack } = filters;
   const query = new URLSearchParams({ includeModels: '1' });
+  if (q.trim()) query.set('q', q.trim());
   if (state) query.set('state', state);
   if (model) query.set('model', model);
   if (stack.length) query.set('cursor', stack.at(-1)!);
-  const { data, error } = useData<{ items: Job[]; models?: string[]; nextCursor?: string }>(bureau, '/jobs?' + query, revision);
-  const models = data?.models ?? (model ? [model] : []);
+  const { data, previous, error } = useData<{ items: Job[]; models?: string[]; nextCursor?: string }>(bureau, '/jobs?' + query, revision);
+  const models = (data ?? previous)?.models ?? (model ? [model] : []);
   const act: Action = (job, op, success, reason) => run(async () => {
     const path = (op === 'retry' || op === 'recall' ? '/admin' : '') + '/jobs/' + job.jobId + '/' + op;
     await call(bureau, path, 'POST', op === 'recall' ? { assignmentRevision: job.assignmentRevision } : { leaseId: job.leaseId, reason });
@@ -298,26 +336,33 @@ export function Jobs({ go, actor }: { go: Go; actor: Actor }) {
   }, success);
   return <>
     <Heading title="AI 검색">
-      <div className="pp-tools pp-work-filters">
+      <div className="pp-row">
         <BureauPicker />
-        <select aria-label="AI 모델" value={model} disabled={busy} onChange={e => { setModel(e.target.value); update([]); }}>
+        <button disabled={busy} className="pp-small" onClick={refresh}><AppIcon name="refresh" size={18} />새로고침</button>
+      </div>
+    </Heading>
+    <div className="pp-requests">
+      <div className="pp-work-filters" role="group" aria-label="AI 검색 조회 조건">
+        <SearchField value={search} change={setSearch} />
+        <select aria-label="AI 모델" value={model} disabled={busy} onChange={e => filter({ model: e.target.value })}>
           <option value="">전체 모델</option>
           {models.map(name => <option key={name} value={name}>{modelText(name)}</option>)}
         </select>
-        <select aria-label="조사 상태" value={state} disabled={busy} onChange={e => { setState(e.target.value); update([]); }}>
+        <select aria-label="조사 상태" value={state} disabled={busy} onChange={e => filter({ state: e.target.value })}>
           <option value="">전체 상태</option><option value="queued">조사 대기</option><option value="in_progress">조사 중</option>
           <option value="failed">조사 실패</option><option value="delivered">납품 완료</option>
           <option value="cancelled">취소</option>
         </select>
-        <button disabled={busy} aria-label="새로고침" title="새로고침" onClick={refresh}><AppIcon name="refresh" /></button>
+        <button disabled={busy || !(state || model || search || stack.length)} onClick={() => reset(initialJobFilters)}>
+          <AppIcon name="refresh" size={16} />초기화
+        </button>
       </div>
-    </Heading>
-    {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
-      : !data ? <div className="pp-wait" role="status">불러오는 중</div> : <>
-      {data.items.length ? <WorkList>{data.items.map(job =>
-        <JobItem key={job.jobId} job={job} go={go} admin={actor.role === 'admin'} act={act} />)}</WorkList>
-        : <Empty>{state || model ? '조건에 맞는 작업이 없습니다.' : '검색 작업이 없습니다.'}</Empty>}
-      <Pager stack={stack} update={update} next={data.nextCursor} />
-    </>}
+      {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
+        : !data ? <div className="pp-wait" role="status">불러오는 중</div>
+        : data.items.length ? <WorkList restore={restore}>{data.items.map(job =>
+          <JobItem key={job.jobId} job={job} go={go} admin={actor.role === 'admin'} act={act} />)}</WorkList>
+        : <Empty>{state || model || q ? '조건에 맞는 작업이 없습니다.' : '검색 작업이 없습니다.'}</Empty>}
+    </div>
+    {data && <Pager stack={stack} update={stack => { setFilters({ ...filters, stack }); window.scrollTo(0, 0); }} next={data.nextCursor} />}
   </>;
 }

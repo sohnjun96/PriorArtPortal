@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore, type MouseEvent } from 'react';
+import { useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import Link from 'next/link';
 import AppIcon, { type AppIconName } from '@/app/components/app-icon';
 import { SAMPLE_BUREAU } from '@/app/lib/bureaus';
@@ -39,6 +39,17 @@ export default function Navigation({ actor, view, go, signOut }: {
   const { bureau, bureaus, busy, discard } = usePortal();
   const drawer = useRef<HTMLDialogElement>(null);
   const compact = useSyncExternalStore(watchWidth, isCompact, desktop);
+  const [folded, setFolded] = useState(() => {
+    try { return localStorage.getItem('portal:compact-nav') === '1'; }
+    catch { return false; }
+  });
+  const narrow = !compact && folded;
+  const toggleLabel = narrow ? '사이드바 펼치기' : '사이드바 접기';
+  function toggle() {
+    setFolded(!folded);
+    try { localStorage.setItem('portal:compact-nav', folded ? '0' : '1'); }
+    catch { /* The preference is optional when storage is disabled. */ }
+  }
   const sample = bureau === SAMPLE_BUREAU;
   const role = roles[actor.role].label;
   const switchRole = sample && !actor.loginId;
@@ -53,20 +64,33 @@ export default function Navigation({ actor, view, go, signOut }: {
     else close();
   };
   const items = workMenu(bureaus.length > 0);
+  const shortNames: Partial<Record<MenuItem['page'], string>> = {
+    literature: '선행기술', examiners: '심사관', models: 'AI 모델',
+  };
   const group = (pages: MenuItem['page'][], label?: string) => {
     const links = items.filter(item => pages.includes(item.page));
     if (!links.length) return null;
     return <div className="pp-nav-group">
-      {label && <h2>{label}</h2>}
+      {label && <div className="pp-nav-heading">
+        <h2>{label}</h2>
+        {!compact && pages.includes('requests') &&
+          <button className="pp-rail-toggle" onClick={toggle} title={toggleLabel} aria-label={toggleLabel}
+            aria-controls="pp-navigation" aria-expanded={!narrow}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2.5" y="3.5" width="19" height="17" rx="3" /><path d="M9 4v16" />
+              <path d={narrow ? 'm14 9 3 3-3 3' : 'm17 9-3 3 3 3'} />
+            </svg>
+          </button>}
+      </div>}
       {links.map(item => <button key={item.page} className="pp-nav-item" data-section={item.page}
         aria-current={active === item.page ? 'page' : undefined} title={item.label} aria-label={item.label}
         onClick={() => { close(); go({ page: item.page }); }} disabled={busy}>
-        <AppIcon name={item.icon} size={21} />{item.label}
+        <AppIcon name={item.icon} size={21} />{narrow ? shortNames[item.page] ?? item.label : item.label}
       </button>)}
     </div>;
   };
   const leaveLabel = switchRole ? '역할 변경' : '로그아웃';
-  const brand = <Link href="/" prefetch={false} className="pp-brand" onClick={leave}>
+  const brand = <Link href="/" prefetch={false} className="pp-brand" onClick={leave} aria-label={narrow ? 'AI 선행기술조사 포털 홈' : undefined}>
     <span className="pp-brand-mark"><AppIcon name="receipt-search" size={24} /></span>
     <span><strong>AI 선행기술조사 포털</strong>
       {bureau !== 'portal' && <small>{sample ? '공용 샘플' : bureau}</small>}
@@ -84,7 +108,7 @@ export default function Navigation({ actor, view, go, signOut }: {
     </nav>
     <div className="pp-side-tools">
       <section className="pp-side-account" aria-label="로그인 정보">
-        <div className="pp-side-user">
+        <div className="pp-side-user" title={[actor.loginId || role, actor.division].filter(Boolean).join(' · ')}>
           <span className="pp-avatar" aria-hidden="true">{(actor.loginId || role).slice(0, 1).toUpperCase()}</span>
           <div><strong>{actor.loginId || role}</strong>
             <small>{[actor.division, actor.loginId && role].filter(Boolean).join(' · ')}</small>
@@ -109,6 +133,6 @@ export default function Navigation({ actor, view, go, signOut }: {
           onClick={event => { if (event.target === event.currentTarget) close(); }}>
           <div className="pp-sidebar">{content}</div>
         </dialog>
-      : <aside className="pp-sidebar" id="pp-navigation">{content}</aside>}
+      : <aside className="pp-sidebar" id="pp-navigation" data-narrow={narrow}>{content}</aside>}
   </>;
 }

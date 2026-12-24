@@ -100,9 +100,21 @@ export function ReportDocument({ result, citation }: { result: Result; citation?
 
 function Score({ rating, choose }: { rating: Review; choose: (score: number) => void }) {
   const { busy } = usePortal();
-  return <div className="pp-reader-scale" role="group" aria-label={'문헌 ' + rating.rank + ' 점수'}>
-    {[1, 2, 3, 4, 5].map(score => <button key={score} type="button" aria-label={score + '점'}
-      aria-pressed={rating.score === score} disabled={busy} onClick={() => choose(score)}>{score}</button>)}
+  const scores = [1, 2, 3, 4, 5];
+  return <div className="pp-reader-scale" role="radiogroup" aria-label={'문헌 ' + rating.rank + ' 점수'}>
+    {scores.map((score, index) => <button key={score} type="button" role="radio" aria-label={score + '점'}
+      aria-checked={rating.score === score} tabIndex={score === (rating.score ?? 1) ? 0 : -1}
+      disabled={busy} onClick={() => choose(score)}
+      onKeyDown={event => {
+        if (busy || event.altKey || event.ctrlKey || event.metaKey) return;
+        const next = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+        if (!next) return;
+        event.preventDefault();
+        const target = (index + next + scores.length) % scores.length;
+        const buttons = event.currentTarget.parentElement?.querySelectorAll('button');
+        buttons?.[target].focus({ preventScroll: true });
+        choose(scores[target]);
+      }}>{score}</button>)}
   </div>;
 }
 
@@ -129,7 +141,7 @@ function References({ citations, ratings, update, open }: {
       const title = c.title || name(c);
       const sources = c.kind === 'patent' ? [c.documentNumber] : [c.authors, c.publication];
       const meta = [kind(c), ...sources.filter(value => value !== title), publicationDate(c)].filter(Boolean).join('  ·  ');
-      return <tr key={c.citationId} data-rank={c.rank}>
+      return <tr key={c.citationId} data-rank={c.rank} data-scored={update ? ratings[i].score !== null : undefined}>
         <td className="pp-reader-rank">{String(c.rank).padStart(2, '0')}</td>
         <th scope="row">
           <button type="button" className="pp-reader-title" aria-haspopup="dialog" onClick={() => open(i)}>
@@ -151,8 +163,8 @@ function References({ citations, ratings, update, open }: {
   </table>;
 }
 
-function ReaderDialog({ title, rank, close, children, footer }: {
-  title: string; rank?: number; close: () => void; children: ReactNode; footer?: ReactNode;
+function ReaderDialog({ title, rank, total, close, children, footer }: {
+  title: string; rank?: number; total?: number; close: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -163,7 +175,7 @@ function ReaderDialog({ title, rank, close, children, footer }: {
   return <dialog ref={ref} className="pp-work-dialog pp-reader-dialog" aria-label={rank ? title + ' ' + rank : title} onCancel={close}>
     <header className="pp-head">
       <h2><AppIcon name={rank ? 'document-text' : 'document-download'} size={22} />{title}
-        {rank && <span>{String(rank).padStart(2, '0')}</span>}
+        {rank && <span aria-live="polite">{rank} / {total}</span>}
       </h2>
       <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
     </header>
@@ -228,6 +240,8 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
 
   function edit() { setChanged(true); change('draft'); }
   const update: Update = (index, patch) => {
+    if (patch.score !== undefined && patch.score === ratings[index].score) return;
+    if (patch.cited !== undefined && patch.cited === ratings[index].cited) return;
     setRatings(prev => prev.map((r,i) => i === index ? { ...r, ...patch } : r));
     edit();
   };
@@ -273,18 +287,22 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
       list.current?.focus({ preventScroll: true });
       list.current?.scrollIntoView({ block: 'start' });
     } : undefined} />}
-    <section className="pp-reader-references" ref={list} tabIndex={-1} aria-label="선행기술">
+    <section className="pp-reader-references" ref={list} data-evaluate={evaluate && !!citations.length} tabIndex={-1} aria-label="선행기술">
       <header className="pp-head">
         <h2>선행기술 <small>{citations.length}건</small></h2>
         {!overall && delivery}
         {evaluate && !!citations.length && <div className="pp-reader-progress" role="status">
           <span>문헌 평가 <b>{count} / {citations.length}</b></span>
           <progress aria-label="문헌 평가 진행률" max={citations.length} value={count} />
+          {changed ? <small data-state="draft">저장 전</small> : saved && <small>저장 완료</small>}
+          {!complete && <button className="pp-next-score" type="button" disabled={busy} onClick={jumpToUnscored}>
+            미평가로 이동<AppIcon name="arrow-right" size={16} />
+          </button>}
         </div>}
       </header>
       {citations.length > 0 && <References citations={citations} ratings={ratings} update={evaluate ? update : undefined} open={setPanel} />}
       {shortfallReason && <p className="pp-reader-reason"><strong>문헌 수 미달 사유</strong> {shortfallReason}</p>}
-      {evaluate && <footer ref={footer} className="pp-reader-footer">
+      {evaluate && <footer ref={footer} className="pp-reader-footer" data-complete={complete}>
         {complete ? <>
           <label className="pp-reader-comment">
             <span>전체 의견 <small>(선택)</small></span>
@@ -302,7 +320,7 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
     {panel === 'downloads' && <ReaderDialog title="보고서 다운로드" close={close}>
       <ReportFiles result={result} base={base} close={close} />
     </ReaderDialog>}
-    {typeof panel === 'number' && <ReaderDialog rank={citations[panel].rank}
+    {typeof panel === 'number' && <ReaderDialog rank={citations[panel].rank} total={citations.length}
       title={citations[panel].reportMd?.trim() ? '문헌별 보고서' : '문헌 상세'} close={close}
       footer={<>
         {evaluate && <div className="pp-row">

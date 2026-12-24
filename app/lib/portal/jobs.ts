@@ -6,10 +6,13 @@ export async function listJobs(c:Ctx) {
   c.allow(c.staff);
   const state = c.query.get('state') || '', model = c.query.get('model') || '';
   const cursor = c.query.get('cursor') || '', size = pageSize(c);
+  const q = value(c.query.get('q'), 120, true);
+  const number = q.replace(/[\s-]/g, '');
   const rows = await c.all<JobRow>(jobSelect() + ` WHERE r.bureau=? AND (?='' OR j.model=?)
     AND (?='' OR j.state=?)
+    ${q ? "AND (instr(lower(r.title),lower(?))>0 OR (?<>'' AND instr(replace(r.number,'-',''),?)>0))" : ''}
     AND (?='' OR r.created||j.id>?) ORDER BY r.created,j.id LIMIT ?`,
-    c.bureau,model,model,state,state,cursor,cursor,size+1);
+    c.bureau,model,model,state,state,...(q ? [q,number,number] : []),cursor,cursor,size+1);
   // Model names must cover this bureau's full history, even after the policy or page changes.
   const models = c.query.get('includeModels') === '1'
     ? (await c.all<{model:string}>(`SELECT DISTINCT j.model FROM portal_jobs j

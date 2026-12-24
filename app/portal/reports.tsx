@@ -18,6 +18,7 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   const [source, setSource] = useState('');
   const [key] = useState(() => crypto.randomUUID());
   const pendingImport = !!source.trim();
+  const reports = citations.filter(c => c.reportMd?.trim()).length;
   function append(entries: Citation[], summary?: string) {
     setCitations(current => [...current, ...entries]);
     if (summary) setOverall(summary);
@@ -57,9 +58,12 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
     <Heading title={result ? '수정본 납품' : '검색 결과 납품'} info={numberText(job.applicationNumber) + ' · ' + modelText(job.model)}>
       <button className="pp-small" aria-label="AI 검색으로 돌아가기" disabled={busy} onClick={() => go({ page: 'jobs' })}><AppIcon name="arrow-left" size={18} />AI 검색</button>
     </Heading>
-    <form onChange={() => setDirty(true)} onSubmit={e => { e.preventDefault(); if (!pendingImport) submit(); }}>
-      <ResultImport existing={citations} limit={job.maxCitations} append={append} overall={overall}
-        source={source} setSource={setSource} />
+    <form onChange={() => setDirty(true)} onSubmit={e => {
+      e.preventDefault();
+      if (busy || pendingImport) return;
+      if (citations.length === 0 && !confirm('선행기술이 0건입니다. 문헌 없이 납품할까요?')) return;
+      submit();
+    }}>
       <section className="pp-card pp-stack">
         <div className="pp-head">
           <div>
@@ -74,6 +78,8 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
         {job.searchNotes && <p><strong>요청사항</strong> {job.searchNotes}</p>}
         {bureau === '샘플' && !draft && <div className="pp-row"><button type="button" className="pp-small" disabled={busy} onClick={fillSample}>연습용 결과 채우기</button></div>}
       </section>
+      <ResultImport existing={citations} limit={job.maxCitations} append={append} overall={overall}
+        source={source} setSource={setSource} />
       <section className="pp-card pp-stack">
         <div className="pp-head">
           <h2>선행기술 목록 <small>{citations.length} / {job.maxCitations}건</small></h2>
@@ -115,7 +121,15 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
           {reportButton(0, overall)}
         </div>
         {pendingImport && <p className="pp-result-error">납품 전에 위의 JSON을 수정하거나 입력을 지워 주세요.</p>}
-        <button type="submit" disabled={busy || pendingImport} className="pp-primary pp-submit">{result ? '수정본 납품' : '결과 납품'}</button>
+        <footer className="pp-delivery-submit">
+          <span role="status">선행기술 <b>{citations.length}건</b>
+            {reports > 0 && <> · 문헌별 보고서 <b>{reports}건</b></>}
+            {overall.trim() && <> · 종합 보고서 <b>1건</b></>}
+          </span>
+          <button type="submit" disabled={busy || pendingImport} className="pp-primary">
+            <span className="pp-tick" aria-hidden="true" />{result ? '수정본 납품' : '결과 납품'}
+          </button>
+        </footer>
       </section>
     </form>
     {editing?.kind === 'citation' && <CitationEditor rank={editing.rank} entries={citations}

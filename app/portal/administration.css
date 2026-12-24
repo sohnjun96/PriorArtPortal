@@ -50,7 +50,8 @@
   font-weight: 500;
   z-index: 1;
 }
-.pp .pp-admin-directory tbody tr:hover { background: var(--pp-light); }
+.pp .pp-admin-directory tbody tr { transition: background-color var(--pp-speed); }
+.pp .pp-admin-directory tbody tr:is(:hover,:focus-within) { background: var(--pp-light); }
 .pp .pp-admin-directory tbody th { height: 72px; font-weight: 500; }
 .pp .pp-admin-directory button.pp-text {
   overflow-wrap: anywhere;
@@ -70,17 +71,18 @@
   flex-shrink: 0;
   border: 1px solid transparent;
   border-radius: 6px;
-  color: white;
-  background: var(--badge-neutral);
+  color: var(--pp-text);
+  background: var(--pp-soft);
   font-size: 14px;
   font-weight: 600;
   padding: 4px 9px;
   white-space: nowrap;
 }
-.pp .pp-admin-badge:is([data-role=admin],[data-role=active]) { background: var(--badge-blue); }
-.pp .pp-admin-badge[data-role=frontier] { background: var(--badge-violet); }
-.pp .pp-admin-badge[data-role=inactive] { background: var(--badge-red); }
-.pp .pp-admin-badge[data-role=scheduled] { background: var(--badge-amber); }
+.pp .pp-admin-badge[data-role=admin] { background: var(--pp-info-bg); color: var(--pp-blue); }
+.pp .pp-admin-badge[data-role=active] { background: var(--pp-good-bg); color: var(--pp-good); }
+.pp .pp-admin-badge[data-role=frontier] { background: #eeeafe; color: #5841a6; }
+.pp .pp-admin-badge[data-role=inactive] { background: var(--pp-error-bg); color: var(--pp-error); }
+.pp .pp-admin-badge[data-role=scheduled] { background: var(--pp-pending-bg); color: var(--pp-pending); }
 
 .pp .pp-admin-limits { padding: var(--pad); margin-bottom: 28px; }
 .pp .pp-admin-limits .pp-meta dd { font-size: 20px; font-variant-numeric: tabular-nums; }

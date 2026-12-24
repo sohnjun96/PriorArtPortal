@@ -24,6 +24,7 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
   const [organizations, setOrganizations] = useState<Organization[]>();
   const [selectedBureau, setSelectedBureau] = useState('');
   const [division, setDivision] = useState('');
+  const [loginError, setLoginError] = useState('');
   const [loginId, setLoginId] = useState('');
   const [registering, setRegistering] = useState(false);
   const [linkAccount, setLinkAccount] = useState(false);
@@ -32,6 +33,7 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
   const bureauField = useRef<HTMLSelectElement>(null);
   const identifier = useRef<HTMLInputElement>(null);
   const code = sharedCode.trim();
+  const step = !organizations ? 0 : division ? 2 : 1;
   const org = organizations?.find(item => item.bureau === selectedBureau);
 
   const checkCode = useCallback(async () => {
@@ -67,6 +69,7 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
 
   function editId(value: string) {
     clearNotice();
+    setLoginError('');
     setLoginId(value);
     setRegistering(false);
     setLinkAccount(false);
@@ -97,6 +100,7 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
     if (!org || !division) return;
     const body = { sharedCode: code, bureau: org.bureau, division, loginId: loginId.trim() };
     const legacyCode = linkAccount ? String(new FormData(form).get('legacyCode') || '').trim() : undefined;
+    setLoginError('');
     run(async () => {
       if (registering) {
         try {
@@ -112,7 +116,7 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
         setLoginId(response.loginId);
         setRegistering(true);
       } else onAuthenticated(response);
-    });
+    }, undefined, setLoginError);
   }
 
   return <div className="pp-welcome">
@@ -123,6 +127,12 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
         {sample && <Link className="pp-text" href="/" prefetch={false}><AppIcon name="home" size={18} />포털 홈</Link>}
       </div>
       {sample && <p className="pp-sample"><AppIcon name="info-circle" size={18} />실제 업무 자료와 개인정보를 입력하지 마세요.</p>}
+      <ol className="pp-login-steps" aria-label="로그인 단계">
+        {['공유코드', '소속 선택', '아이디'].map((label, i) =>
+          <li key={label} aria-current={i === step ? 'step' : undefined} data-done={step > i}>
+            <span aria-hidden="true">{i < step ? <span className="pp-tick" /> : i + 1}</span>{label}
+          </li>)}
+      </ol>
       <form className="fieldset" autoComplete="off" onSubmit={event => { event.preventDefault(); submit(event.currentTarget); }}>
         {!organizations ? <>
           <div className="form-group">
@@ -178,20 +188,22 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
               </div>
               <input id="pp-login-id" className="krds-input large" ref={identifier} value={loginId} onChange={event => editId(event.target.value)}
                 required minLength={2} maxLength={32} pattern=".*\S.*" disabled={busy} autoComplete="off" autoCapitalize="none" spellCheck={false}
-                placeholder="2~32자" />
+                placeholder="2~32자" aria-describedby={loginError ? 'pp-id-error' : undefined} />
             </div>
             {registering && <div className="pp-login-link">
               <label className="pp-check">
                 <input type="checkbox" checked={linkAccount} disabled={busy} onChange={event => {
                   clearNotice();
+                  setLoginError('');
                   setLinkAccount(event.target.checked);
                 }} />기존 계정 연결
               </label>
               {linkAccount && <label>기존 개인 접속코드
                 <input className="krds-input large" name="legacyCode" type="password" autoComplete="off"
-                  maxLength={256} required disabled={busy} pattern=".*\S.*" onChange={clearNotice} />
+                  maxLength={256} required disabled={busy} pattern=".*\S.*" onChange={() => { setLoginError(''); clearNotice(); }} />
               </label>}
             </div>}
+            {loginError && <div id="pp-id-error" className="pp-hint pp-alert" role="alert">{loginError}</div>}
             <button type="submit" disabled={busy || !loginId.trim()} className="krds-btn large primary">
               {registering ? (linkAccount ? '연결 후 로그인' : '등록 후 로그인') : '로그인'}<AppIcon name="arrow-right" size={22} />
             </button>

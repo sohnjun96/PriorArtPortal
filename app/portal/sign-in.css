@@ -4,6 +4,8 @@
   place-items: center;
   grid-template-columns: minmax(0, 1fr);
   padding-block: clamp(32px, 6vh, 72px);
+  max-width: none;
+  background: radial-gradient(ellipse at top, #e8f0ff 0%, var(--krds-gray-5) 65%);
 }
 .pp-guest .pp-welcome { width: min(100%, 512px); }
 .pp-guest .pp-service {
@@ -21,7 +23,7 @@
   background: white;
   border: 1px solid var(--pp-line);
   border-radius: 16px;
-  box-shadow: 0 6px 24px rgb(5 28 60 / 5%);
+  box-shadow: 0 12px 35px #1738640d;
 }
 .pp-guest .pp-brand-mark { width: 46px; height: 46px; border-radius: 13px; }
 .pp-guest .pp-login :is(.krds-btn,.krds-input,.krds-form-select) { border-radius: 9px; }
@@ -44,12 +46,29 @@
 .pp-guest .pp-login .primary { width: 100%; font-weight: 700; }
 .pp-guest .fieldset > .primary { margin-top: 8px; }
 .pp-guest .pp-login #pp-code-error { font-size: 15px; color: #a12620; }
+.pp-guest .pp-login-steps {
+  display: flex; list-style: none; align-items: center;
+  padding: 0; margin: 0; gap: 10px; color: var(--pp-muted);
+}
+.pp-guest .pp-login-steps li { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.pp-guest .pp-login-steps li:not(:last-child) { flex: 1; }
+.pp-guest .pp-login-steps li:not(:last-child)::after { content: ""; flex: 1; height: 1px; margin-left: 4px; background: var(--pp-line); }
+.pp-guest .pp-login-steps li > span {
+  display: grid; place-items: center; border-radius: 50%; background: #edf1f7;
+  width: 26px; height: 26px; font-weight: 700; font-size: 13px;
+}
+.pp-guest .pp-login-steps [aria-current] { color: var(--pp-blue); font-weight: 700; }
+.pp-guest .pp-login-steps [aria-current] > span { color: white; background: var(--pp-primary); }
+.pp-guest .pp-login-steps [data-done=true] > span { color: var(--pp-blue); background: var(--pp-info-bg); }
+.pp-guest .pp-login-steps .pp-tick { width: 16px; height: 16px; }
+.pp-guest .pp-login .pp-alert { padding: 12px 14px; font-size: 15px; }
 .pp-guest .pp-verified-code {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--pp-line);
+  padding: 8px 12px 8px 16px;
+  background: var(--pp-light);
+  border-radius: 10px;
 }
 .pp-guest .pp-verified-code strong { color: var(--pp-blue); font-size: 16px; }
 .pp-guest .pp-verified-code button { margin-left: auto; min-height: 40px; }
@@ -82,7 +101,15 @@
   .pp-guest .pp-verified-code { gap: 8px; }
   .pp-guest .pp-verified-code button { min-height: 44px; }
 }
+@media (max-width: 425px) {
+  .pp-guest .pp-login-steps, .pp-guest .pp-login-steps li { font-size: 13px; gap: 4px; }
+  .pp-guest .pp-login-steps li > span { width: 22px; height: 22px; font-size: 12px; }
+}
 @media (max-width: 360px) {
+  .pp-guest .pp-login-steps { justify-content: space-between; }
+  .pp-guest .pp-login-steps li { flex-direction: column; }
+  .pp-guest .pp-login-steps li:not(:last-child) { flex: none; }
+  .pp-guest .pp-login-steps li:not(:last-child)::after { display: none; }
   .pp-guest .pp-shortcuts { grid-template-columns: 1fr; }
   .pp-guest .pp-shortcuts .pp-role { flex-direction: row; }
 }
