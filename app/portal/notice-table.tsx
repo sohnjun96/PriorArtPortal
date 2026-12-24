@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
-import type { NoticeCases } from '@/app/lib/portal/notice-stats';
+import type { NoticeCases, NoticeCounts } from '@/app/lib/portal/notice-stats';
 import { Data, modelText, numberText, usePortal } from './common';
-import { unknownBasis, type Row, type Stats, type Table } from './statistics-report';
+import { percent, unknownBasis, type Row, type Stats, type Table } from './statistics-report';
 
 type Selection = {model:string; reason:'unresolved'|'basis'};
 
@@ -33,13 +33,27 @@ function Cases({selection,filter,close}:{selection:Selection;filter:string;close
   </section>;
 }
 
-export function NoticeTable({table,stats,filter}:{table:Table;stats:Stats['noticeStats'];filter:string}) {
+const outcomes = [
+  ['full', '전부활용'], ['partial', '일부활용'], ['none', '미활용'], ['unresolved', '미판정'],
+] as const;
+
+function Distribution({ item }: { item: NoticeCounts }) {
+  return <div className="pp-notice-stack" aria-hidden="true">
+    {item.started > 0 && outcomes.map(([key]) => item[key] > 0 &&
+      <span key={key} data-outcome={key} style={{ flexGrow: item[key] }} />)}
+  </div>;
+}
+
+export function NoticeTable({table,stats,filter,details}:{
+  table:Table; stats:Stats['noticeStats']; filter:string; details:boolean;
+}) {
   const [selection,setSelection]=useState<Selection>();
   const region=useId();
-  const row=(values:Row,index:number)=>{
+  const row=(values:Row,index:number,compact:boolean)=>{
     const item=stats.models[index];
     const model=item?.model || '';
-    const unknown=unknownBasis(item ?? stats.total);
+    const counts=item ?? stats.total;
+    const unknown=unknownBasis(counts);
     function link(reason:Selection['reason'],label:string) {
       const expanded=selection?.model===model && selection.reason===reason;
       const description=reason==='basis' ? '세부 구분 미확인' : '미판정 사유';
@@ -47,6 +61,16 @@ export function NoticeTable({table,stats,filter}:{table:Table;stats:Stats['notic
         aria-expanded={expanded} aria-controls={region}
         onClick={()=>setSelection(expanded ? undefined : {model,reason})}>{label}</button>;
     }
+    if (compact) return <tr key={model}>
+      <th scope="row">{values[0]}</th>
+      <td data-label="착수">{counts.started}건</td>
+      <td><Distribution item={counts} /></td>
+      {outcomes.map(([key,label]) => <td key={key} data-outcome={key} data-label={label}>
+        {key === 'unresolved' ? counts.unresolved ? link('unresolved', counts.unresolved + '건') : '0건'
+          : counts.started ? <>{percent(counts[key], counts.started)}<small>{counts[key]}건</small></> : '—'}
+        {key === 'full' && unknown > 0 && link('basis', '구분 미확인 ' + unknown + '건')}
+      </td>)}
+    </tr>;
     return <tr key={model}>
       <th scope="row">{values[0]}</th>
       {values.slice(1).map((cell,i)=>{
@@ -64,7 +88,17 @@ export function NoticeTable({table,stats,filter}:{table:Table;stats:Stats['notic
   };
   const heading=(name:string)=><th key={name} scope="col" rowSpan={2}>{name}</th>;
   return <>
-    <div className="pp-table pp-notice-table" role="region" aria-label={table.name} tabIndex={0}>
+    {!details && <div className="pp-table pp-notice-overview" role="region" aria-label={table.name} tabIndex={0}>
+      <table>
+        <thead><tr>
+          <th scope="col">AI 모델</th><th scope="col">착수 건수</th><th scope="col">활용 분포</th>
+          {outcomes.map(([key,label]) => <th key={key} scope="col" data-outcome={key}>{label}</th>)}
+        </tr></thead>
+        <tbody>{table.rows.map((values,i) => row(values,i,true))}</tbody>
+        {table.total && <tfoot>{row(table.total,-1,true)}</tfoot>}
+      </table>
+    </div>}
+    <div className={'pp-table pp-notice-table' + (details ? '' : ' pp-notice-print')} role="region" aria-label={table.name} tabIndex={0}>
       <table>
         <thead>
           <tr>{table.columns.slice(0,2).map(heading)}
@@ -72,8 +106,8 @@ export function NoticeTable({table,stats,filter}:{table:Table;stats:Stats['notic
             {table.columns.slice(6).map(heading)}</tr>
           <tr>{table.columns.slice(2,6).map(name=><th key={name} scope="col">{name}</th>)}</tr>
         </thead>
-        <tbody>{table.rows.map(row)}</tbody>
-        {table.total && <tfoot>{row(table.total,-1)}</tfoot>}
+        <tbody>{table.rows.map((values,i) => row(values,i,false))}</tbody>
+        {table.total && <tfoot>{row(table.total,-1,false)}</tfoot>}
       </table>
     </div>
     <div id={region}>
