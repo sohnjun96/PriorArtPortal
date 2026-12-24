@@ -8,6 +8,10 @@ if (process.env.CF_PAGES === '1' && process.env.CF_PAGES_BRANCH === 'main') {
   const check = ['scripts/test-notice-sample.mjs','--live'];
   if (title.endsWith('[check-sample-notices]')) execFileSync(process.execPath,check,{stdio:'inherit'});
   if (title.endsWith('[check-sample-history]')) execFileSync(process.execPath,[...check,'--history-only'],{stdio:'inherit'});
+  if (title.endsWith('[check-sample-recovery]')) {
+    for (const fixture of ['body','references'])
+      execFileSync(process.execPath,[...check,'--recovery='+fixture],{stdio:'inherit'});
+  }
 }
 
 // Pages serves the client assets directly and loads the server as an ES module worker.

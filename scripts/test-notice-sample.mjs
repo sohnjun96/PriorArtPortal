@@ -8,7 +8,9 @@ import { XMLParser } from 'fast-xml-parser';
 
 const live = process.argv.includes('--live');
 const historyOnly = process.argv.includes('--history-only');
-const bureau = '샘플', number = historyOnly ? '1020240008919' : '1020200093844';
+const recovery = process.argv.includes('--recovery=body') ? 'body' : process.argv.includes('--recovery=references') ? 'references' : '';
+const bureau = '샘플', number = recovery==='body' ? '1020220029540' : recovery==='references' ? '1020250048312'
+  : historyOnly ? '1020240008919' : '1020200093844';
 const first = '952025071682793', last = '952026056648249';
 const sampleDocs = ['US20090178295','US20110203131','WO2018015214'];
 const dates = ['2025-07-01','2026-01-05','2026-11-01','2025-07-29'];
@@ -33,17 +35,24 @@ async function checkPdf(sendNumber) {
   const xml = new XMLParser({parseTagValue:false}).parse(bytes.toString());
   const info = [xml.response?.body?.items?.pdfInfoV2].flat().find(row =>
     row?.applicationNumber?.replace(/\D/g,'')===number && row.sendNumber?.replace(/\D/g,'')===sendNumber);
+  if (recovery && !info?.filePath) { log('No matching PDF metadata'); return; }
   const file = new URL(info.filePath.replace(/^http:/,'https:'));
   assert(file.origin==='https://plus.kipris.or.kr' && !file.username && !file.password &&
     file.pathname==='/openapi/fileToss.jsp' && file.searchParams.has('arg'));
   const res = await fetch(file,{redirect:'error',signal:AbortSignal.timeout(20000)});
   const pdf = Buffer.from(await res.arrayBuffer());
   assert(res.ok && pdf.toString('ascii',0,5)==='%PDF-');
-  log('PDF',sendNumber,pdf.length,hash(pdf));
+  if (!recovery) log('PDF',sendNumber,pdf.length,hash(pdf));
   const {extractText} = await import('unpdf');
   const {text,totalPages} = await extractText(new Uint8Array(pdf),{mergePages:true});
   const compact = text.replace(/\s/g,'');
   const digits = text.replace(/\D/g,'');
+  if (recovery) {
+    assert(digits.includes(number) && digits.includes(sendNumber));
+    log('verified PDF',totalPages,'pages');
+    describeSource('pdf',text);
+    return;
+  }
   const present = printedNumbers(text);
   log('PDF text',sendNumber,totalPages,'pages',text.length,'application',digits.includes(number),
     'dispatch',digits.includes(sendNumber),'docs',present.join(','),'novelty basis',/29조제?1항/.test(compact));
@@ -54,6 +63,23 @@ async function checkPdf(sendNumber) {
     const section=compact.split('29조제1항').pop().split('29조제2항')[0];
     assert(section.includes('인용발명1') && section.includes('동일') && !/인용발명[23]/.test(section));
   }
+}
+
+// Fixed public applications only. Log structure and counts without the text,
+// citation numbers, file tickets, dispatch IDs or any portal request information.
+function describeSource(part,text) {
+  const compact=text.replace(/\s/g,'');
+  const refs=[...compact.matchAll(/인용(?:발명|고안|문헌|자료)제?(\d{1,2})(?!\d)/g)];
+  const pattern=line=>line.replace(/대한민국|미국|일본|유럽|중국|국제|특개|특허|공개|공보|출원|등록|명세서|문헌|첨부|붙임|인용|발명|제|호|비특허|자료|논문|내지|및|부|[가-힣]|[a-zA-Z]+|\d/g,
+    token=>/^\d$/.test(token) ? '#' : /^(KR|US|JP|CN|EP|WO|[AB])$/.test(token) ? token :
+      /^[a-zA-Z]+$/.test(token) || token.length===1 && !'제호부'.includes(token) ? '_' : token).replace(/_+/g,'_');
+  log(part,JSON.stringify({length:text.length,labels:[...new Set(refs.map(m=>m[1]))].slice(0,18),
+    definitions:refs.filter(m=>/^[:：.-]/.test(compact.slice(m.index+m[0].length))).slice(0,8)
+      .map(m=>pattern(compact.slice(m.index,m.index+54))),
+    fourth:refs.filter(m=>m[1]==='4').slice(0,3).map(m=>pattern(compact.slice(m.index,m.index+60))),
+    articles:[...new Set(compact.match(/\d{1,3}조(?:제?\d항)?/g))].slice(0,14),
+    headings:['구체적인거절이유','거절이유','심사결과','첨부','붙임','안내사항'].map(word=>compact.indexOf(word)),
+    ...(part==='attachments' && {structure:pattern(compact.slice(0,300))})}));
 }
 
 function offline(op, body) {
@@ -72,7 +98,7 @@ function offline(op, body) {
   }
   const application = '<applicationNumber>' + number + '</applicationNumber>';
   if (op===books[0]) return xml('<item><biblioSummaryInfo>' + application +
-    '<openDate>20220204</openDate></biblioSummaryInfo><legalStatusInfo><documentName>출원서</documentName></legalStatusInfo></item>');
+    '<openNumber>1020220014141</openNumber><openDate>20220204</openDate></biblioSummaryInfo><legalStatusInfo><documentName>출원서</documentName></legalStatusInfo></item>');
   return xml([last,first].map(id => {
     const one = id===first;
     const fields = {
@@ -144,7 +170,20 @@ async function vendor(op,url,body) {
     }
   } else {
     const code = bytes.toString('ascii',0,1000).match(/<resultCode>\s*([A-Za-z0-9_-]+)/)?.[1];
-    log(op,status,code || '-',bytes.length,hash(bytes));
+    if (recovery) {
+      log(op,status,code || '-',bytes.length);
+      if (op===books[0]) {
+        const xml=new XMLParser({parseTagValue:false}).parse(bytes.toString());
+        const data=xml.response?.body?.items ?? xml.response?.body;
+        const item=[data?.item ?? data].flat()[0];
+        const summary=[item?.biblioSummaryInfoArray?.biblioSummaryInfo ?? item?.biblioSummaryInfo].flat()[0];
+        assert.equal(summary?.applicationNumber?.replace(/\D/g,''),number);
+        assert.match(summary?.openNumber?.replace(/\D/g,'') || '',/^10\d{11}$/);
+        assert.match(summary?.openDate?.replace(/\D/g,'') || '',/^\d{8}$/);
+        assert(summary.openDate.replace(/\D/g,'')<=new Date().toISOString().slice(0,10).replaceAll('-',''));
+        log('publication verified');
+      }
+    } else log(op,status,code || '-',bytes.length,hash(bytes));
     if (historyOnly && status===200) historyTrace(op,bytes);
   }
   return {bytes,status,headers:{'Content-Type':model ? 'application/json' : 'application/xml'}};
@@ -392,6 +431,14 @@ async function run(sandbox) {
   }
   await worker('/auth/login','POST',{sampleRole:'frontier'});
   const sources=(await examiner('/sample-sources')).sort((a,b)=>a.event.date.localeCompare(b.event.date));
+  if (recovery) {
+    assert.ok(sources.length);
+    const s=sources.at(-1);
+    for (const key of ['laws','reasons','attachments']) describeSource(key,s[key]);
+    if (live) await checkPdf(s.event.sendNumber);
+    log('PASS recovery inputs',recovery);
+    return;
+  }
   for (const s of sources) {
     log('dispatch',s.event.sendNumber,s.event.date,'body length',s.reasons.length,
       'attachments',ids(s.attachments).join(','),'body ids',ids(s.reasons).join(','),
@@ -495,7 +542,7 @@ async function run(sandbox) {
 
 async function main() {
   log(live ? 'live' : 'offline',bureau,number);
-  if (live) for (const k of historyOnly ? ['KIPRIS_API_KEY'] : ['KIPRIS_API_KEY','OPENAI_API_KEY']) if (!env[k]?.trim()) {
+  if (live) for (const k of historyOnly || recovery ? ['KIPRIS_API_KEY'] : ['KIPRIS_API_KEY','OPENAI_API_KEY']) if (!env[k]?.trim()) {
     log('Missing binding',k);
     throw Error('Missing binding');
   }
