@@ -55,15 +55,8 @@ async function checkPdf(sendNumber) {
   const digits = text.replace(/\D/g,'');
   if (recovery) {
     assert(digits.includes(number) && digits.includes(sendNumber));
-    recoveredPdf={url:file.href,bytes:pdf,text};
+    recoveredPdf={url:file.href,bytes:pdf};
     log('verified PDF',totalPages,'pages');
-    describeSource('pdf',text);
-    log('PDF markers',JSON.stringify({
-      title:compact.includes('의견제출통지서'),heading:/[\[【]구체적인거절이유[\]】]/.test(compact),
-      department:/\n\s*(?:지\s*식\s*재\s*산\s*처|특\s*허\s*청)/.test(text.slice(text.indexOf('거절이유')+1)),
-      attachment:compact.lastIndexOf('첨부'),end:compact.lastIndexOf('끝.'),agency:compact.lastIndexOf('지식재산처'),
-      footer:compact.lastIndexOf('특허청'),guidance:compact.lastIndexOf('안내'),
-    }));
     return;
   }
   const present = printedNumbers(text);
@@ -76,23 +69,6 @@ async function checkPdf(sendNumber) {
     const section=compact.split('29조제1항').pop().split('29조제2항')[0];
     assert(section.includes('인용발명1') && section.includes('동일') && !/인용발명[23]/.test(section));
   }
-}
-
-// Fixed public applications only. Log structure and counts without the text,
-// citation numbers, file tickets, dispatch IDs or any portal request information.
-function describeSource(part,text) {
-  const compact=text.replace(/\s/g,'');
-  const refs=[...compact.matchAll(/인용(?:발명|고안|문헌|자료)제?(\d{1,2})(?!\d)/g)];
-  const pattern=line=>line.replace(/대한민국|미국|일본|유럽|중국|국제|특개|특허|공개|공보|출원|등록|명세서|문헌|첨부|붙임|인용|발명|제|호|비특허|자료|논문|내지|및|부|[가-힣]|[a-zA-Z]+|\d/g,
-    token=>/^\d$/.test(token) ? '#' : /^(KR|US|JP|CN|EP|WO|[AB])$/.test(token) ? token :
-      /^[a-zA-Z]+$/.test(token) || token.length===1 && !'제호부'.includes(token) ? '_' : token).replace(/_+/g,'_');
-  log(part,JSON.stringify({length:text.length,labels:[...new Set(refs.map(m=>m[1]))].slice(0,18),
-    definitions:refs.filter(m=>/^[:：.-]/.test(compact.slice(m.index+m[0].length))).slice(0,8)
-      .map(m=>pattern(compact.slice(m.index,m.index+54))),
-    fourth:refs.filter(m=>m[1]==='4').slice(0,3).map(m=>pattern(compact.slice(m.index,m.index+60))),
-    articles:[...new Set(compact.match(/\d{1,3}조(?:제?\d항)?/g))].slice(0,14),
-    headings:['구체적인거절이유','거절이유','심사결과','첨부','붙임','안내사항'].map(word=>compact.indexOf(word)),
-    ...(part==='attachments' && {structure:pattern(compact.slice(0,300))})}));
 }
 
 function offline(op, body) {
@@ -277,12 +253,8 @@ async function start() {
       'import {examinationHistory,examinationNotices} from "./app/lib/portal/kipris.ts";' +
       'import {paceNoticeCall} from "./app/lib/portal/notice-checks.ts";' +
       'import {noticeInterpreter} from "./app/lib/portal/notice-openai.ts";' +
-      'import {noticeFromText} from "./app/lib/portal/notice-pdf.ts";' +
       'export default {async fetch(r,env){const u=new URL(r.url);' +
       'if(u.hostname!=="localhost"||u.searchParams.get("bureau")!=="샘플")return new Response(null,{status:403});' +
-      'if(u.pathname==="/api/v1/sample-pdf"){const {text,source}=await r.json();' +
-      'const parts=noticeFromText(text,"'+number+'",source);' +
-      'return Response.json([parts?.reasons.length,parts?.attachments.length]);}' +
       'if(u.pathname==="/api/v1/sample-sources"){' +
       'const number="' + number + '";' +
       (historyOnly
@@ -473,10 +445,8 @@ async function run(sandbox) {
   if (recovery) {
     assert.ok(sources.length);
     const s=sources.at(-1);
-    for (const key of ['laws','reasons','attachments']) describeSource(key,s[key]);
+    log('source lengths',s.laws.length,s.reasons.length,s.attachments.length);
     if (live) await checkPdf(s.event.sendNumber);
-    if (recoveredPdf) log('PDF sections',JSON.stringify(await examiner('/sample-pdf','POST',
-      {text:recoveredPdf.text,source:{...s,reasons:'',attachments:''}})));
   } else for (const s of sources) {
     log('dispatch',s.event.sendNumber,s.event.date,'body length',s.reasons.length,
       'attachments',ids(s.attachments).join(','),'body ids',ids(s.reasons).join(','),
@@ -500,9 +470,7 @@ async function run(sandbox) {
   for (const [i,job] of req.jobs.entries()) {
     const base='/jobs/'+job.jobId;
     const {leaseId}=await worker(base+'/claim','POST',{});
-    const delivery=payload(job,i ? [] : delivered);
-    if (recovery==='references' && !live && i===1) delivery.citations.push({kind:'npl',rank:1,title:'실습 논문',
-      authors:'Park, J.',publication:'Sample Journal',publicationDate:'2020',volume:'Vol. 5',issue:'No. 2',pages:'pp. 1-9'});
+    const delivery=payload(job,i || recovery==='references' ? [] : delivered);
     await worker(base+'/results','POST',{leaseId,payload:delivery});
   }
   const setDay=async requested=>{
@@ -514,7 +482,9 @@ async function run(sandbox) {
   };
   if (recovery) {
     const latest=sources.at(-1);
-    await setDay(new Date(Date.parse(latest.event.date)-86400000).toISOString().slice(0,10));
+    const day=new Date(Date.parse(latest.event.date)-86400000).toISOString().slice(0,10);
+    await setDay(day);
+    let references;
     for (const mode of ['after','latest']) {
       const {assessment:a}=await examiner(path+mode,'POST',{});
       const n=a.notices[0];
@@ -528,8 +498,31 @@ async function run(sandbox) {
         assert.equal(a.total,4);
         assert.equal(n.findings.filter(f=>f.kind==='npl').length,1);
         assert.equal(n.inventiveStep,true);
-        assert.ok(['none','partial','full'].includes(a.grade));
-        if (!live) assert.deepEqual([a.grade,...a.models.map(m=>m.matched)],['full',3,1]);
+        assert.equal(a.grade,'none');
+        references=n.findings;
+      }
+    }
+    if (references) {
+      // Construct two artificial deliveries from the public notice, only in the temporary DB.
+      // No user results or citation identifiers are printed or sent to the interpreter.
+      const paper=references.find(f=>f.kind==='npl');
+      assert.equal(paper.label.match(/\d+/)?.[0],'4');
+      assert.ok(paper.key.startsWith('npl:journal/'));
+      const patents=references.filter(f=>f.kind==='patent').map(f=>f.key);
+      const [primary,secondary]=req.jobs;
+      const journal=payload(secondary,[]);
+      journal.citations.push({kind:'npl',rank:1,title:'실습 논문',...(live ? {bibliography:paper.name} :
+        {authors:'Park, J.',publication:'Sample Journal',publicationDate:'2020',volume:'Vol. 5',issue:'No. 2',pages:'pp. 1-9'})});
+      for (const [job,delivery,grade,count] of [[secondary,journal,'partial',1],[primary,payload(primary,patents),'full',4]]) {
+        await worker('/results/'+job.jobId,'PUT',{version:1,payload:delivery});
+        await setDay(day);
+        for (const mode of ['after','latest']) {
+          const {assessment:a}=await examiner(path+mode,'POST',{});
+          assert.deepEqual([a.grade,a.matched,a.total,a.novelty],[grade,count,4,false]);
+          assert.deepEqual(a.models.map(m=>m.matched),[count-1,1]);
+          assert.deepEqual(await examiner(path+mode),{assessment:a,stale:false});
+          log('synthetic coverage',mode,a.grade,a.matched+'/'+a.total);
+        }
       }
     }
     if (recovery==='references' && recoveredPdf) {
@@ -538,7 +531,8 @@ async function run(sandbox) {
       const {assessment:a}=await examiner(path+'after','POST',{});
       log('PDF fallback',a.notices[0].source,a.notices[0].method,a.total,a.grade==='review' ? reviewCategory(a.reason) : 'ok');
       assert.equal(a.notices[0].source,'pdf');
-      assert.equal(a.total,4);
+      assert.deepEqual([a.grade,a.matched,a.total],['full',4,4]);
+      assert.deepEqual(a.notices[0].findings.map(f=>f.key).sort(),references.map(f=>f.key).sort());
     }
     log('PASS recovery',recovery);
     return;

@@ -13,19 +13,18 @@ export function noticeFromText(text:string,application:string,source:NoticeSourc
   if (!cover.includes('의견제출통지서') ||
       ![number,send].every(id=>new RegExp('(?<!\\d)'+id+'(?!\\d)').test(cover))) return;
   const contents=normalized.slice(heading.index+heading[0].length);
-  let footer=contents.search(/(?:^|\n)\s*(?:20\d\d\s*[.년]\s*\d{1,2}\s*[.월]\s*\d{1,2}\s*[.일]\s*)?(?:지\s*식\s*재\s*산\s*처|특\s*허\s*청)(?=\s|$)/);
-  if (footer<0) {
-    const end=contents.lastIndexOf('끝.');
-    if (end<0 || !/(?:첨\s*부|붙\s*임)/.test(contents.slice(0,end))) return;
-    footer=end+2;
-  }
-  const body=contents.slice(0,footer).replace(/^\s*\d+\s*\/\s*\d+\s*$/gm,'')
+  const footer=contents.search(/(?:^|\n)\s*(?:20\d\d\s*[.년]\s*\d{1,2}\s*[.월]\s*\d{1,2}\s*[.일]\s*)?(?:지\s*식\s*재\s*산\s*처|특\s*허\s*청)(?=\s|$)/);
+  const body=contents.slice(0,footer<0 ? undefined : footer).replace(/^\s*\d+\s*\/\s*\d+\s*$/gm,'')
     .split('\n').filter(line=>![number,send].includes(line.replace(/[\s-]/g,''))).join('\n').trim();
   const appendix=body.search(/[\[【]\s*(?:첨\s*부|붙\s*임)\s*[\]】]|(?:^|\n)\s*(?:첨\s*부|붙\s*임)\s*1(?!\d)/);
   const reasons=(appendix<0 ? body : body.slice(0,appendix)).trim();
-  if (!reasons || /수신자|대리인성명|전화번호|이메일|발송번호|담당심사관|@/.test(body.replace(/\s/g,''))) return;
-  const attachments=appendix<0 ? source.attachments :
-    body.slice(appendix).replace(/^\s*[\[【]\s*(?:첨\s*부|붙\s*임)\s*[\]】]/,'').trim() || source.attachments;
+  // KIPRIS can append filing instructions and contact details between the
+  // attachment terminator and the signature, even on a separate page.
+  const end=appendix<0 ? -1 : body.indexOf('끝.',appendix);
+  if (footer<0 && end<0) return;
+  const attachments=appendix<0 ? source.attachments : body.slice(appendix,end<0 ? undefined : end+2)
+    .replace(/^\s*[\[【]\s*(?:첨\s*부|붙\s*임)\s*[\]】]/,'').trim() || source.attachments;
+  if (!reasons || /수신자|대리인성명|전화번호|이메일|발송번호|담당심사관|@/.test((reasons+attachments).replace(/\s/g,''))) return;
   return {...source,reasons,attachments};
 }
 

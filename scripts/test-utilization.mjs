@@ -109,6 +109,7 @@ const pdfText=cover+'\n[구체적인 거절이유]\n'+s.reasons+'\n1 / 2\n10-202
   '\n2026. 3. 1.\n지 식 재 산 처\n담당 심사관 비공개\n전화번호 비공개';
 const fromPdf=text=>noticeFromText(text,'1020200093844',pdfSource);
 assert.deepEqual(fromPdf(pdfText),{...s,event:pdfSource.event});
+assert.deepEqual(fromPdf(pdfText.replace('끝.','끝.\n[안내]\n전화번호 비공개\n첨부 5. 안내서')),{...s,event:pdfSource.event});
 assert.equal(fromPdf(pdfText.split('\n2026.')[0]).attachments,s.attachments);
 for (const altered of [pdfText.replace('4501','45010'),pdfText.replace('0093844','0093845'),
   pdfText.replace('통지서','결정서'),pdfText.replace('구체적인','일반적인'),pdfText.replace('거절이유]','거절이유]\n수신자'),
