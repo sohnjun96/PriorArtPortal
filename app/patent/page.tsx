@@ -851,7 +851,7 @@ export default function Home() {
                 {visibleHistory.map((item) => {
                   const isNotice = item.title.includes('의견제출통지서');
                   const notice = caseData.notices.find((entry) => entry.documentNumber === item.documentNumber);
-                  return <div className={`history-table-row ${isNotice ? 'notice' : ''}`} key={item.documentNumber}><time>{formatDate(item.date)}</time><div><strong>{item.title}</strong><small>{item.titleEnglish || item.step || ''}</small></div><span className="status-label">{item.status}</span><code>{item.documentNumber}</code><div>{isNotice ? <button type="button" onClick={() => setSelectedNotice(notice ?? { ...item })}>PDF 열기</button> : <span>—</span>}</div></div>;
+                  return <div className={`history-table-row ${isNotice ? 'notice' : ''}`} key={item.documentNumber}><time>{formatDate(item.date)}</time><div><strong>{item.title}</strong><small>{item.titleEnglish || item.step || ''}</small></div><span className="status-label" data-tone={patentStatusTone(item.status)}>{item.status}</span><code>{item.documentNumber}</code><div>{isNotice ? <button type="button" onClick={() => setSelectedNotice(notice ?? { ...item })}>PDF 열기</button> : <span>—</span>}</div></div>;
                 })}
               </article>
             </section>
@@ -934,8 +934,14 @@ export default function Home() {
   );
 }
 
+function patentStatusTone(status: string) {
+  if (/^(거절|반려|취소|중지|비활성|실패|취하|포기)/.test(status)) return 'negative';
+  if (/대기|보류|미완료|확인 필요/.test(status)) return 'warning';
+  if (/완료$|^(수리|보정승인간주|등록|등록결정|활성)$/.test(status)) return 'positive';
+}
+
 function CaseHeading({ data }: { data: PatentCase }) {
-  return <section className="case-heading"><div><div className="case-number-row"><span className="case-number">{data.applicationNumber}</span><span className="case-status">{data.status}</span><span className="case-updated">{data.isDemo ? '샘플 사건' : `${data.updatedAt} 갱신`}</span></div><h1>{data.title}</h1><p>{data.titleEnglish}</p></div><div className="applicant-block"><small>출원인</small><strong>{data.applicant}</strong><span>{data.applicantCountry || '국가정보 없음'}</span></div></section>;
+  return <section className="case-heading"><div><div className="case-number-row"><span className="case-number">{data.applicationNumber}</span><span className="case-status" data-tone={patentStatusTone(data.status)}>{data.status}</span><span className="case-updated">{data.isDemo ? '샘플 사건' : `${data.updatedAt} 갱신`}</span></div><h1>{data.title}</h1><p>{data.titleEnglish}</p></div><div className="applicant-block"><small>출원인</small><strong>{data.applicant}</strong><span>{data.applicantCountry || '국가정보 없음'}</span></div></section>;
 }
 
 function PanelHeading({ title, action }: { title: string; action?: React.ReactNode }) {

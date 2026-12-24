@@ -22,11 +22,11 @@
 .pp .pp-request-tabs button:focus-visible { outline-offset: -4px; }
 .pp .pp-request-tabs button span {
   padding: 1px 7px; min-width: 24px; line-height: 20px; border-radius: 7px;
-  background: #edf1f6; font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 700;
+  color: white; background: var(--badge-neutral); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 700;
 }
 .pp .pp-request-tabs button[aria-pressed=true] { color: var(--pp-blue); font-weight: 700; }
 .pp .pp-request-tabs button[aria-pressed=true]::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--pp-primary); }
-.pp .pp-request-tabs button[aria-pressed=true] span { color: white; background: var(--pp-primary); }
+.pp .pp-request-tabs button[aria-pressed=true] span { background: var(--badge-blue); }
 .pp .pp-request-search { display: grid; grid-template-columns: minmax(0, 270px) 166px; gap: 10px; padding: 14px 0; min-width: 0; }
 .pp .pp-request-search label { position: relative; color: var(--pp-muted); }
 .pp .pp-request-search :is(.app-icon,.pp-chevron) { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none; }
@@ -71,7 +71,7 @@
 .pp .pp-work-list :is(.pp-work-link,.pp-case-open):hover:not(:disabled) { background: transparent; color: var(--pp-blue); text-decoration: underline; text-underline-offset: 4px; }
 .pp .pp-work-state .pp-status { min-width: 88px; }
 .pp .pp-work-action > div { justify-content: flex-end; }
-.pp .pp-demo-label { display: inline-block; margin-right: 7px; padding: 1px 6px; font-size: 13px; font-weight: 600; border-radius: 4px; background: #eeedff; color: #504498; }
+.pp .pp-demo-label { display: inline-block; margin-right: 7px; padding: 1px 6px; font-size: 13px; font-weight: 600; border-radius: 4px; background: var(--badge-violet); color: white; }
 .pp .pp-job-prompt { display: grid; gap: 4px; margin-top: 12px; overflow-wrap: anywhere; }
 .pp .pp-job-prompt p { white-space: pre-wrap; }
 .pp .pp-work-action > div, .pp .pp-work-options, .pp .pp-work-model {

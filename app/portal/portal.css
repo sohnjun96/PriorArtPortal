@@ -106,15 +106,16 @@
 .pp .pp-pager { justify-content: center; }
 .pp .pp-status {
   display: inline-flex; gap: 7px; align-items: center; justify-content: center; white-space: nowrap;
-  color: var(--pp-muted); background: #edf1f6; border-radius: 7px; font-size: 14px; font-weight: 500; padding: 4px 11px; min-height: 30px;
+  color: white; background: var(--badge-neutral); border-radius: 7px; font-size: 14px; font-weight: 600; padding: 4px 11px; min-height: 30px;
 }
-.pp .pp-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, currentColor); }
-.pp .pp-status:is([data-state="queued"],[data-state="pending"],[data-state="in_progress"],[data-state="partial"]) {
-  color: #9b5b0e; background: #fff4db; --dot: #ec971f;
+.pp .pp-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pp .pp-status:is([data-state="queued"],[data-state="pending"],[data-state="waiting"],[data-state="partial"],[data-state="rating"]) {
+  background: var(--badge-amber);
 }
-.pp .pp-status:is([data-state="waiting"],[data-state="rating"]) { color: var(--pp-blue); background: var(--krds-primary-10); --dot: var(--pp-primary); }
-.pp .pp-status:is([data-state="delivered"],[data-state="complete"],[data-state="evaluated"]) { color: #08775f; background: #e3f6f0; --dot: #099f7e; }
-.pp .pp-status[data-state="failed"] { background: #ffedeb; color: #9f271f; }
+.pp .pp-status:is([data-state="delivered"],[data-state="complete"],[data-state="evaluated"]) {
+  background: var(--badge-blue);
+}
+.pp .pp-status:is([data-state="failed"],[data-state="cancelled"]) { background: var(--badge-red); }
 .pp .pp-tools { align-items: flex-end; }
 .pp .pp-tools > label { flex: 1 1 154px; }
 .pp :is(input:not([type="checkbox"],[type="file"],.krds-input),select:not(.krds-form-select),textarea) {

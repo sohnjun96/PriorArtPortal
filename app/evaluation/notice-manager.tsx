@@ -45,7 +45,7 @@ export default function NoticeManager({ state, bureau, busy, save, dirty }: Prop
   }}>
     <div className="notice-manager-context">
       <div><strong>{scope} 메인 페이지 공지</strong></div>
-      <span className="adm-pill">{saved ? '게시 중' : '게시된 공지 없음'}</span>
+      <span className={`adm-pill ${saved ? 'is-active' : 'is-inactive'}`}>{saved ? '게시 중' : '게시된 공지 없음'}</span>
     </div>
     <div className="notice-manager-grid">
       <section className="notice-manager-panel" aria-labelledby="notice-edit-title">

@@ -26,7 +26,8 @@
   padding: 9px 4px 6px; border-bottom: 3px solid transparent; font-weight: 600; color: var(--pp-muted);
 }
 .pp .pp-reader-tabs button[aria-pressed=true] { color: var(--pp-primary); border-color: currentColor; }
-.pp .pp-reader-tabs small { font-size: 12px; padding: 2px 6px; border-radius: 5px; background: #e3eaf4; }
+.pp .pp-reader-tabs small { font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 5px; color: white; background: var(--badge-blue); }
+.pp .pp-reader-tabs small[data-state=draft] { background: var(--badge-amber); }
 .pp .pp-reader-overall {
   position: relative; padding: 22px var(--reader-pad); border: 1px solid #c9dcff; border-radius: var(--pp-radius); background: #ebf2ff;
 }

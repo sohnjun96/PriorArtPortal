@@ -356,7 +356,7 @@ function CaseManager(props: AdminProps & { initialStatus: string }) {
           return <button type="button" key={item.id} className={`adm-list-item ${editing === item.id ? 'is-selected' : ''}`} disabled={busy} aria-pressed={editing === item.id} onClick={() => open(item.id)}>
             <span className="adm-name">
               {item.applicationNumber}
-              <Pill tone={item.status === 'cancelled' ? 'is-inactive' : progress?.stale ? 'is-warning' : progress?.complete ? 'is-active' : ''}>
+              <Pill tone={item.status === 'cancelled' ? 'is-inactive' : progress?.complete ? 'is-active' : progress ? 'is-warning' : ''}>
                 {item.status === 'draft' ? '선정 초안' : item.status === 'cancelled' ? '선정 취소' : progress?.evaluationStatus}
               </Pill>
             </span>

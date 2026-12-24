@@ -1,5 +1,5 @@
 .literature-details { display:flex; flex-direction:column; align-items:flex-start; gap:10px; margin-top:10px; min-width:0; max-width:100%; color:var(--ev-ink,#1e2124); font-weight:400; white-space:normal; overflow-wrap:anywhere; }
-.literature-details-kind { padding:3px 8px; border-radius:4px; background:var(--krds-color-light-gray-5,#f4f5f6); color:var(--ev-muted,#58616a); font-size:13px; }
+.literature-details-kind { padding:3px 8px; border-radius:4px; background:var(--badge-neutral); color:white; font-size:13px; }
 .literature-details details { width:100%; min-width:0; }
 .literature-details summary { width:fit-content; min-height:44px; padding:10px 0; cursor:pointer; color:var(--krds-color-light-primary-70,#083891); font-size:14px; font-weight:700; }
 .literature-details summary:focus-visible { outline:3px solid var(--krds-color-light-primary-60,#0b50d0); outline-offset:4px; border-radius:2px; }

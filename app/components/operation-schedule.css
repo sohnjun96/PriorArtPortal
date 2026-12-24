@@ -6,17 +6,18 @@
 .operation-schedule-item-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; min-width:0; }
 .ev .operation-schedule-item h3 { font-size:16px; }
 .operation-schedule-details { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; margin-top:4px; }
-.operation-schedule-count { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; min-width:52px; padding:2px 6px; border-radius:4px; background:var(--krds-color-light-gray-10); color:var(--ev-muted); font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; }
-.operation-schedule-count.is-upcoming { background:var(--krds-color-light-primary-10); color:var(--krds-color-light-primary-70); }
+.operation-schedule-count { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; min-width:52px; padding:2px 6px; border-radius:4px; background:var(--badge-neutral); color:white; font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; }
+.operation-schedule-count.is-upcoming { background:var(--badge-blue); }
 .operation-schedule-item.is-today { border-color:var(--krds-color-light-warning-30); background:var(--krds-color-light-warning-5); }
-.operation-schedule-count.is-today { background:var(--krds-color-light-warning-10); color:var(--krds-color-light-warning-80); }
-.operation-schedule-count.is-overdue { background:var(--krds-color-light-danger-5); color:var(--krds-color-light-danger-70); }
+.operation-schedule-count:is(.is-today,.is-invalid) { background:var(--badge-amber); }
+.operation-schedule-count.is-overdue { background:var(--badge-red); }
 .ev .operation-schedule-date { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px; margin:0; color:var(--ev-ink); font-size:16px; font-weight:600; overflow-wrap:anywhere; }
 .operation-schedule-date > span { font-size:13px; font-weight:400; color:var(--ev-muted); }
 .ev .operation-schedule-date.is-unset { color:var(--ev-muted); font-size:15px; font-weight:400; }
-.operation-stage-status { display:inline-block; flex-shrink:0; padding:2px 6px; border-radius:4px; color:var(--krds-color-light-gray-70); background:var(--krds-color-light-gray-10); font-size:12px; font-weight:600; white-space:nowrap; }
-.operation-stage-status.is-running { color:var(--krds-color-light-primary-70); background:var(--krds-color-light-primary-10); }
-.operation-stage-status.is-stopped { color:var(--krds-color-light-warning-80); background:var(--krds-color-light-warning-10); }
+.operation-stage-status { display:inline-block; flex-shrink:0; padding:2px 6px; border-radius:4px; color:white; background:var(--badge-neutral); font-size:12px; font-weight:600; white-space:nowrap; }
+.operation-stage-status.is-running { background:var(--badge-blue); }
+.operation-stage-status.is-stopped { background:var(--badge-red); }
+.operation-stage-status.is-closed { background:var(--badge-amber); }
 @container(max-width:840px) { .operation-schedule-grid { grid-template-columns:minmax(0,1fr); gap:6px; } .operation-schedule-item { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; } .operation-schedule-item-heading { justify-content:flex-start; } .operation-schedule-details { margin-top:0; } }
 @container(max-width:480px) { .operation-schedule-item { grid-template-columns:minmax(0,1fr); gap:4px; } .operation-schedule-item-heading { justify-content:space-between; } }
 @media(max-width:640px) { .operation-schedule { padding:12px; } }

@@ -42,7 +42,7 @@
 .pp .pp-compare th small { margin-left: 8px; }
 .pp .pp-compare th span {
   display: inline-block; margin-left: 12px; padding: 2px 8px; border-radius: 6px; font-size: 13px;
-  color: var(--pp-blue); background: var(--krds-primary-10);
+  color: white; background: var(--badge-blue);
 }
 .pp .pp-compare td { color: var(--pp-text); line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
 .pp .pp-compare td strong { display: block; margin-bottom: 4px; font-size: 14px; color: var(--pp-ink); }

@@ -151,7 +151,9 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
             <td>{user.role === 'admin' ? '전체 심사국' : user.frontierBureaus.length
               ? <span><span className="pp-admin-mobile">담당 </span>{user.frontierBureaus.join(', ')}</span>
               : <span className="pp-admin-desktop">—</span>}</td>
-            <td>{user.disabledAt ? <span className="pp-admin-warning">중지</span> : '활성'}</td>
+            <td><span className="pp-admin-badge" data-role={user.disabledAt ? 'inactive' : 'active'}>
+              {user.disabledAt ? '중지' : '활성'}
+            </span></td>
           </tr>;
         })}</tbody>
       </table>

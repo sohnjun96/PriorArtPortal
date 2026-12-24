@@ -68,17 +68,19 @@
 .pp .pp-admin-badge {
   display: inline-block;
   flex-shrink: 0;
-  border: 1px solid var(--pp-line);
+  border: 1px solid transparent;
   border-radius: 6px;
-  color: var(--pp-muted);
-  background: var(--pp-head);
+  color: white;
+  background: var(--badge-neutral);
   font-size: 14px;
   font-weight: 600;
   padding: 4px 9px;
   white-space: nowrap;
 }
-.pp .pp-admin-badge[data-role=admin] { color: var(--pp-blue); background: var(--krds-primary-10); border-color: transparent; }
-.pp .pp-admin-badge:is([data-role=frontier],[data-role=active]) { background: #e3f6f0; border-color: transparent; color: #08775f; }
+.pp .pp-admin-badge:is([data-role=admin],[data-role=active]) { background: var(--badge-blue); }
+.pp .pp-admin-badge[data-role=frontier] { background: var(--badge-violet); }
+.pp .pp-admin-badge[data-role=inactive] { background: var(--badge-red); }
+.pp .pp-admin-badge[data-role=scheduled] { background: var(--badge-amber); }
 
 .pp .pp-admin-limits { padding: var(--pad); margin-bottom: 28px; }
 .pp .pp-admin-limits .pp-meta dd { font-size: 20px; font-variant-numeric: tabular-nums; }

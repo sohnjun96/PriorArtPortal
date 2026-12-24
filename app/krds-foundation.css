@@ -37,6 +37,15 @@
   --ui-control-radius:var(--krds-radius-medium1,8px);
 }
 
+/* Solid badge backgrounds for white text, using each workspace's palette. */
+:root, .pp {
+  --badge-blue:var(--krds-primary-60);
+  --badge-red:#c42938;
+  --badge-amber:var(--krds-color-light-warning-50);
+  --badge-neutral:var(--krds-gray-60);
+  --badge-violet:#5b49ac;
+}
+
 html { font-size:62.5%; scroll-padding-top:24px; }
 body { font-family:'Pretendard GOV','Noto Sans KR','맑은 고딕',sans-serif; font-size:17px; line-height:1.5; color:var(--krds-gray-90); background:var(--krds-gray-5); word-break:keep-all; overflow-wrap:break-word; }
 button,input,select,textarea { font-family:inherit; }

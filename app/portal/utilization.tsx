@@ -13,14 +13,16 @@ const methods = {rules:'규칙 분석', openai:'ChatGPT 분석', unavailable:'�
 export function UtilizationSummary({items}:{items?:AssessmentSummary[]}) {
   if (!items?.length) return null;
   return <div className="pp-util-list" aria-label="AI 활용 자동평가">
-    {items.map(item => <span key={item.mode}>{modes[item.mode]} <b>{item.stale ? '재평가 필요' : grades[item.grade]}</b>
+    {items.map(item => <span key={item.mode}>{modes[item.mode]} <Badge grade={item.grade} stale={item.stale} />
       {!item.stale && item.novelty && ' · 신규성 일치'}
     </span>)}
   </div>;
 }
 
-function Badge({grade}:{grade:Grade}) {
-  return <strong className="pp-util-grade" data-grade={grade}>{grades[grade]}</strong>;
+function Badge({grade,stale}:{grade:Grade; stale?:boolean}) {
+  return <strong className="pp-util-grade" data-grade={stale ? 'review' : grade}>
+    {stale ? '재평가 필요' : grades[grade]}
+  </strong>;
 }
 
 function Novelty({hit}:{hit:boolean | null}) {

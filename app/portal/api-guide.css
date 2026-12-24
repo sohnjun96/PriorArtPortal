@@ -20,9 +20,9 @@
 .pp .pp-api .pp-table td:last-child { white-space: normal; min-width: 250px; }
 .pp .pp-api .pp-table tr:last-child > * { border-bottom: 0; }
 .pp .pp-api .pp-table tbody tr:hover { background: var(--pp-head); }
-.pp .pp-api [data-method] { display: inline-block; min-width: 52px; padding: 3px 6px; font-size: 13px; font-weight: 700; border-radius: 4px; text-align: center; background: var(--pp-light); color: var(--pp-blue); }
-.pp .pp-api [data-method="POST"] { color: #00634e; background: #e3f6ee; }
-.pp .pp-api [data-method="PUT"] { color: #764009; background: #fff0d8; }
+.pp .pp-api [data-method] { display: inline-block; min-width: 52px; padding: 3px 6px; font-size: 13px; font-weight: 700; border-radius: 4px; text-align: center; background: var(--badge-blue); color: white; }
+.pp .pp-api [data-method="POST"] { background: var(--badge-violet); }
+.pp .pp-api [data-method="PUT"] { background: var(--badge-neutral); }
 .pp .pp-api details { padding-top: 12px; border-top: 1px solid var(--pp-line); }
 .pp .pp-api summary { font-size: 17px; }
 .pp .pp-api ul { padding-inline-start: 22px; margin: 0; }

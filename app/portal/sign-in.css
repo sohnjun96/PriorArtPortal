@@ -36,7 +36,7 @@
 .pp-guest .form-group, .pp-guest .pp-login label { gap: 8px; }
 .pp-guest .pp-login label { color: var(--pp-ink); font-size: 17px; }
 .pp-guest .pp-code { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.pp-guest .pp-code code { margin-left: 4px; padding: 2px 6px; border-radius: 4px; background: var(--pp-light); color: var(--krds-primary-70); font-weight: 700; }
+.pp-guest .pp-code code { margin-left: 4px; padding: 2px 6px; border-radius: 4px; background: var(--badge-neutral); color: white; font-weight: 700; }
 .pp-guest .pp-login .krds-input, .pp-guest .pp-login .krds-form-select { font-size: 17px; font-weight: 400; }
 .pp-guest .krds-form-select:not(.completed):enabled { color: var(--pp-muted); }
 .pp-guest .form-group .btn-ico-wrap .pp-reveal { right: 8px; width: 44px; height: 44px; color: var(--pp-muted); }

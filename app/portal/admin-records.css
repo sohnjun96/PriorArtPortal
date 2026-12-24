@@ -16,9 +16,9 @@
 .pp .pp-record-applied { gap: 6px; margin: -4px 0 14px; }
 .pp .pp-record-applied button {
   font-size: 14px; font-weight: 500; min-height: 32px; padding: 4px 9px; border-radius: 6px;
-  color: var(--krds-primary-70); background: var(--pp-light); border-color: var(--krds-primary-20);
+  color: white; background: var(--badge-blue); border-color: transparent;
 }
-.pp .pp-record-applied button:hover:not(:disabled) { background: var(--krds-primary-10); }
+.pp .pp-record-applied button:hover:not(:disabled) { background: var(--krds-primary-70); }
 .pp .pp-record-applied button span { max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pp .pp-record-applied svg { flex: none; }
 .pp .pp-record-pages { margin-top: 16px; font-size: 15px; }

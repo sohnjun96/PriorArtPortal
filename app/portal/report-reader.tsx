@@ -372,7 +372,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
           return <button type="button" key={job.resultId} aria-pressed={active === job.resultId}
             disabled={busy} onClick={() => switchModel(job.resultId)}>
             {modelText(job.model)}
-            {state === 'draft' ? <small>평가 중</small> : (state === 'saved' || job.evaluated) && <small>평가 완료</small>}
+            {state === 'draft' ? <small data-state="draft">평가 중</small> : (state === 'saved' || job.evaluated) && <small>평가 완료</small>}
           </button>;
         })}
       </nav>}

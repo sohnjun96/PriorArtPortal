@@ -33,7 +33,8 @@
 .tw-doc-choice small { display:flex; align-items:center; justify-content:space-between; gap:6px; color:var(--ev-muted); font-size:12px; font-weight:400; }
 .tw-doc-choice strong { display:block; margin-top:5px; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
 .tw-doc-choice > span { display:block; margin-top:5px; color:var(--ev-muted); font-size:12px; overflow-wrap:anywhere; }
-.tw-doc-choice .is-done { color:var(--krds-color-light-success-70); }
+.tw-doc-choice small span { padding:1px 5px; border-radius:4px; color:white; background:var(--badge-amber); font-weight:600; white-space:nowrap; }
+.tw-doc-choice small .is-done { background:var(--badge-blue); }
 .tw-editable-doc { position:relative; min-width:0; }
 .tw .tw-editable-doc .tw-doc-choice { padding-right:40px!important; }
 .tw .tw-remove { position:absolute; right:2px; top:6px; min-height:34px!important; padding:5px 3px!important; border-color:transparent!important; color:var(--ev-muted)!important; background:transparent!important; font-size:12px!important; }
@@ -84,7 +85,8 @@
 .tw-methods nav { display:flex; flex-wrap:wrap; gap:24px; }
 .tw .tw-methods button { min-height:52px; padding:12px 0; border:0; border-bottom:3px solid transparent; border-radius:0; color:var(--ev-muted); background:transparent; }
 .tw .tw-methods button[aria-pressed=true] { border-bottom-color:var(--ev-teal); background:transparent; }
-.tw-methods button > span { padding:2px 6px; border-radius:4px; background:var(--krds-color-light-gray-5); color:var(--ev-muted); font-size:12px; }
+.tw-methods button > span { padding:2px 6px; border-radius:4px; background:var(--badge-neutral); color:white; font-size:12px; }
+.tw-methods button[aria-pressed=true] > span { background:var(--badge-blue); }
 .tw-progress { color:var(--ev-muted); font-size:14px; }
 .tw-progress strong { margin-left:6px; color:var(--krds-color-light-primary-70); font-size:17px; }
 .tw-review-layout { display:grid; grid-template-columns:calc(15% + 121px) minmax(0,1fr) calc(15% + 201px); align-items:start; background:white; }
@@ -122,9 +124,9 @@
 .tw-completed-notice { padding:16px 20px; border:1px solid var(--krds-color-light-success-20); border-radius:8px; color:var(--krds-color-light-success-70); background:var(--krds-color-light-success-5); font-size:16px; font-weight:600; }
 .tw-rank-dock-head { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0; }
 .tw-rank-dock-head h2 { min-width:0; font-size:18px; line-height:1.5; font-weight:600; overflow-wrap:anywhere; }
-.tw-rank-progress { display:grid; gap:2px; color:var(--krds-color-light-success-70); font-size:12px; white-space:nowrap; }
+.tw-rank-progress { display:grid; gap:2px; padding:4px 8px; border-radius:4px; color:white; background:var(--badge-blue); font-size:12px; white-space:nowrap; }
 .tw-rank-progress strong { font-size:13px; }
-.tw-rank-progress.is-incomplete { color:var(--krds-color-light-warning-70,#805600); }
+.tw-rank-progress.is-incomplete { background:var(--badge-amber); }
 .tw-rank-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-width:0; padding:3px; margin:14px 0 10px; }
 .tw-rank-row { display:grid; grid-template-columns:minmax(140px,220px) minmax(0,1fr); align-items:center; gap:12px; min-width:0; padding:2px 12px; border:1px solid var(--ev-line); border-radius:8px; background:var(--krds-color-light-gray-5); }
 .tw-rank-row.is-missing { border-color:var(--krds-color-light-warning-30,#e5b54b); background:var(--krds-color-light-warning-5,#fff8e8); }
@@ -143,7 +145,7 @@
 .tw-evaluation-progress { flex:1 1 240px; min-width:0; color:var(--ev-muted); font-size:14px; }
 .tw-evaluation-progress > div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .tw-evaluation-progress strong { color:var(--krds-color-light-primary-70); font-size:17px; }
-.tw-evaluation-progress span { color:var(--krds-color-light-success-70); font-size:13px; }
+.tw-evaluation-progress span { padding:2px 6px; border-radius:4px; color:white; background:var(--badge-blue); font-size:13px; }
 .tw-evaluation-progress a { color:var(--krds-color-light-primary-70); text-underline-offset:4px; }
 .tw-evaluation-progress progress { display:block; width:min(100%,360px); height:7px; margin-top:8px; border:0; border-radius:4px; overflow:hidden; accent-color:var(--ev-teal); background:var(--krds-color-light-gray-10); }
 .tw-evaluation-progress progress::-webkit-progress-bar { border-radius:4px; background:var(--krds-color-light-gray-10); }

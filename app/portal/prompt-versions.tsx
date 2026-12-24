@@ -137,7 +137,7 @@ export function PromptVersions(props: Catalog) {
             <td data-label="AI 모델 버전">{p.modelVersion}</td>
             <td><span className="pp-prompt-desc">{p.description || '—'}</span></td>
             <td>
-              <span className="pp-admin-badge" data-role={active ? 'active' : 'inactive'}>
+              <span className="pp-admin-badge" data-role={active ? 'active' : scheduled ? 'scheduled' : 'inactive'}>
                 {active ? '활성' : scheduled ? '적용 예정' : '비활성'}
               </span>
               {scheduled && <small>{p.effectiveDate}</small>}
