@@ -182,7 +182,7 @@ export async function cancelRequest(c:Ctx, requestId:string) {
 }
 
 export async function policyEndpoint(c:Ctx) {
-  c.allow(c.admin);
+  c.allow(c.manager);
   const current = await c.policy({ includeInactive: true });
   if (c.method === 'GET') return current;
   // Older clients omit inactiveModels when saving limits. Only an explicit [] clears the list.

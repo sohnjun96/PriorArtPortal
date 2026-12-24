@@ -4,10 +4,10 @@ import { activePrompt, koreaDate, type ModelPrompt } from '@/app/lib/portal/prom
 import type { Policy } from '@/app/lib/portal/store';
 import { AdminDialog } from './admin-dialog';
 import { Examiners } from './admin-examiners';
-import { call, Heading, modelText, problem, useData, usePortal } from './common';
+import { BureauPicker, call, Heading, modelText, problem, useData, usePortal } from './common';
 import { historyFor, PromptVersions } from './prompt-versions';
 import { OperationsSummary } from './statistics';
-import type { Go, Organization } from './types';
+import type { Actor, Go } from './types';
 
 const sections = { examiners: '심사관 관리', models: 'AI 모델과 프롬프트 버전 관리', admin: '운영 관리' } as const;
 type Section = keyof typeof sections;
@@ -183,12 +183,8 @@ function PolicyPanel({ target, section, go, promptModel }: { target: string; sec
     : <Limits policy={data} target={target} save={save} />;
 }
 
-export function Administration({ go, section, promptModel }: { go: Go; section: Section; promptModel?: string }) {
-  const { bureau, refresh, busy, discard } = usePortal();
-  const [target, setTarget] = useState(bureau);
-  const [attempt, retry] = useState(0);
-  const { data, error } = useData<{ items: Organization[] }>(bureau, '/organizations', attempt);
-  const reload = () => error ? retry(n => n + 1) : refresh();
+export function Administration({ actor, go, section, promptModel }: { actor: Actor; go: Go; section: Section; promptModel?: string }) {
+  const { bureau: target, refresh, busy, discard } = usePortal();
   if (promptModel) return <>
     <Heading title={modelText(promptModel) + ' 프롬프트 관리'} info={target}>
       <div className="pp-row">
@@ -205,18 +201,15 @@ export function Administration({ go, section, promptModel }: { go: Go; section: 
   return <>
     <Heading title={sections[section]}>
       <div className="pp-row">
-        {section !== 'examiners' && data && data.items.length > 1 &&
-          <select aria-label="적용 심사국" value={target} disabled={busy} onChange={e => setTarget(e.target.value)}>
-            {data.items.map(o => <option key={o.bureau}>{o.bureau}</option>)}
-          </select>}
-        <button type="button" className="pp-small" disabled={busy} onClick={reload}>
+        {(section !== 'examiners' || actor.role !== 'admin') && <BureauPicker label="적용 심사국" />}
+        <button type="button" className="pp-small" disabled={busy} onClick={refresh}>
           <AppIcon name="refresh" size={18} />새로고침
         </button>
       </div>
     </Heading>
-    {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={reload}>다시 시도</button></div>
-      : !data ? <div className="pp-wait" role="status">불러오는 중</div>
-      : section === 'examiners' ? <Examiners orgs={data.items} /> : <PolicyPanel section={section} go={go} target={target} />}
-    {section === 'admin' && <OperationsSummary go={go} bureau={target} />}
+    {section === 'examiners'
+      ? <Examiners actor={actor} />
+      : <PolicyPanel section={section} go={go} target={target} />}
+    {section === 'admin' && <OperationsSummary go={go} />}
   </>;
 }

@@ -147,9 +147,15 @@ async function lookup(api = examiner, applicationNumber = randomNumber()) {
 }
 
 async function checkModelPolicy(policy, previous, pc) {
-  for (const api of [examiner, frontier, pc]) {
+  for (const api of [examiner, pc]) {
     await api(policyPath, 'GET', undefined, 403);
     await api(policyPath, 'PUT', policy, 403);
+  }
+  assert.deepEqual(await frontier(policyPath), policy);
+  const mismatchedPath = '/admin/bureaus/' + encodeURIComponent('가상국') + '/policy';
+  for (const api of [frontier, admin]) {
+    await api(mismatchedPath, 'GET', undefined, 403);
+    await api(mismatchedPath, 'PUT', policy, 403);
   }
   const models = Array.from({ length: 8 }, (_, i) => '테스트 AI-' + (i + 1));
   for (const invalid of [
@@ -160,13 +166,14 @@ async function checkModelPolicy(policy, previous, pc) {
   ]) await admin(policyPath, 'PUT', { ...policy, ...invalid }, 400);
 
   // Deactivate the originals. The eight-model limit applies only to new jobs.
-  let current = await admin(policyPath, 'PUT', { ...policy, models, inactiveModels: policy.models });
+  let current = await frontier(policyPath, 'PUT', { ...policy, models, inactiveModels: policy.models });
   try {
     assert.deepEqual(current.inactiveModels, policy.models);
     assert.deepEqual(await admin(policyPath), current);
     await admin(policyPath, 'PUT', policy, 409);
     const maxCitations = policy.maxCitations === 1 ? 2 : 1;
-    current = await admin(policyPath, 'PUT', { models, maxCitations, limit: policy.limit, version: current.version });
+    current = await frontier(policyPath, 'PUT', { models, maxCitations, limit: policy.limit, version: current.version });
+    assert.deepEqual(await admin(policyPath), current);
     assert.deepEqual(current.inactiveModels, policy.models, 'Saving limits dropped the inactive catalog');
     const originalJobs = (await examiner('/requests/' + previous.requestId)).jobs;
     assert.deepEqual(originalJobs.map(job => job.jobId), previous.jobs.map(job => job.jobId));
@@ -183,7 +190,7 @@ async function checkModelPolicy(policy, previous, pc) {
     assert.deepEqual(restored, { ...policy, version: current.version + 1 });
     assert.deepEqual(await admin(policyPath), restored);
   }
-  console.log('Passed admin-only AI catalog, activation limits, duplicate names and unchanged historical jobs.');
+  console.log('Passed bureau manager catalog, operating limits, duplicate names and unchanged historical jobs.');
 }
 
 async function checkLastSlot(limit) {
@@ -526,6 +533,8 @@ try {
     { citationId: current.payload.citations[0].citationId, rank: 1, score: 4, cited: null },
   ] };
   const evaluate = result + '/evaluation';
+  assert.equal((await frontier(evaluate)).evaluation, null);
+  await pc(evaluate, 'GET', undefined, 403);
   await other(evaluate, 'PUT', rating, 403);
   await examiner(evaluate, 'PUT', { ...rating, resultVersionId: original.resultVersionId }, 409);
   await examiner(evaluate, 'PUT', rating);
@@ -539,6 +548,22 @@ try {
   rating.ratings[0].cited = true;
   await examiner(evaluate, 'PUT', rating);
   assert.equal((await examiner(evaluate)).evaluation.ratings[0].cited, true);
+  assert.deepEqual(await frontier(evaluate + '?version=2'), await examiner(evaluate));
+  await frontier(evaluate, 'PUT', rating, 403);
+  const filters = '?' + new URLSearchParams({ examiner: examinerLogin, division, q: example });
+  const records = await frontier('/admin/cases' + filters);
+  assert.ok(records.items.some(item => item.requestId === request.requestId));
+  const documents = await frontier('/admin/literature' + filters);
+  assert.equal(documents.total, 1);
+  assert.equal(documents.items[0].score, 4);
+  assert.equal(documents.items[0].jobId, a.jobId);
+  for (const path of ['/admin/cases', '/admin/literature']) {
+    assert.deepEqual(await frontier(path + filters), await admin(path + filters));
+    assert.ok((await frontier(path + '?detail=filters')).examiners.includes(examinerLogin));
+    await frontier(path + '?all=1', 'GET', undefined, 403);
+    await frontier(path + '?includeDemo=1', 'GET', undefined, 403);
+  }
+  console.log('Passed scoped case, literature, examiner filters and read-only evaluations.');
   await frontier(result, 'PUT', { ...changed, version: 2 }, 409);
   assert.equal((await examiner(requestPath)).evaluationState, 'partial');
   console.log('Passed idempotent delivery, correction history, Markdown/ZIP, rating identity and post-evaluation lock.');
@@ -616,6 +641,9 @@ try {
   await admin(grant, 'DELETE');
   await pc('/jobs', 'GET', undefined, 401);
   await frontier('/jobs', 'GET', undefined, 403);
+  for (const path of [policyPath, '/admin/users', '/admin/cases', '/admin/literature', evaluate])
+    await frontier(path, 'GET', undefined, 403);
+  await frontier(policyPath, 'PUT', saved, 403);
   await examiner('/auth/logout', 'POST', {});
   await examiner('/requests', 'GET', undefined, 401);
   console.log('Passed failure and reassignment, no-match delivery, statistics and permission revocation.');

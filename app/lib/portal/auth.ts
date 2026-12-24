@@ -1,4 +1,4 @@
-import { SAMPLE_BUREAU } from '@/app/lib/bureaus';
+import { managedBureaus, SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import { envValue } from '@/app/lib/runtime-env';
 import { organizations } from './auth-organizations';
 import { PortalError, conflict, digest, id, iso, required, value } from './common';
@@ -395,52 +395,70 @@ async function apiKeys(db: D1Database, bureau: string, actor: Actor, path: strin
   return null;
 }
 
-async function restoreUser(db: D1Database, bureau: string, actor: Actor, userId: string, disabledAt: unknown) {
-  const row = await db.prepare(users + ' WHERE u.id=?').bind(userId).first<UserRow>();
-  if (!row || sample(row.bureau) !== sample(bureau)) throw notFound();
-  if (row.is_admin || userId === ADMIN_ID || userId.startsWith('sample-') || !row.login_id) throw forbidden();
-  required(typeof disabledAt === 'string' && disabledAt.length > 0, '계정 중지 일시를 확인해 주세요.');
+async function changeAccountStatus(db: D1Database, bureau: string, actor: Actor, row: UserRow, restore: boolean, disabledAt: unknown) {
   const stale = () => conflict('계정 상태가 변경되었습니다. 목록을 새로고침해 주세요.');
-  if (row.disabled_at !== disabledAt) throw stale();
+  if (restore) {
+    if (!row.login_id) throw forbidden();
+    required(typeof disabledAt === 'string' && disabledAt.length > 0, '계정 중지 일시를 확인해 주세요.');
+    if (row.disabled_at !== disabledAt) throw stale();
+  }
 
-  // Match the same suspension throughout the batch so a stale retry cannot revoke fresh access.
-  const stopped = `SELECT u.id FROM portal_users u JOIN portal_org_logins l ON l.user_id=u.id
-    WHERE u.id=? AND u.disabled_at=? AND u.is_admin=0 AND l.scope=? AND l.bureau=u.bureau AND l.division=u.division`;
-  const match = [userId, disabledAt, sample(bureau) ? 'sample' : 'live'];
-  const [, , , restored] = await db.batch([
-    db.prepare(`DELETE FROM portal_grants WHERE user_id IN (${stopped})`).bind(...match),
-    db.prepare(`DELETE FROM portal_sessions WHERE user_id IN (${stopped})`).bind(...match),
-    db.prepare(`UPDATE portal_api_keys SET revoked_at=? WHERE revoked_at IS NULL AND user_id IN (${stopped})`).bind(iso(), ...match),
-    db.prepare(`UPDATE portal_users SET disabled_at=NULL,code_hash=NULL WHERE id IN (${stopped})`).bind(...match),
+  // Recheck both accounts in the batch before touching sessions, keys or grants.
+  let eligible = `SELECT u.id FROM portal_users u WHERE u.id=? AND u.bureau=? AND u.disabled_at IS ? AND u.is_admin=0`;
+  const match = [row.id, row.bureau, row.disabled_at];
+  if (restore || actor.role !== 'admin') {
+    eligible += ` AND EXISTS (SELECT 1 FROM portal_org_logins l WHERE l.user_id=u.id
+      AND l.scope=? AND l.bureau=u.bureau AND l.division=u.division)`;
+    match.push(sample(bureau) ? 'sample' : 'live');
+  }
+  if (actor.role !== 'admin') {
+    eligible += ` AND NOT EXISTS (SELECT 1 FROM portal_grants WHERE user_id=u.id)
+      AND EXISTS (SELECT 1 FROM portal_grants WHERE user_id=? AND bureau=u.bureau)`;
+    match.push(actor.id);
+  }
+  const [, , , changed] = await db.batch([
+    db.prepare(`DELETE FROM portal_grants WHERE user_id IN (${eligible})`).bind(...match),
+    db.prepare(`DELETE FROM portal_sessions WHERE user_id IN (${eligible})`).bind(...match),
+    db.prepare(`UPDATE portal_api_keys SET revoked_at=? WHERE revoked_at IS NULL AND user_id IN (${eligible})`).bind(iso(), ...match),
+    db.prepare(`UPDATE portal_users SET disabled_at=?,code_hash=NULL WHERE id IN (${eligible})`).bind(restore ? null : iso(), ...match),
     db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
-      SELECT ?,?,'user.restore',?,?,? WHERE changes()=1`).bind(id(), actor.id, userId, bureau, iso()),
+      SELECT ?,?,?,?,?,? WHERE changes()=1`).bind(id(), actor.id, restore ? 'user.restore' : 'user.disable', row.id, bureau, iso()),
   ]);
-  if (!restored.meta.changes) throw stale();
-  return Response.json(actorOf({ ...row, scopes: null }));
+  if (!changed.meta.changes) throw stale();
+  return Response.json(restore ? actorOf({ ...row, scopes: null }) : { revoked: true });
 }
 
 async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: string, request: Request, body: Record<string, unknown>) {
-  if (actor.role !== 'admin' || actor.via !== 'session' || sample(actor.bureau) !== sample(bureau)) throw forbidden();
+  const admin = actor.role === 'admin';
+  if (actor.via !== 'session' || !managedBureaus(actor).includes(bureau)) throw forbidden();
+  const scope = admin && !sample(bureau) ? 'u.bureau<>?' : 'u.bureau=?';
+  const home = admin ? SAMPLE_BUREAU : bureau;
   const method = request.method;
   if (path === '/admin/users' && method === 'GET') {
-    const scope = sample(bureau) ? '=' : '<>';
     const includeDisabled = new URL(request.url).searchParams.get('includeDisabled') === '1';
-    const rows = await db.prepare(users + ` WHERE (u.disabled_at IS NULL OR ?=1) AND u.bureau${scope}? ORDER BY u.created_at DESC`)
-      .bind(Number(includeDisabled), SAMPLE_BUREAU).all<UserRow>();
-    return Response.json({ items: rows.results.map(row => row.disabled_at
-      ? { ...actorOf(row), disabledAt: row.disabled_at } : actorOf(row)) });
+    const rows = await db.prepare(users + ` WHERE (u.disabled_at IS NULL OR ?=1) AND ${scope} ORDER BY u.created_at DESC`)
+      .bind(Number(includeDisabled), home).all<UserRow>();
+    return Response.json({ items: rows.results.map(row => {
+      const user = actorOf(row);
+      if (!admin) user.frontierBureaus = user.frontierBureaus.filter(name => name === bureau);
+      return row.disabled_at ? { ...user, disabledAt: row.disabled_at } : user;
+    }) });
   }
   if (path === '/admin/users' && method === 'POST')
     throw new PortalError(405, '새 사용자는 로그인 화면에서 직접 등록하세요.', 'METHOD_NOT_ALLOWED');
 
-  const restore = /^\/admin\/users\/([^/]+)\/restore$/.exec(path);
-  if (restore && method === 'POST') return restoreUser(db, bureau, actor, restore[1], body.disabledAt);
-  const target = /^\/admin\/users\/([^/]+)(\/frontier)?$/.exec(path);
+  const target = /^\/admin\/users\/([^/]+)(?:\/(frontier|restore))?$/.exec(path);
   if (!target) return null;
-  const user = await findUser(db, target[1]);
-  if (!user || sample(user.bureau) !== sample(bureau)) throw notFound();
-  if (user.role === 'admin' || user.id.startsWith('sample-')) throw forbidden();
-  if (target[2] && (method === 'PUT' || method === 'DELETE')) {
+  const [, userId, action] = target;
+  if (action === 'frontier' && !admin) throw forbidden();
+  const restore = action === 'restore' && method === 'POST';
+  const user = await db.prepare(users + ` WHERE u.id=? AND ${scope}`).bind(userId, home).first<UserRow>();
+  if (!user || (!restore && user.disabled_at)) throw notFound();
+  if (user.is_admin || userId === ADMIN_ID || userId.startsWith('sample-') || userId === actor.id ||
+    (!admin && (user.scopes || !user.login_id))) throw forbidden();
+  if (restore || (!action && method === 'DELETE'))
+    return changeAccountStatus(db, bureau, actor, user, restore, body.disabledAt);
+  if (action === 'frontier' && (method === 'PUT' || method === 'DELETE')) {
     const scopes = method === 'DELETE' ? [] : body.bureaus;
     const allowed = new Set(organizations(bureau).map(item => item.bureau));
     required(Array.isArray(scopes) && scopes.length <= allowed.size && scopes.every(item => allowed.has(item)), '담당 심사국을 확인해 주세요.');
@@ -454,16 +472,6 @@ async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: s
       audit(db, actor, 'frontier.replace', user.id, bureau),
     ]);
     return Response.json(await findUser(db, user.id));
-  }
-  if (!target[2] && method === 'DELETE') {
-    await db.batch([
-      db.prepare('UPDATE portal_users SET disabled_at=?,code_hash=NULL WHERE id=?').bind(iso(), user.id),
-      db.prepare('DELETE FROM portal_grants WHERE user_id=?').bind(user.id),
-      db.prepare('DELETE FROM portal_sessions WHERE user_id=?').bind(user.id),
-      db.prepare('UPDATE portal_api_keys SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(iso(), user.id),
-      audit(db, actor, 'user.disable', user.id, bureau),
-    ]);
-    return Response.json({ revoked: true });
   }
   return null;
 }

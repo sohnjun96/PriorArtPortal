@@ -17,14 +17,12 @@ const desktop = () => false;
 
 type MenuItem = { page: Exclude<View['page'], 'read' | 'deliver'>; label: string; icon: AppIconName };
 
-function workMenu(actor: Actor, bureau: string) {
+function workMenu(canManage: boolean) {
   const items: MenuItem[] = [{ page: 'requests', label: '내 의뢰', icon: 'clipboard-list' }];
-  if (actor.role === 'admin' || actor.frontierBureaus.includes(bureau)) items.push(
+  if (canManage) items.push(
     { page: 'jobs', label: 'AI 검색', icon: 'search' },
     { page: 'stats', label: '통계', icon: 'chart-square' },
     { page: 'keys', label: 'API 키', icon: 'key' },
-  );
-  if (actor.role === 'admin') items.push(
     { page: 'cases', label: '의뢰 목록', icon: 'document-text' },
     { page: 'literature', label: 'AI 선행기술 목록', icon: 'book-open' },
     { page: 'examiners', label: '심사관 관리', icon: 'users' },
@@ -38,7 +36,7 @@ function workMenu(actor: Actor, bureau: string) {
 export default function Navigation({ actor, view, go, signOut }: {
   actor: Actor; view: View; go: Go; signOut: () => void;
 }) {
-  const { bureau, busy, discard } = usePortal();
+  const { bureau, bureaus, busy, discard } = usePortal();
   const drawer = useRef<HTMLDialogElement>(null);
   const compact = useSyncExternalStore(watchWidth, isCompact, desktop);
   const sample = bureau === SAMPLE_BUREAU;
@@ -54,7 +52,7 @@ export default function Navigation({ actor, view, go, signOut }: {
     if (busy || !discard()) event.preventDefault();
     else close();
   };
-  const items = workMenu(actor, bureau);
+  const items = workMenu(bureaus.length > 0);
   const group = (pages: MenuItem['page'][], label?: string) => {
     const links = items.filter(item => pages.includes(item.page));
     if (!links.length) return null;

@@ -52,6 +52,7 @@ export type Run = (action: () => Promise<void>, success?: string, onError?: (mes
 export type DataScope = 'combined' | 'real' | 'demo';
 export type PortalState = {
   scope: DataScope; setScope: (scope: DataScope) => void;
+  bureaus: string[]; selectBureau: (name: string) => void;
   dataPrefix: '' | '/admin/deliveries';
   bureau: string; busy: boolean; run: Run; refresh: () => void; revision: number;
   setDirty: (dirty: boolean) => void; discard: () => boolean;
@@ -82,6 +83,21 @@ export function ScopePicker() {
     <option value="combined">전체 (데모 포함)</option>
     <option value="real">운영만</option>
     <option value="demo">데모만</option>
+  </select>;
+}
+
+export function BureauPicker({ label = '심사국', all, onChange }: {
+  label?: string; all?: boolean; onChange?: (all: boolean) => void;
+}) {
+  const { bureau, bureaus, selectBureau, busy, dataPrefix } = usePortal();
+  if (dataPrefix || bureaus.length < 2) return null;
+  return <select aria-label={label} value={all ? '' : bureau} disabled={busy} onChange={event => {
+    const name = event.target.value;
+    if (name) selectBureau(name);
+    onChange?.(!name);
+  }}>
+    {all !== undefined && <option value="">전체 심사국</option>}
+    {bureaus.map(name => <option key={name}>{name}</option>)}
   </select>;
 }
 

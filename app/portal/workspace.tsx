@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import NewRequest from './new-request';
-import { call, dateText, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
+import { BureauPicker, call, dateText, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
 
 function Pager({ stack, update, next }: { stack: string[]; update: (value: string[]) => void; next?: string }) {
@@ -298,6 +298,7 @@ export function Jobs({ go, actor }: { go: Go; actor: Actor }) {
   return <>
     <Heading title="AI 검색">
       <div className="pp-tools pp-work-filters">
+        <BureauPicker />
         <select aria-label="AI 모델" value={model} disabled={busy} onChange={e => { setModel(e.target.value); update([]); }}>
           <option value="">전체 모델</option>
           {models.map(name => <option key={name} value={name}>{modelText(name)}</option>)}

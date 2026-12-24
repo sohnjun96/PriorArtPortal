@@ -1,3 +1,4 @@
+import { managedBureaus } from '@/app/lib/bureaus';
 import type { Actor } from './auth';
 import { PortalError, conflict, digest, id, iso, required, value } from './common';
 import { activePrompt, koreaDate, type ModelPrompt } from './prompts';
@@ -8,6 +9,7 @@ export type Ctx = ReturnType<typeof context>;
 
 export function context(db: D1Database, actor: Actor, bureau: string, request: Request, path: string, body: Body) {
   const admin = actor.role === 'admin';
+  const manager = actor.via === 'session' && managedBureaus(actor).includes(bureau);
   // The reserved datasets are never valid login bureaus or automation-key scopes.
   const demo = path.startsWith('/admin/deliveries/');
   const demoBureau = bureau === '샘플' ? '샘플 납품 데모' : '납품 데모';
@@ -79,7 +81,7 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
       throw error;
     }
   }
-  return { db, actor, bureau, admin, staff, demo, includeDemo, demoBureau, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, once };
+  return { db, actor, bureau, admin, staff, manager, demo, includeDemo, demoBureau, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, once };
 }
 
 export type JobRow = {

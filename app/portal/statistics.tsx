@@ -3,7 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import { currentOperationMonth } from '@/app/lib/evaluation';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
-import { call, Data, Empty, Heading, modelText, problem, ScopePicker, timeText, useData, usePortal } from './common';
+import { BureauPicker, call, Data, Empty, Heading, modelText, problem, ScopePicker, timeText, useData, usePortal } from './common';
 import { applicationTable, percent, reportTables, tableRows, type Applications, type Progress, type Stats, type Table } from './statistics-report';
 import type { Actor, Go } from './types';
 
@@ -16,8 +16,8 @@ function Metrics({ stats: s }: { stats: Progress }) {
   </dl>;
 }
 
-export function OperationsSummary({ go, bureau }: { go: Go; bureau: string }) {
-  const { bureau: current, revision, discard, refresh, busy } = usePortal();
+export function OperationsSummary({ go }: { go: Go }) {
+  const { bureau, revision, discard, refresh, busy } = usePortal();
   const { data, error } = useData<Progress>(bureau, '/stats/monthly?summary=1', revision);
   if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)}
     <button onClick={() => { if (discard()) refresh(); }}>다시 시도</button></div>;
@@ -25,7 +25,7 @@ export function OperationsSummary({ go, bureau }: { go: Go; bureau: string }) {
   return <section className="pp-operation" aria-label="운영 현황">
     <div className="pp-head">
       <h2>{bureau} 운영 현황 <small>전체 기간</small></h2>
-      {current === bureau && <button className="pp-small" disabled={busy} onClick={() => go({ page: 'stats' })}>상세 통계<AppIcon name="arrow-right" size={17} /></button>}
+      <button className="pp-small" disabled={busy} onClick={() => go({ page: 'stats' })}>상세 통계<AppIcon name="arrow-right" size={17} /></button>
     </div>
     {data.requests ? <Metrics stats={data} /> : <p>아직 접수된 의뢰가 없습니다.</p>}
   </section>;
@@ -161,7 +161,7 @@ function monthText(month: string) {
 }
 
 export function Statistics({ actor }: { actor: Actor }) {
-  const { bureau, busy, revision, refresh, run, dataPrefix, scope: selection } = usePortal();
+  const { bureau, bureaus, busy, revision, refresh, run, dataPrefix, scope: selection } = usePortal();
   const combined = selection === 'combined';
   const [filters, setFilters] = useState(() => initialFilters(!!dataPrefix));
   const [detail, setDetail] = useState<Detail>('versions');
@@ -220,9 +220,9 @@ export function Statistics({ actor }: { actor: Actor }) {
     </Heading>
     <strong className="pp-stat-print">{scope}</strong>
     <div className="pp-tools" role="group" aria-label="통계 조회 조건">
-      {admin && bureau !== '샘플' && !dataPrefix && <label>심사국<select name="all" value={all} disabled={busy} onChange={e => change('all', e.target.value)}>
-        <option value="">{bureau}</option><option value="1">전체 심사국</option>
-      </select></label>}
+      {bureaus.length > 1 && !dataPrefix && <label>심사국
+        <BureauPicker all={admin ? !!all : undefined} onChange={value => change('all', value ? '1' : '')} />
+      </label>}
       {picker('month', '의뢰월', months, monthText)}
       {picker('division', '심사과', lists?.divisions)}
       {admin && picker('examiner', '심사관 ID', lists?.examiners)}

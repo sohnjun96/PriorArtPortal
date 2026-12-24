@@ -55,7 +55,7 @@ async function choices(c:Ctx, scope:string, args:string[], month:string, divisio
 }
 
 export async function adminRecords(c:Ctx, literature:boolean) {
-  c.allow(c.admin && c.actor.via === 'session');
+  c.allow(c.manager);
   const { filters, args, month, division } = reportScope(c);
   if (literature) filters.push('r.cancelled IS NULL');
   if (c.query.get('detail') === 'filters') return choices(c, filters.join(' AND '), args, month, division, literature);

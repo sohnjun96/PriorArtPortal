@@ -97,7 +97,7 @@ async function exportReports(c:Ctx, saved:Saved, citations:StoredCitation[]) {
 }
 
 async function evaluation(c:Ctx, row:JobRow, saved:Saved, citations:StoredCitation[]) {
-  c.allow(row.owner===c.actor.id || c.demo || (c.admin && c.method==='GET'));
+  c.allow(row.owner===c.actor.id || c.demo || (c.manager && c.method==='GET'));
   if (c.method==='GET') {
     const evaluation = await c.first<{comment:string;updated:string}>('SELECT comment,updated FROM portal_evaluations WHERE result_id=?', saved.id);
     if (!evaluation) return {evaluation:null};

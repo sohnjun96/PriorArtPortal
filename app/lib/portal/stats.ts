@@ -12,7 +12,6 @@ export function reportScope(c:Ctx) {
   const month = value(c.query.get('month'),7,true);
   if (month) required(/^\d{4}-(0[1-9]|1[0-2])$/.test(month),'의뢰월을 확인해 주세요.');
   const division = value(c.query.get('division'),200,true);
-  if (c.query.get('examiner')) c.allow(c.admin);
   const filters = [bureaus.length > 1 ? 'r.bureau IN (SELECT value FROM json_each(?))' : 'r.bureau=?'];
   const args = [bureaus.length > 1 ? JSON.stringify(bureaus) : c.bureau];
   return { filters, args, month, division };
@@ -40,6 +39,7 @@ async function filterOptions(c:Ctx, scope:string, scopeArgs:string[], month:stri
 
 export async function monthlyStats(c:Ctx) {
   c.allow(c.staff);
+  if (c.query.get('examiner')) c.allow(c.admin);
   const { filters, args, month, division } = reportScope(c);
   filters.push('r.cancelled IS NULL');
   if (c.query.get('detail') === 'filters') return filterOptions(c, filters.join(' AND '), args, month, division);

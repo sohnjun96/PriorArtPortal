@@ -1,9 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { AdminCase, AdminReference, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
-import { Empty, modelText, numberText, PortalContext, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
+import { BureauPicker, Empty, modelText, numberText, PortalContext, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
 import { ReportDocument } from './report-reader';
-import type { Evaluation, Organization, Result } from './types';
+import type { Evaluation, Result } from './types';
 
 type Section = 'cases' | 'literature';
 type Report = RecordOwner & Pick<RecordJob, 'jobId' | 'version' | 'model' | 'author' | 'modelVersion' | 'promptVersion'> & { rank?: number };
@@ -176,9 +176,9 @@ function RecordTable({ section, items, select, open }: {
   </div>;
 }
 
-export function AdminRecords({ section }: { section: Section }) {
-  const { bureau, scope, dataPrefix, refresh, busy, revision } = usePortal();
-  const [target, setTarget] = useState('');
+export function AdminRecords({ section, admin }: { section: Section; admin: boolean }) {
+  const { bureau, bureaus, scope, dataPrefix, refresh, busy, revision } = usePortal();
+  const [all, setAll] = useState(admin && bureaus.length > 1 && !dataPrefix);
   const [filters, setFilters] = useState(initial);
   const [draft, setDraft] = useState<typeof extra>();
   const [query, setQuery] = useState('');
@@ -187,22 +187,20 @@ export function AdminRecords({ section }: { section: Section }) {
   const [report, open] = useState<Report>();
   const literature = section === 'literature';
   const root = (dataPrefix || '/admin') + '/' + section;
-  const selectBureau = !dataPrefix && bureau !== '샘플';
-  const organizations = useData<{items:Organization[]}>(bureau, selectBureau ? '/organizations' : '', revision);
   const params = new URLSearchParams();
   if (scope === 'combined') params.set('includeDemo', '1');
-  if (selectBureau && !target) params.set('all', '1');
+  if (admin && all) params.set('all', '1');
   if (filters.month) params.set('month', filters.month);
   // A draft division changes the available choices without changing the table until Apply.
   const choices = new URLSearchParams(params);
   const division = draft?.division ?? filters.division;
   if (division) choices.set('division', division);
-  const options = useData<RecordOptions>(target || bureau, root + '?detail=filters&' + choices, revision);
+  const options = useData<RecordOptions>(bureau, root + '?detail=filters&' + choices, revision);
   for (const [key, val] of Object.entries(filters)) if (val) params.set(key, val);
   params.set('page', String(page));
-  const result = useData<RecordPage<AdminCase | AdminReference>>(target || bureau, root + '?' + params, revision);
+  const result = useData<RecordPage<AdminCase | AdminReference>>(bureau, root + '?' + params, revision);
   const data = result.data;
-  const error = organizations.error || result.error || (!draft && options.error);
+  const error = result.error || (!draft && options.error);
   const active = (Object.keys(extra) as (keyof typeof extra)[]).filter(field => filters[field]);
 
   function apply(patch: Partial<typeof initial>) {
@@ -234,13 +232,8 @@ export function AdminRecords({ section }: { section: Section }) {
         <span aria-live="polite">{data && data.total.toLocaleString('ko-KR') + '건'}</span>
       </div>
       <div className="pp-row">
-        {selectBureau && <select aria-label="심사국" value={target} onChange={e => {
-          setTarget(e.target.value); reset();
-        }}>
-          <option value="">전체 심사국</option>
-          {organizations.data?.items.map(o => <option key={o.bureau}>{o.bureau}</option>)}
-        </select>}
-        <ScopePicker />
+        <BureauPicker all={admin ? all : undefined} onChange={value => { setAll(value); reset(); }} />
+        {admin && <ScopePicker />}
         <button type="button" aria-label="새로고침" title="새로고침" disabled={busy} onClick={refresh}><AppIcon name="refresh" /></button>
       </div>
     </header>

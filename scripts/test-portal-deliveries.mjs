@@ -84,8 +84,9 @@ async function submitRequest(api, applicationNumber) {
 }
 
 const cases = '/admin/cases', references = '/admin/literature';
-const restricted = [cases, references, cases + '?detail=filters', references + '?detail=filters',
-  rootPath + '/cases', rootPath + '/literature'];
+const managerPaths = [cases, references, cases + '?detail=filters', references + '?detail=filters'];
+const restricted = [rootPath + '/cases', rootPath + '/literature', cases + '?all=1', references + '?all=1',
+  cases + '?includeDemo=1', references + '?includeDemo=1'];
 async function checkAdminRecords(admin) {
   const demos = await admin(cases + '?includeDemo=1');
   assert.equal(demos.total,10);
@@ -126,6 +127,8 @@ async function checkAdminRecords(admin) {
 
 async function checkCatalog(admin, worker) {
   const policyPath = '/admin/bureaus/' + encodeURIComponent('샘플') + '/policy';
+  const frontier = client();
+  await frontier('/auth/login','POST',{sampleRole:'frontier'});
   const policy = await admin(policyPath);
   const [model, second] = policy.models;
   const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0,10);
@@ -138,8 +141,11 @@ async function checkCatalog(admin, worker) {
     [{...current,selected:true}, {...earlier,selected:true}], [{...current, selected:'false'}], [{...current, content:'a'.repeat(16001)}],
   ]) await admin(policyPath,'PUT',{...policy, prompts},400);
   const prompts = [scheduled, current, earlier, {...scheduled,model:second}, {...current,model:'Inactive'}];
-  const saved = await admin(policyPath,'PUT',{...policy, prompts, inactiveModels:['Inactive']});
+  const saved = await frontier(policyPath,'PUT',{...policy, prompts, inactiveModels:['Inactive']});
+  assert.deepEqual(await admin(policyPath), saved);
   const limits = await admin(policyPath,'PUT',{...policy, limit:8, version:saved.version});
+  assert.deepEqual(await frontier(policyPath), limits);
+  await frontier(policyPath,'PUT',saved,409);
   assert.deepEqual(limits.prompts, prompts);
   const mine = await submitRequest(admin,'10-2024-8100001');
   const examiner = client();
@@ -313,13 +319,17 @@ try {
   for (const role of ['examiner','frontier']) {
     const other = client();
     await other('/auth/login','POST',{sampleRole:role});
+    for (const path of managerPaths) {
+      if (role === 'examiner') await other(path,'GET',undefined,403);
+      else assert.deepEqual(await other(path), await admin(path));
+    }
     for (const path of [listPath, summary, combined, mixedStats, ...restricted, rootPath + result, rootPath + result + '/download'])
       await other(path,'GET',undefined,403);
     await other(rootPath + result + '/evaluation','PUT',{},403);
   }
   const {key} = await admin('/me/api-keys','POST',undefined,201);
   const worker = client(key);
-  for (const path of [listPath,combined,mixedStats,...restricted]) await worker(path,'GET',undefined,403);
+  for (const path of [listPath,combined,mixedStats,...restricted,...managerPaths]) await worker(path,'GET',undefined,403);
   await admin(result,'GET',undefined,404);
   await admin(result + '/evaluation','PUT',{},404);
   await admin(rootPath + result,'PUT',{},404);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { call, Data, Heading, timeText, usePortal } from './common';
+import { BureauPicker, call, Data, Heading, timeText, usePortal } from './common';
 import { ApiGuide } from './api-guide';
 import type { Actor, Organization } from './types';
 
@@ -25,10 +25,13 @@ export function Accounts() {
   function close() { setIssued(undefined); setDirty(false); }
   return <>
     <Heading title="자동화 API 키">
-      <button className="pp-primary" disabled={busy || !!issued} onClick={() => run(async () => {
-        const next = await call<Issued>(bureau, '/me/api-keys', 'POST');
-        setIssued(next); setDirty(true); refresh();
-      })}><AppIcon name="key" size={21} />API 키 발급</button>
+      <div className="pp-row">
+        <BureauPicker />
+        <button className="pp-primary" disabled={busy || !!issued} onClick={() => run(async () => {
+          const next = await call<Issued>(bureau, '/me/api-keys', 'POST');
+          setIssued(next); setDirty(true); refresh();
+        })}><AppIcon name="key" size={21} />API 키 발급</button>
+      </div>
     </Heading>
     <section className="pp-card pp-stack">
       {issued && <Credential issued={issued} close={close} />}
