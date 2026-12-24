@@ -34,7 +34,20 @@
 .pp .pp-stat-panel .pp-table :is(thead, tfoot) :is(td, th) { background: var(--krds-gray-5); font-weight: 700; }
 .pp .pp-stat-panel .pp-table thead th { position: sticky; top: 0; color: var(--pp-muted); background: var(--pp-head); font-size: 14px; font-weight: 500; }
 .pp .pp-stat-panel .pp-table tfoot :is(td,th) { border-top: 1px solid var(--pp-line); border-bottom: none; background: var(--pp-light); }
-.pp .pp-stat-performance .pp-table { max-height: 330px; }
+.pp :is(.pp-stat-performance, .pp-stat-notices) .pp-table { max-height: 330px; }
+.pp .pp-stat-notice-summary, .pp .pp-stat-notice-note {
+  padding: 12px 22px; font-size: 14px; line-height: 1.6; color: var(--pp-muted); word-break: keep-all;
+}
+.pp .pp-stat-notice-summary { display: flex; align-items: center; gap: 6px 24px; flex-wrap: wrap; }
+.pp .pp-stat-notice-summary b { margin-left: 5px; color: var(--krds-gray-90); font-variant-numeric: tabular-nums; }
+.pp .pp-stat-notice-summary span:nth-child(2) b { color: var(--pp-blue); }
+.pp .pp-stat-notice-summary details { margin-left: auto; }
+.pp .pp-stat-notice-summary details[open] { flex-basis: 100%; }
+.pp .pp-stat-notice-summary summary { color: var(--pp-blue); cursor: pointer; width: fit-content; font-weight: 600; }
+.pp .pp-stat-notice-summary p { margin-top: 6px; }
+.pp .pp-stat-notices .pp-table :where(tbody,tfoot) :is(td, th) { font-size: 16px; }
+.pp .pp-stat-notices .pp-table tfoot td:not(.pp-stat-none):nth-child(n+3):nth-child(-n+5) { color: var(--pp-blue); }
+.pp .pp-stat-notice-note { margin: 0; border-top: 1px solid var(--krds-gray-10); }
 .pp .pp-stat-panel .pp-table tbody tr:hover > * { background: var(--pp-light); }
 .pp .pp-stat-panel .pp-pager { padding: 12px; }
 .pp .pp-stat-detail > header { padding: 0 16px; gap: 6px; }
@@ -66,6 +79,7 @@
   .pp .pp-stat-detail > header { padding-inline: 8px; }
 }
 @container (max-width: 740px) {
+  .pp .pp-stat-notice-summary, .pp .pp-stat-notice-note { padding: 10px 12px; gap: 5px 14px; }
   .pp .pp-stat-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
   .pp .pp-stat > .pp-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pp .pp-stat .pp-tools button:nth-child(odd) { grid-column: 1 / -1; }
@@ -74,10 +88,15 @@
   .pp .pp-stat-panel .pp-table thead th { z-index: 1; }
   .pp .pp-stat-panel .pp-table thead th:first-child { z-index: 2; }
   .pp .pp-stat-panel .pp-table :is(td, th) { font-size: 14px; }
+  .pp .pp-stat-notices .pp-table tr th:first-child { min-width: 70px; }
+  .pp .pp-stat-notices .pp-table :is(td, th) { padding: 9px 4px; white-space: normal; word-break: keep-all; }
+  .pp .pp-stat-notices .pp-table thead th { overflow-wrap: normal; }
 }
 @container (max-width: 460px) {
+  .pp .pp-stat-notices .pp-table thead th { font-size: 13px; }
+  .pp .pp-stat-notices .pp-table :is(td, th) { padding-inline: 3px; }
   .pp .pp-stat, .pp .pp-stat-report { gap: 12px; }
-  .pp .pp-stat-metrics > div, .pp .pp-stat-performance header { padding: 12px; }
+  .pp .pp-stat-metrics > div, .pp .pp-stat-performance header, .pp .pp-stat-notices header { padding: 12px; }
   .pp .pp-stat-metrics dt, .pp .pp-stat-metrics small, .pp .pp-stat-metrics > div:last-child small { font-size: 14px; }
   .pp .pp-stat-metrics dd { font-size: 22px; }
   .pp .pp-stat-tabs button { font-size: 14px; padding-inline: 6px; }
@@ -98,5 +117,8 @@
   .pp .pp-stat-metrics dd, .pp .pp-stat-panel h2 { font-size: 16px; }
   .pp .pp-stat-metrics :is(dt,small) { font-size: 11px; }
   .pp .pp-stat-panel header { break-after: avoid; }
+  .pp .pp-stat-notice-summary, .pp .pp-stat-notice-note { padding: 5px 8px; font-size: 10px; }
+  .pp .pp-stat-notice-summary details { display: none; }
+  .pp .pp-stat-notices { break-inside: avoid; }
   .pp .pp-stat tr, .pp .pp-stat-metrics { break-inside: avoid; }
 }

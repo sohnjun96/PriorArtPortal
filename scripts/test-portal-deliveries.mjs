@@ -35,6 +35,7 @@ function checkReport(stats, items) {
   const empty = report.reportTables({...stats, complete:0, utilized:0, models:[]},false,'screen');
   assert.deepEqual(empty.performance.total, ['전체','—','—','—','—','—',0]);
   assert.deepEqual(screen.distribution.total, ['전체', 10, 7, 4, '3.43점']);
+  assert.deepEqual(screen.notices.total,['AI 전체',0,'—','—','—',0]);
   assert.equal(full.distribution.total[1], '10 (47.6%)');
   assert.equal(full.accounts.columns.length, 8);
   const applications = report.applicationTable(items, { all: false });
@@ -45,6 +46,42 @@ function checkReport(stats, items) {
     for (const row of report.tableRows(table)) assert.equal(row.length, table.columns.length, table.name);
   }
   console.log('Passed compact statistics, weighted scores, citation denominators and full export columns.');
+}
+
+async function checkNoticeStats(admin, items) {
+  const path = rootPath + '/stats/monthly';
+  const scenarios = {
+    chatgpt: ['sequence','grant','none','before','pending'],
+    claude: ['defect','refusal','latestOnly','sameDay'],
+  };
+  for (const [model,examples] of Object.entries(scenarios)) {
+    const jobs = items.filter(item=>item.jobs[0].model===model);
+    for (const [index,example] of examples.entries()) {
+      const url=rootPath + '/requests/' + jobs[index].requestId + '/utilization?mode=';
+      if (example==='latestOnly') await admin(url+'latest','POST',{example:'grant'});
+      else await admin(url+'after','POST',{example});
+      if (example==='sequence') await admin(url+'latest','POST',{example});
+    }
+  }
+  const stats = await admin(path);
+  const {total,models} = stats.noticeStats;
+  assert.deepEqual(total,{model:null,delivered:10,checked:9,started:7,full:2,partial:1,none:1,unresolved:3});
+  assert.deepEqual(models,[
+    {model:'chatgpt',delivered:5,checked:5,started:4,full:1,partial:1,none:1,unresolved:1},
+    {model:'claude',delivered:5,checked:4,started:3,full:1,partial:0,none:0,unresolved:2},
+  ]);
+  assert.deepEqual((await admin(path+'?model=chatgpt')).noticeStats.total,{...models[0],model:null});
+  assert.equal((await admin(path+'?month=1999-03')).noticeStats.total.started,0);
+  assert.equal((await admin(path+'?cpc=H05B')).noticeStats.total.delivered,2);
+  assert.equal((await admin(path+'?examiner='+encodeURIComponent('가상04'))).noticeStats.total.delivered,2);
+  const screen = report.reportTables(stats,false,'screen').notices;
+  assert.deepEqual(screen.total,['AI 전체',7,'28.6% (2건)','14.3% (1건)','14.3% (1건)',3]);
+  assert.deepEqual(screen.rows[0],['chatgpt',4,'25.0% (1건)','25.0% (1건)','25.0% (1건)',1]);
+  assert.deepEqual(report.reportTables(stats,false).notices.total,
+    ['AI 전체',10,9,7,2,1,1,3,'28.6%','14.3%','14.3%']);
+  assert.equal((await admin('/stats/monthly')).noticeStats.total.started,0);
+  assert.deepEqual((await admin('/stats/monthly?includeDemo=1')).noticeStats,stats.noticeStats);
+  console.log('Passed post-request notice statistics, decision-only cases, pending cases, rates, export and demo scope.');
 }
 
 // Exercise the bundled API against an ephemeral sample D1, including the permission checks.
@@ -259,10 +296,15 @@ async function checkCatalog(admin, worker) {
   const assessed = (await frontier(utilize,'POST',{example:'sequence'})).assessment;
   assert.equal(assessed.grade,'partial');
   assert.equal(assessed.outstanding,1);
+  const active = (await frontier('/stats/monthly')).noticeStats;
+  assert.equal(active.total.partial,1);
+  assert.equal(active.models.find(m=>m.model===second).started,0);
   assert.deepEqual((await admin(utilize)).assessment,assessed);
   await worker('/results/' + receipt.resultId,'PUT',{version:1,payload:{...payload,
     citations:[{rank:1,kind:'npl',title:'수정 문헌'}]}});
   assert.deepEqual(await frontier(utilize),{stale:true,assessment:null});
+  const stale = (await frontier('/stats/monthly')).noticeStats.total;
+  assert.deepEqual([stale.started,stale.unresolved,stale.none,stale.partial],[1,1,0,0]);
   assert.equal((await admin('/requests')).items[0].assessments[0].stale,true);
   assert.equal((await admin(utilize,'POST',{example:'defect'})).assessment.grade,'full');
   assert.equal((await admin('/results/' + receipt.resultId + '/evaluation')).evaluation,null);
@@ -336,6 +378,24 @@ async function checkCatalog(admin, worker) {
   assert.deepEqual(completed.evaluation,{documents:8,cited:3,avgScore:3.13});
   assert.deepEqual(completed.jobs.map(j => j.avgScore),[3.33,3]);
   console.log('Passed completed case citation counts and document-weighted scores across models.');
+
+  // The first model provides one document, its peer provides the other. Combined coverage is full.
+  for (const [i,job] of pinnedRequest.jobs.entries()) {
+    const root = '/jobs/' + job.jobId;
+    const {leaseId} = await worker(root+'/claim','POST',{});
+    const citations = [{rank:1,kind:'patent',documentNumber:i ? 'US20160099987A1' : 'KR20190001234A'}];
+    await worker(root+'/results','POST',{leaseId,payload:{model:job.model,claimSetId:job.claimSetId,citations}});
+  }
+  const url = '/requests/' + pinnedRequest.requestId + '/utilization?mode=';
+  await frontier(url+'after','POST',{example:'sequence'});
+  await frontier(url+'latest','POST',{example:'sequence'});
+  const notices = (await frontier('/stats/monthly')).noticeStats;
+  assert.deepEqual(notices.total,{model:null,delivered:4,checked:2,started:2,full:2,partial:0,none:0,unresolved:0});
+  assert.deepEqual(notices.models.map(m=>[m.model,m.started,m.full,m.partial]),[[model,2,1,1],[second,1,0,1]]);
+  const filtered = (await frontier(version+'&promptVersion=v1')).noticeStats;
+  assert.deepEqual(filtered.total,{model:null,delivered:1,checked:1,started:1,full:0,partial:1,none:0,unresolved:0});
+  assert.equal((await admin('/stats/monthly?includeDemo=1')).noticeStats.total.started,9);
+  console.log('Passed combined AI coverage, filtered versions, exclusion of undelivered models and stale grades.');
 }
 
 try {
@@ -391,6 +451,7 @@ try {
   assert.equal((await admin(summary + '?detail=filters')).examiners.length, 5);
   const result = '/results/' + items[0].jobs[0].resultId;
   await checkAdminRecords(admin);
+  await checkNoticeStats(admin,items);
   for (const role of ['examiner','frontier']) {
     const other = client();
     await other('/auth/login','POST',{sampleRole:role});

@@ -100,6 +100,10 @@ export type JobRow = {
   state:string; assignee:string|null; lease:string|null; failure:string|null;
   result_id:string|null; version:number; revision:number; evaluated:number;
 };
+// Every delivery or revision increments one job's version, including zero-document results.
+// This must cover every job of r, even when the report filters on one model.
+export const deliveryRevisionSql = '(SELECT coalesce(sum(version),0) FROM portal_jobs WHERE request_id=r.id)';
+
 // A result carries its recorded versions. Until delivery, use only the request's frozen policy for this job.
 export const versionSql = {
   model: `coalesce(s.model_version,(SELECT json_extract(p.value,'$.modelVersion') FROM json_each(r.policy,'$.prompts') p

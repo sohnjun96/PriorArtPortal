@@ -8,8 +8,13 @@ export type Progress = {
 type Division = Progress & { bureau: string; division: string };
 type Count = { ratings: number; cited: number; confirmed: number; avgScore: number | null };
 type Scores = { higher: number; equal: number; lower: number; points: number; ratings: number };
+type NoticeCounts = {
+  delivered: number; checked: number; started: number;
+  full: number; partial: number; none: number; unresolved: number;
+};
 export type Stats = Progress & {
   asOf: string;
+  noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[] };
   divisions?: Division[];
   accounts?: (Division & { examiner: string })[];
   versions: (Count & { model: string; modelVersion: string; methodVersion: string; requests: number; utilized: number })[];
@@ -42,6 +47,24 @@ const performance = (row: Count & { utilized: number }, evaluated: number) => [
   ...quality(row, evaluated), ratio(row.utilized, evaluated), ratio(row.cited, row.confirmed), row.ratings,
 ];
 
+function noticeTable(stats: Stats['noticeStats'], compact: boolean): Table {
+  const counts = (r: NoticeCounts) => {
+    const grades = [r.full, r.partial, r.none];
+    const rates = grades.map(n => percent(n, r.started));
+    return compact
+      ? [r.started, ...rates.map((rate, i) => r.started ? rate + ' (' + grades[i] + '건)' : '—'), r.unresolved]
+      : [r.delivered, r.checked, r.started, ...grades, r.unresolved, ...rates];
+  };
+  const rates = ['전부활용률', '일부활용률', '미활용률'];
+  return {
+    name: '통지서 분석 통계',
+    columns: compact ? ['AI 모델', '착수 건수', ...rates, '미판정']
+      : ['AI 모델', '납품 의뢰', '심사이력 확인', '착수 건수', '전부활용', '일부활용', '미활용', '미판정', ...rates],
+    rows: stats.models.map(m => [modelText(m.model), ...counts(m)]),
+    total: ['AI 전체', ...counts(stats.total)],
+  };
+}
+
 export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export' = 'export') {
   const compact = display === 'screen';
   const groupCounts = (r: Progress) => compact ? progress(r) : [r.participants, r.requests, r.partial, r.fullyDelivered, r.complete, done(r)];
@@ -70,6 +93,7 @@ export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export
       rows: s.models.map(m => [modelText(m.model), m.documents, m.cited, percent(m.cited, m.confirmed), percent(m.utilized, m.evaluated)]),
       total: ['전체', s.documents, totals.cited, percent(totals.cited, totals.confirmed), percent(s.utilized, s.complete)],
     },
+    notices: noticeTable(s.noticeStats, compact),
     distribution: {
       name: compact ? '문헌 점수 분포' : '문헌 품질 점수 분포',
       columns: compact ? ['AI 모델', '4~5점', '3점', '1~2점', '평균'] : ['AI 모델', '우수 4~5점', '평균 3점', '미흡 1~2점', '평균 점수'],

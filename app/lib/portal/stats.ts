@@ -1,8 +1,45 @@
 import { integer, iso, required, value } from './common';
 import { PUBLIC_BUREAUS } from '@/app/lib/bureaus';
-import { versionSql, type Ctx } from './store';
+import { deliveryRevisionSql, versionSql, type Ctx } from './store';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
+
+// Start with one row per delivered request. Both modes store the dispatch history, but only
+// the first post-request assessment can supply a grade. No notice text leaves the database.
+function noticeStatsSql(singleModel:boolean) {
+  return `, delivered_requests AS (
+    SELECT request_id AS id,date(created,'+9 hours') AS requested FROM jobs
+    WHERE result_id IS NOT NULL GROUP BY request_id
+  ), evidence AS MATERIALIZED (
+    SELECT r.id, (a.request_id IS NOT NULL OR l.request_id IS NOT NULL) AS checked,
+      EXISTS (SELECT 1 FROM json_each(CASE WHEN a.request_id IS NULL OR l.checked>a.checked
+          THEN l.assessment ELSE a.assessment END,'$.history') h
+        WHERE json_extract(h.value,'$.kind') IN ('notice','refusal','grant')
+          AND json_extract(h.value,'$.date')>r.requested) AS started,
+      CASE WHEN a.request_id IS NOT NULL THEN a.delivery_revision=${deliveryRevisionSql} END AS current_delivery,
+      json_extract(a.assessment,'$.grade') AS combined_grade,
+      json_extract(a.assessment,'$.models') AS model_grades
+    FROM delivered_requests r
+    LEFT JOIN portal_utilization a ON a.request_id=r.id AND a.mode='after'
+    LEFT JOIN portal_utilization l ON l.request_id=r.id AND l.mode='latest'
+  ), by_model AS (
+    SELECT j.model,e.checked,e.started,CASE WHEN e.current_delivery THEN
+      (SELECT json_extract(m.value,'$.grade') FROM json_each(e.model_grades) m
+       WHERE json_extract(m.value,'$.model')=j.model LIMIT 1) END AS grade
+    FROM jobs j JOIN evidence e ON e.id=j.request_id WHERE j.result_id IS NOT NULL
+  ), grades AS (
+    SELECT * FROM by_model
+    UNION ALL
+    ${singleModel ? 'SELECT NULL,checked,started,grade FROM by_model'
+      : 'SELECT NULL,checked,started,CASE WHEN current_delivery THEN combined_grade END FROM evidence'}
+  )
+  SELECT model,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
+    COUNT(*) FILTER (WHERE started AND grade='full') AS full,
+    COUNT(*) FILTER (WHERE started AND grade='partial') AS partial,
+    COUNT(*) FILTER (WHERE started AND grade='none') AS none,
+    COUNT(*) FILTER (WHERE started AND coalesce(grade,'') NOT IN ('full','partial','none')) AS unresolved
+  FROM grades GROUP BY model ORDER BY model`;
+}
 
 export function reportScope(c:Ctx) {
   const all = c.query.get('all') === '1';
@@ -116,7 +153,7 @@ export async function monthlyStats(c:Ctx) {
     coalesce(SUM(rated=n AND used=1),0) AS utilized`;
   const summarySql = totals + 'SELECT ' + progress + ' FROM totals';
   if (c.query.get('summary') === '1') return c.first(summarySql,...args);
-  const [summary,models,ranks,versions,paired,divisions,accounts] = await c.db.batch<Record<string, unknown>>([
+  const [summary,models,ranks,versions,paired,notices,divisions,accounts] = await c.db.batch<Record<string, unknown>>([
     c.sql(summarySql,...args),
     c.sql(base + `, by_model AS (
       SELECT model,COUNT(*) AS jobs,COUNT(result_id) AS delivered,SUM(evaluated) AS evaluated,
@@ -145,6 +182,7 @@ export async function monthlyStats(c:Ctx) {
       ${counts},${utilization('p')}
     FROM compared p LEFT JOIN portal_ratings t ON p.matched AND t.result_id=p.result_id
     GROUP BY p.model,p.peer ORDER BY min(p.model,p.peer),max(p.model,p.peer),p.model`,...args),
+    c.sql(base + noticeStatsSql(!!model),...args),
     ...(c.admin ? [
       c.sql(totals + `SELECT bureau,division,${progress} FROM totals GROUP BY bureau,division ORDER BY bureau,division`,...args),
       c.sql(totals + `SELECT t.bureau,t.division,coalesce(l.login_id,t.owner) AS examiner,${progress}
@@ -152,6 +190,13 @@ export async function monthlyStats(c:Ctx) {
         GROUP BY t.bureau,t.division,t.owner ORDER BY t.bureau,t.division,examiner`,...args),
     ] : []),
   ]);
+  const noticeStats = {
+    models:notices.results.filter(row=>row.model!==null),
+    total:notices.results.find(row=>row.model===null) ?? {
+      model:null,delivered:0,checked:0,started:0,full:0,partial:0,none:0,unresolved:0,
+    },
+  };
   return {...summary.results[0],month:month||null,asOf,models:models.results,ranks:ranks.results,versions:versions.results,paired:paired.results,
+    noticeStats,
     ...(c.admin ? { divisions:divisions.results, accounts:accounts.results } : {})};
 }

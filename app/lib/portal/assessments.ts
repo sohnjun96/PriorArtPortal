@@ -1,5 +1,5 @@
 import { iso, required } from './common';
-import { notFound, type Ctx } from './store';
+import { deliveryRevisionSql as revision, notFound, type Ctx } from './store';
 import { koreaDate } from './prompts';
 import { examinationHistory, examinationNotices } from './kipris';
 import { evaluate, selectHistory, type Assessment, type AssessmentSummary, type Delivered } from './utilization';
@@ -7,8 +7,6 @@ import { analyzeNotice } from './notice-analysis';
 import { noticeInterpreter } from './notice-openai';
 import { examples, sampleHistory, isPracticeAssessment } from './assessment-sample';
 
-// Every delivery or revision increments exactly one job's version, including zero-document results.
-const revision = '(SELECT coalesce(sum(version),0) FROM portal_jobs WHERE request_id=r.id)';
 type RequestInfo = { number:string; created:string; revision:number; jobs:number };
 
 // IDs must come from the caller's already authorized page, including any allowed demo rows.

@@ -6,7 +6,8 @@ export function isPracticeAssessment({demo,bureau}:{demo:boolean; bureau:string}
 
 export const examples = {
   sequence:'1차 일부 일치 · 2차 모두 일치', none:'일치 문헌 없음', defect:'기재불비만 통지',
-  grant:'착수 등록', before:'의뢰 전 통지 후 등록', pending:'통지 전', sameDay:'의뢰 당일 통지',
+  grant:'착수 등록', before:'의뢰 전 통지 후 등록', refusal:'의뢰 전 통지 후 거절결정',
+  pending:'통지 전', sameDay:'의뢰 당일 통지',
 };
 
 // These fictional timelines are only available on sample or demo requests.
@@ -15,7 +16,7 @@ export function sampleHistory(example:keyof typeof examples, requested:string, f
   const texts: NoticeSource[] = [];
   function add(kind:ExamEvent['kind'], days:number) {
     const date = new Date(Date.parse(requested) + days * 86400000).toISOString().slice(0,10);
-    const event = {kind, title:kind === 'notice' ? '의견제출통지서' : '특허결정서', date,
+    const event = {kind, title:kind === 'notice' ? '의견제출통지서' : kind === 'refusal' ? '특허거절결정서' : '특허결정서', date,
       sendNumber:'연습-' + (history.length + 1)};
     history.push(event);
     return event;
@@ -37,6 +38,7 @@ export function sampleHistory(example:keyof typeof examples, requested:string, f
     case 'defect': notice(12,[]); break;
     case 'grant': add('grant',12); break;
     case 'before': notice(-10,[provided]); add('grant',12); break;
+    case 'refusal': notice(-10,[provided]); add('refusal',12); break;
     case 'sameDay': notice(0,[provided]); break;
     case 'pending': break;
   }
