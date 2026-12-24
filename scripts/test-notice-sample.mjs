@@ -138,7 +138,9 @@ async function vendor(op,url,body) {
       log('model evidence',clean(result.kind),JSON.stringify(result.findings.map(f =>
         [f.label.match(/\d+/)?.[0],f.name.replace(/[^A-Z0-9가-힣., /-]/g,'').slice(0,58),f.novelty,
           source.includes(compact(f.evidence)),compact(f.evidence).includes(compact(f.name)),
-          compact(f.evidence).includes(compact(f.label)),source.includes(compact(f.noveltyEvidence))])));
+          compact(f.evidence).includes(compact(f.label)),source.includes(compact(f.noveltyEvidence)),
+          f.noveltyEvidence.length,compact(f.noveltyEvidence).includes(compact(f.label)),
+          /동일|신규성|29조제?1항/.test(compact(f.noveltyEvidence))])));
     }
   } else {
     const code = bytes.toString('ascii',0,1000).match(/<resultCode>\s*([A-Za-z0-9_-]+)/)?.[1];

@@ -140,6 +140,19 @@ const output = {kind:'cited',evidence:'',findings:a.findings.map((f,i) =>
 const mixedResult = await analyzeNotice(mixed,async () => output);
 assert.equal(mixedResult.method,'openai');
 assert.deepEqual(evaluate(plan,[mixedResult],deliveries).models.map(m => m.novelty),[true,false]);
+// A model may quote only the conclusion beneath a comparison table. Independently
+// verify the section in the source, without assigning its novelty to another ground.
+const split={...mixed,reasons:'제29조 제1항 제2호에 따른 거절이유입니다.\n인용발명 1과 청구항 1을 대비합니다.\n'
+  +'구성요소 대비표\n'.repeat(100)+'양 발명은 실질적으로 동일합니다.\n제29조 제2항\n인용발명 1과 2로부터 쉽게 발명할 수 있습니다.'};
+const shortQuote={...output,findings:output.findings.map((f,i)=>i ? f : {...f,noveltyEvidence:'양 발명은 실질적으로 동일합니다.'})};
+const linked=await analyzeNotice(split,async()=>shortQuote);
+assert.deepEqual(linked.findings.map(f=>f.novelty),[true,false]);
+assert.match(linked.findings[0].noveltyEvidence,/인용발명 1[\s\S]*동일합니다/);
+assert.ok(linked.findings[0].noveltyEvidence.length<=600);
+assert.equal(evaluate(plan,[linked],deliveries).novelty,true);
+for (const reasons of [split.reasons.replace('인용발명 1과 청구항','인용발명 1 및 2와 청구항'),
+  split.reasons.replace('동일합니다','동일하지 않습니다'),split.reasons.replace('제29조 제1항','제29조 제2항')])
+  assert.equal(evaluate(plan,[await analyzeNotice({...split,reasons},async()=>shortQuote)],deliveries).novelty,null);
 const disputed = await analyzeNotice(mixed,async () => ({...output,findings:output.findings.map(f =>
   ({...f,noveltyEvidence:'없는 문장'}))}));
 assert.equal(evaluate(plan,[disputed],deliveries).novelty,null);

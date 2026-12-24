@@ -138,6 +138,40 @@ function listedReferences(s:NoticeSource) {
   return refs;
 }
 
+const negatedNovelty = /동일(?:하지는?(?:않|아니|못)|하다고볼수없|하나|하지만)|신규성(?:을|이|은)?(?:인정되(?!지)|인정함|부정할수없|부정되지않|있)|(?:종전|이전)통지|거절이유(?:가|를)?(?:해소|철회)/;
+
+// KIPRIS sometimes separates the statutory heading, comparison table and conclusion
+// onto different lines. Link them only inside a single unambiguous Article 29(1) ground.
+function noveltySection(s:NoticeSource,label:string) {
+  const id=labelId(label);
+  if (!id || !hasNovelty(s.laws)) return;
+  const headings=[...s.reasons.matchAll(/(?<!\d)(?:제\s*)?29\s*조\s*(?:제?\s*[12]\s*항|[①②]|\(\s*[12]\s*\))/gu)];
+  for (const [i,heading] of headings.entries()) {
+    if (!hasNovelty(heading[0])) continue;
+    const section=s.reasons.slice(heading.index,headings[i+1]?.index);
+    if (section.length>3500) continue;
+    const text=lawText(section);
+    const ids=citedIds(section);
+    if (ids?.size!==1 || !ids.has(id) || inventiveLaw.test(text) || /진보성|쉽게발명|용이하게발명/.test(text)
+        || negatedNovelty.test(text) || !/동일(?:하|한|합|함|$)|신규성(?:이)?(?:없|부정)/.test(text)) continue;
+    if (section.length<=600) return section.trim();
+    // Keep long tables out of the assessment. Mark each gap between verbatim excerpts.
+    const reference=section.search(labelPattern);
+    const conclusion=section.search(/동\s*일|신\s*규\s*성/);
+    if (reference<0 || conclusion<0) continue;
+    const excerpts:string[]=[];
+    let end=0;
+    for (const offset of [0,reference,conclusion].sort((a,b)=>a-b)) {
+      const start=Math.max(end,offset-50);
+      if (offset+140<=end) continue;
+      if (start>end) excerpts.push(' … ');
+      end=offset+140;
+      excerpts.push(section.slice(start,end));
+    }
+    return excerpts.join('').trim();
+  }
+}
+
 function assignedNovelty(s: NoticeSource, label: string) {
   const text = s.reasons + '\n' + s.laws;
   const clauses = s.reasons.split(/\n|(?<=다\.)\s+/).filter(line => {
@@ -146,8 +180,11 @@ function assignedNovelty(s: NoticeSource, label: string) {
     return mentions?.size===1 && mentions.has(labelId(label)!);
   });
   const clause = clauses.find(line =>
-    hasNovelty(line) && !inventiveLaw.test(lawText(line)) && !/진보성|해당하지|아니라|인정되/.test(line));
+    hasNovelty(line) && !inventiveLaw.test(lawText(line)) && !negatedNovelty.test(compact(line))
+      && !/진보성|해당하지|아니라|인정되/.test(line));
   if (clause) return {novelty:true, noveltyEvidence:clause.trim()};
+  const section=noveltySection(s,label);
+  if (section) return {novelty:true,noveltyEvidence:section};
   if (hasNovelty(text) || /신규성/.test(text)) {
     const inventive = clauses.find(line =>
       inventiveLaw.test(lawText(line)) && !/신규성/.test(line) && !hasNovelty(line));
@@ -210,13 +247,18 @@ function checkInterpretation(s: NoticeSource, raw: unknown): Analysis | undefine
       ids.add(id);
     }
     let novelty = f.novelty;
-    if (novelty && (!grounded(f.noveltyEvidence) || !hasNovelty(sourceText(s)) ||
-        !compact(f.noveltyEvidence).includes(compact(f.label || f.name)) ||
-        (labelId(f.label) && !labels(f.noveltyEvidence).some(l => labelId(l) === labelId(f.label))) ||
-        (!hasNovelty(f.noveltyEvidence) && !/신규성|동일/.test(f.noveltyEvidence)) ||
-        (inventiveLaw.test(lawText(f.noveltyEvidence)) && !hasNovelty(f.noveltyEvidence)))) novelty = null;
+    let noveltyEvidence = novelty ? f.noveltyEvidence : '';
+    if (novelty && (!grounded(noveltyEvidence) || !hasNovelty(sourceText(s)) ||
+        !compact(noveltyEvidence).includes(compact(f.label || f.name)) ||
+        (labelId(f.label) && !labels(noveltyEvidence).some(l => labelId(l) === labelId(f.label))) ||
+        (!hasNovelty(noveltyEvidence) && !/신규성|동일/.test(noveltyEvidence)) ||
+        negatedNovelty.test(compact(noveltyEvidence)) ||
+        (inventiveLaw.test(lawText(noveltyEvidence)) && !hasNovelty(noveltyEvidence)))) {
+      noveltyEvidence=noveltySection(s,f.label) || '';
+      novelty=noveltyEvidence ? true : null;
+    }
     findings.push({label:f.label, kind:f.kind, name:f.name, evidence:f.evidence,
-      novelty, noveltyEvidence:novelty ? f.noveltyEvidence : ''});
+      novelty, noveltyEvidence});
   }
   // Do not allow a partial list (or an invented identifier) to become a confident match.
   const rows = [...attachmentRows(s),...bodyRows(s)];
