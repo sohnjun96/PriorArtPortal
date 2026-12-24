@@ -8,6 +8,13 @@ export function originalVersion(sets: Version[]) {
   return sets.find(s => s.source === 'application') ?? sets.find(s => s.source === 'publication') ?? sets.at(-1);
 }
 
+export function previousVersion(sets: Version[], revision: Version, original: Version) {
+  // The API returns amendments newest first, including same-day filings.
+  // A publication can repeat an amendment and isn't a step in this sequence.
+  if (revision.source !== 'amendment') return revision;
+  return sets.slice(sets.indexOf(revision) + 1).find(set => set.source === 'amendment') ?? original;
+}
+
 function words(text: string) {
   return text.match(/[\p{L}\p{M}\p{N}]+|\s+|./gu) ?? [];
 }
@@ -36,15 +43,16 @@ function changes(before: string, after: string) {
   ].filter(part => part.value);
 }
 
-export function compareClaims(original: Version, revision: Version) {
+export function compareClaims(original: Version, revision: Version, previous = original) {
   const left = new Map(original.claims.map(c => [c.number, c.text]));
+  const prior = previous === original ? left : new Map(previous.claims.map(c => [c.number, c.text]));
   const right = new Map(revision.claims.map(c => [c.number, c.text]));
-  const numbers = new Set([...left.keys(), ...right.keys()]);
+  const numbers = new Set([...left.keys(), ...prior.keys(), ...right.keys()]);
   return [...numbers].sort((a, b) => a - b).map(number => {
-    const before = left.get(number);
+    const before = prior.get(number);
     const after = right.get(number);
     return {
-      number, before, after,
+      number, originalText: left.get(number), before, after,
       parts: changes(before ?? '', after ?? ''),
     };
   });

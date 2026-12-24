@@ -1,17 +1,13 @@
-.pp dialog.pp-new-request {
+.pp dialog.pp-version-form {
   --pad: 26px;
-  width: min(100vw - 32px, 660px);
+  width: min(100vw - 32px, 1160px);
   padding: 0;
   box-shadow: 0 18px 70px #10284636;
 }
-.pp dialog.pp-new-request[data-loaded=true] { width: min(100vw - 32px, 1160px); }
-.pp .pp-new-request > header { padding: 13px var(--pad); border-bottom: 1px solid var(--pp-soft); align-items: center; }
-.pp .pp-new-request > header button { margin-right: -8px; }
-.pp .pp-lookup { padding: 22px var(--pad) 30px; }
+.pp .pp-version-form > header { padding: 13px var(--pad); border-bottom: 1px solid var(--pp-soft); align-items: center; }
+.pp .pp-version-form > header button { margin-right: -8px; }
 .pp .pp-lookup > .pp-alert, .pp .pp-application-info > .pp-hint { margin-top: 12px; }
-.pp .pp-lookup .pp-number-form fieldset { flex: 1 1 275px; }
-.pp .pp-application-info { padding: 18px var(--pad); }
-.pp .pp-application-info h3 { flex: 1 1 290px; }
+.pp .pp-application-info h2 { flex: 1 1 290px; }
 .pp .pp-application-info > .pp-row > span { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pp .pp-application-info > dl {
   display: flex; flex-wrap: wrap; gap: 6px 24px; margin-top: 10px;
@@ -19,8 +15,7 @@
 }
 .pp .pp-application-info > dl div { display: flex; gap: 7px; }
 .pp .pp-application-info > dl dt { color: var(--pp-muted); flex: none; }
-.pp .pp-claim-tabs { padding: 0 var(--pad); }
-.pp .pp-claim-tabs h3 { margin: 6px 0 10px; font-size: 16px; }
+.pp .pp-claim-tabs { padding: 16px var(--pad) 0; }
 .pp .pp-claim-tabs [role=tablist] {
   display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--pp-line);
 }
@@ -35,7 +30,7 @@
 .pp .pp-claim-tabs [aria-selected=true] small { color: inherit; }
 .pp .pp-compare { padding: 0 var(--pad) 18px; }
 .pp .pp-compare-key {
-  display: flex; justify-content: flex-end; align-items: center; gap: 16px;
+  display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap;
   min-height: 44px; color: var(--pp-muted); font-size: 14px;
 }
 .pp .pp-compare-key span { display: inline-flex; align-items: center; gap: 6px; }
@@ -52,26 +47,52 @@
 .pp .pp-compare td { color: var(--pp-text); line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
 .pp .pp-compare td strong { display: block; margin-bottom: 4px; font-size: 14px; color: var(--pp-ink); }
 .pp .pp-compare :is(del,ins) { border-radius: 3px; text-decoration: none; }
+.pp .pp-compare del { text-decoration: line-through; }
 .pp .pp-compare del, .pp .pp-compare-key span:first-child::before { color: #922631; background: #ffdbdf; }
 .pp .pp-compare ins, .pp .pp-compare-key span:last-child::before { color: #006347; background: #bff3df; }
 .pp .pp-version-form footer {
   position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
   background: white; padding: 16px var(--pad); border-top: 1px solid var(--pp-line);
 }
-.pp .pp-version-form footer .pp-alert { width: 100%; padding: 10px 14px; font-size: 15px; }
-.pp .pp-expiry { display: inline-flex; gap: 5px; align-items: center; margin-right: auto; font-variant-numeric: tabular-nums; }
-.pp .pp-version-form footer button { min-width: 128px; }
+.pp .pp-expiry { display: inline-flex; gap: 5px; align-items: center; font-variant-numeric: tabular-nums; }
+.pp .pp-version-form footer strong { margin-right: auto; }
+.pp .pp-version-form footer .pp-primary { min-width: 110px; }
+.pp .pp-application-info details { margin-top: 6px; }
+.pp .pp-application-info details dl {
+  display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 14px;
+  background: var(--pp-head); padding: 14px; border-radius: 8px;
+}
+.pp .pp-application-info details dt { color: var(--pp-muted); }
+.pp .pp-request-settings { display: grid; gap: 24px; margin-top: 14px; border-top: 1px solid var(--pp-soft); padding-top: 22px; }
+.pp .pp-request-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 28%); gap: 20px; }
+.pp .pp-request-inputs > div { display: grid; gap: 6px; }
+.pp .pp-request-inputs input[type=date], .pp button.pp-version-choice { min-height: 50px; }
+.pp button.pp-version-choice {
+  padding: 10px 14px; justify-content: space-between; flex-wrap: wrap;
+  border-color: var(--pp-field); text-align: left;
+}
+.pp .pp-version-choice > span { display: inline-flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; }
+.pp .pp-version-choice > span:last-child { color: var(--pp-blue); font-size: 15px; gap: 5px; font-weight: 600; }
+.pp .pp-version-choice .pp-chevron { width: 14px; height: 14px; }
+.pp .pp-request-settings footer { align-items: center; }
+.pp .pp-request-settings footer button { min-width: 128px; }
+@container (max-width: 820px) {
+  .pp .pp-request-inputs { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
+@container (max-width: 510px) {
+  .pp .pp-version-choice > span:first-child { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .pp .pp-version-choice > span:last-child { font-size: 14px; }
+  .pp .pp-request-settings footer button { min-width: 0; }
+}
 @media (max-width: 700px) {
-  .pp dialog.pp-new-request, .pp dialog.pp-new-request[data-loaded=true] {
+  .pp dialog.pp-version-form {
     --pad: 15px; width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 20px);
   }
-  .pp .pp-new-request > header { padding-block: 6px; }
-  .pp .pp-application-info { padding-block: 12px; }
+  .pp .pp-version-form > header { padding-block: 6px; }
   .pp .pp-application-info .pp-row { gap: 6px; }
-  .pp .pp-application-info h3 { flex-basis: 100%; font-size: 17px; }
+  .pp .pp-application-info h2 { flex-basis: 100%; font-size: 17px; }
   .pp .pp-application-info > dl { gap: 4px 12px; font-size: 13px; }
   .pp .pp-application-info > .pp-row > span { flex: auto; font-size: 14px; }
-  .pp .pp-application-info button.pp-small { font-size: 13px; min-height: 36px; padding: 6px 8px; }
   .pp .pp-claim-tabs [role=tab] { flex-direction: column; gap: 2px; font-size: 15px; padding: 7px 12px; }
   .pp .pp-claim-tabs small { font-size: 13px; }
   .pp .pp-compare { padding-inline: 6px; }
@@ -79,6 +100,7 @@
   .pp .pp-compare :is(td,th) { padding: 10px; font-size: 14px; line-height: 1.65; }
   .pp .pp-compare th span { display: block; width: fit-content; margin: 4px 0 0; }
   .pp .pp-version-form footer { padding-block: 10px; gap: 6px; font-size: 14px; }
-  .pp .pp-version-form footer button { margin-left: auto; min-width: 0; }
-  .pp .pp-expiry { flex-basis: 100%; font-size: 13px; }
+  .pp .pp-version-form footer button { padding-inline: 12px; min-width: 0; }
+  .pp .pp-version-form footer .pp-primary { min-width: 0; }
+  .pp .pp-compare-key { gap: 6px; font-size: 12px; }
 }

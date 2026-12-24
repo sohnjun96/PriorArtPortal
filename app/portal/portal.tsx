@@ -12,6 +12,7 @@ import { Administration } from './administration';
 import { AdminRecords } from './admin-records';
 import { Statistics } from './statistics';
 import { Jobs, Requests, initialFilters } from './workspace';
+import NewRequest from './new-request';
 import { Deliver } from './reports';
 import { Read } from './report-reader';
 
@@ -41,7 +42,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   // Keep personal requests in the URL workspace. A report follows the job it was opened from.
   const activeBureau = view.page === 'read' ? (view.demo ? bureau : view.job.bureau)
     : view.page === 'deliver' ? view.job.bureau
-    : view.page === 'requests' || view.page === 'profile' ? bureau : target ?? bureau;
+    : view.page === 'requests' || view.page === 'lookup' || view.page === 'profile' ? bureau : target ?? bureau;
   const [filters, setFilters] = useState(initialFilters);
   const [chosenScope, chooseScope] = useState<DataScope>('combined');
   const setScope = (scope: DataScope) => { chooseScope(scope); setFilters(initialFilters); };
@@ -70,7 +71,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   const main = useRef<HTMLElement>(null);
   const go = (next: View) => {
     if (!discard()) return;
-    if (next.page === 'requests' && view.page !== 'read') setFilters(initialFilters);
+    if (next.page === 'requests' && view.page !== 'read' && view.page !== 'lookup') setFilters(initialFilters);
     setNotice(undefined);
     setView(next);
     main.current?.focus({ preventScroll: true });
@@ -135,6 +136,11 @@ export default function Portal({ bureau }: { bureau: string }) {
     else page = <div className="pp-hint pp-alert" role="alert">{problem(error)} <button onClick={reload}>다시 시도</button> <button onClick={signOut}>로그아웃</button></div>;
   } else {
     switch (view.page) {
+      case 'lookup': page = <NewRequest close={() => go({ page: 'requests' })} onCreated={() => {
+        if (scope === 'demo') setScope('combined');
+        setFilters(initialFilters);
+        go({ page: 'requests' });
+      }} />; break;
       case 'jobs': page = target && <Jobs key={target} go={go} actor={actor} />; break;
       case 'read': page = <Read key={view.resultId} view={view} go={go} />; break;
       case 'deliver': page = <Deliver view={view} go={go} />; break;
@@ -156,7 +162,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
-        {actor && bureau === SAMPLE_BUREAU && ['deliver', 'read', 'keys', 'admin','models','examiners'].includes(view.page) &&
+        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin','models','examiners'].includes(view.page) &&
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
       </main>

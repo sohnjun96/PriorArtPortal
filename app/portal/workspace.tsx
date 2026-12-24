@@ -1,6 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import NewRequest from './new-request';
 import { BureauPicker, call, dateText, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
 
@@ -131,9 +130,8 @@ type Overview = {
 export function Requests({ go, actor, filters, setFilters }: {
   go: Go; actor: Actor; filters: Filters; setFilters: (value: Filters) => void;
 }) {
-  const { busy, refresh, revision, bureau, scope, setScope, dataPrefix } = usePortal();
+  const { busy, refresh, revision, bureau, scope, dataPrefix } = usePortal();
   const canRequest = actor.bureau === bureau || actor.role === 'admin';
-  const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<RequestRow>();
   const { q, tab, month, stack } = filters;
   const [search, setSearch] = useState(q);
@@ -161,7 +159,7 @@ export function Requests({ go, actor, filters, setFilters }: {
         </button>
         {canRequest && summary?.limit !== undefined && summary.used !== undefined &&
           <span className="pp-work-limit" title={'총 ' + summary.limit + '건'}>남은 의뢰 <strong>{Math.max(0, summary.limit - summary.used)}건</strong></span>}
-        {canRequest ? <button disabled={busy} className="pp-primary" aria-haspopup="dialog" onClick={() => setCreating(true)}>
+        {canRequest ? <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
           <AppIcon name="plus" size={20} />새 의뢰
         </button> : <a className="pp-text" href={'/' + encodeURIComponent(actor.bureau) + '/portal'}>소속 심사국으로 이동</a>}
       </div>
@@ -197,13 +195,6 @@ export function Requests({ go, actor, filters, setFilters }: {
       </div>
     </div>
     {data && <Pager stack={stack} update={stack => { setFilters({ ...filters, stack }); window.scrollTo(0, 0); }} next={data.nextCursor} />}
-    {creating && <NewRequest close={() => setCreating(false)} onCreated={() => {
-      setCreating(false);
-      if (scope === 'demo') setScope('combined');
-      setFilters(initialFilters);
-      setSearch('');
-      refresh();
-    }} />}
     {selected && <RequestDetails item={selected} go={go} close={() => setSelected(undefined)} />}
   </>;
 }

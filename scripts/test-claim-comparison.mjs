@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { compareClaims, originalVersion } from '../app/portal/claim-comparison.ts';
+import { compareClaims, originalVersion, previousVersion } from '../app/portal/claim-comparison.ts';
 
 const publication = { source: 'publication', claims: [{ number: 1, text: '공개된 청구항' }] };
 const original = { source: 'application', claims: [
@@ -34,6 +34,24 @@ function checkText({ parts, before, after }) {
   assert.equal(parts.filter(p => !p.removed).map(p => p.value).join(''), after ?? '');
 }
 rows.forEach(checkText);
+const second = { source: 'amendment', claims: [
+  { number: 1, text: '제어부의 온도를\n15도 이하로 유지하는 장치.' },
+  original.claims[2],
+] };
+const versions = [second, amendment, original, publication];
+assert.equal(previousVersion(versions, second, original), amendment);
+assert.equal(previousVersion(versions, amendment, original), original);
+assert.equal(previousVersion(versions, publication, original), publication);
+assert.equal(previousVersion([amendment, publication], amendment, publication), publication);
+const revised = compareClaims(original, second, previousVersion(versions, second, original));
+revised.forEach(checkText);
+assert.deepEqual(revised.map(row => row.number), [1, 2, 3, 4]);
+assert.equal(revised[0].originalText, original.claims[0].text);
+assert.equal(marked(revised[0], 'removed'), '2');
+assert.equal(marked(revised[0], 'added'), '5');
+assert.equal(marked(revised[1], 'removed'), '');
+assert.equal(revised[2].originalText, undefined);
+assert.equal(marked(revised[2], 'removed'), '새로운 청구항');
 compareClaims(publication, publication).forEach(checkText);
 const long = word => ({ claims: [{ number: 1, text: '같은 시작\n' + word.repeat(800) + ' 같은 끝' }] });
 const [rewrite] = compareClaims(long('가'), long('나'));
