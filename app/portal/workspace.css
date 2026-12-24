@@ -50,8 +50,9 @@
 .pp .pp-work-list thead th:nth-child(3) { width: 134px; }
 .pp .pp-work-list thead th:nth-last-child(2) { width: 130px; }
 .pp .pp-work-list thead th:last-child { width: 244px; }
+.pp .pp-work-list[data-requests=true] thead th:is(:nth-child(4),:nth-child(5)) { width: clamp(82px, 9cqw, 104px); }
 .pp .pp-work-list[data-requests=true] thead th:last-child { width: 147px; }
-.pp .pp-work-list tr > :is(:nth-child(3),:nth-child(4)) { text-align: center; }
+.pp .pp-work-list tr > :nth-child(n+3):where(:not(:last-child)) { text-align: center; }
 .pp .pp-work-list[data-requests=false] thead th:last-child { text-align: right; }
 .pp .pp-work-row { height: 83px; }
 .pp .pp-work-row + .pp-work-row { border-top: 1px solid var(--pp-soft); }
@@ -120,12 +121,17 @@
 .pp .pp-work-model strong { flex: 1; min-width: min(100%,110px); }
 .pp .pp-work-model button { margin-left: auto; }
 .pp .pp-work-request .pp-work-options button { flex: 0 1 auto; margin-left: auto; }
+@container (min-width: 841px) and (max-width: 1120px) {
+  .pp .pp-request-title {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
+  }
+}
 @container (max-width: 1020px) {
   .pp .pp-request-bar { padding-inline: 14px; }
   .pp .pp-request-tabs button, .pp .pp-request-tabs button:first-child { padding-inline: 9px; font-size: 15px; min-height: 64px; margin: 0; }
   .pp .pp-request-search { grid-template-columns: minmax(0,230px) 156px; }
   .pp .pp-work-list thead th:first-child { width: 168px; }
-  .pp .pp-work-list thead th:nth-child(3), .pp .pp-work-list thead th:nth-child(4) { width: 112px; }
+  .pp .pp-work-list thead th:nth-child(3), .pp .pp-work-list thead th:nth-last-child(2) { width: 112px; }
   .pp .pp-work-list tr > :first-child { padding-left: 18px; }
   .pp .pp-work-list tr > :last-child { padding-right: 18px; }
   .pp .pp-work-list[data-requests=true] thead th:last-child { width: 120px; }
@@ -146,6 +152,15 @@
     padding: 12px 18px 16px; align-items: center;
   }
   .pp .pp-work-list .pp-work-row :is(th,td) { min-width: 0; padding: 0; text-align: left; }
+  .pp .pp-work-list .pp-work-row[data-evaluated=true] {
+    grid-template-areas: "number state" "title title" "cited score" "model action";
+  }
+  .pp .pp-work-row[data-evaluated=false] td[data-label] { display: none; }
+  .pp .pp-work-row .pp-record-cited { grid-area: cited; }
+  .pp .pp-work-row .pp-record-score { grid-area: score; justify-self: end; }
+  .pp .pp-work-row td[data-label]::before {
+    content: attr(data-label); margin-right: 6px; color: var(--pp-muted); font-size: 13px; font-weight: 400;
+  }
   .pp .pp-work-list .pp-work-row th { grid-area: number; }
   .pp .pp-work-list .pp-work-title { grid-area: title; }
   .pp .pp-work-list .pp-request-title { white-space: normal; }

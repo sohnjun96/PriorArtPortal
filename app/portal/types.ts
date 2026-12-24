@@ -1,6 +1,7 @@
 import type { Citation } from '@/app/lib/portal/citations';
 import type { ModelPrompt } from '@/app/lib/portal/prompts';
 import type { AssessmentSummary } from '@/app/lib/portal/utilization';
+import type { RequestEvaluation } from '@/app/lib/portal/request-evaluation';
 
 export type { Citation };
 export type Actor = { id: string; loginId?: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
@@ -13,6 +14,7 @@ export type Lookup = {
   warnings: string[]; expiresAt: string;
 };
 export type RequestRow = {
+  evaluation?: RequestEvaluation;
   assessments?: AssessmentSummary[];
   demo?: boolean;
   requestId: string; applicationNumber: string; title: string; requestedAt: string; claimSetId: string;
@@ -20,7 +22,7 @@ export type RequestRow = {
   targetClaimNumbers: number[]; state: string; jobs: Job[]; canCancel: boolean;
   cpc?: string[]; versionLabel?: string; evaluationState?: 'waiting' | 'pending' | 'partial' | 'complete';
 };
-export type Job = Omit<RequestRow, 'jobs' | 'canCancel' | 'evaluationState'> & {
+export type Job = Omit<RequestRow, 'jobs' | 'canCancel' | 'evaluationState' | 'evaluation'> & {
   prompt?: ModelPrompt;
   jobId: string; model: string; mine: boolean; leaseId?: string; assignmentRevision?: number;
   resultId?: string; evaluated: boolean; version?: number; failureReason?: string; maxCitations: number;

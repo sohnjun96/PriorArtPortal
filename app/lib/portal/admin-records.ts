@@ -2,20 +2,21 @@ import { integer, required, value } from './common';
 import { reportScope, requestMonth } from './stats';
 import { versionSql, type Ctx } from './store';
 import { assessmentSummaries } from './assessments';
+import { evaluationSummary, ratingJoins, ratingTotals, type RatingTotals, type RequestEvaluation } from './request-evaluation';
 import type { AssessmentSummary } from './utilization';
 
 export type RecordOwner = {
   requestId:string; applicationNumber:string; title:string; bureau:string; division:string;
   examiner:string; requestedAt:string; demo:boolean;
 };
-export type RecordJob = {
+export type RecordJob = RequestEvaluation & {
   requestId:string; jobId:string; version:number; model:string; modelVersion:string; promptVersion:string; author:string;
-  state:string; evaluated:number; deliveredAt:string | null; documents:number; cited:number; avgScore:number | null;
+  state:string; evaluated:number; deliveredAt:string | null;
 };
 export type AdminCase = RecordOwner & {
   state:string; cpc:string[]; versionLabel:string; referenceDate:string; targets:number[]; notes:string;
   delivered:number; evaluated:number; jobs:RecordJob[];
-  evaluation?:Pick<RecordJob,'documents'|'cited'|'avgScore'>;
+  evaluation?:RequestEvaluation;
   assessments?:AssessmentSummary[];
 };
 export type AdminReference = RecordOwner & {
@@ -31,7 +32,6 @@ const author = "coalesce(u.login_id,j.assignee,'')";
 const common = `r.id AS requestId,r.number AS applicationNumber,r.title,r.bureau,r.division,
   ${owner} AS examiner,r.created AS requestedAt`;
 const size = 25;
-const averageScore = (points:number, ratings:number) => ratings ? Math.round(points * 100 / ratings) / 100 : null;
 const caseStates = ['pending','in_progress','failed','partial','waiting','rating','evaluated','cancelled'];
 const caseStatus = `CASE
   WHEN r.cancelled IS NOT NULL THEN 'cancelled'
@@ -123,14 +123,13 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     WHERE ${filters.join(' AND ')} GROUP BY r.id
   ) SELECT *,count(*) OVER() AS total FROM cases WHERE (?='' OR state=?)
     ORDER BY requestedAt DESC,requestId DESC LIMIT ? OFFSET ?`, ...args,state,state,size,offset);
-  type JobRow = Omit<RecordJob,'avgScore'> & { points:number; ratings:number };
+  type JobRow = Omit<RecordJob,'avgScore'> & RatingTotals;
   const jobs = rows.length ? await c.all<JobRow>(`SELECT j.request_id AS requestId,j.id AS jobId,j.version,j.model,j.state,
       ${versionSql.model} AS modelVersion,${versionSql.prompt} AS promptVersion,${author} AS author,
-      e.result_id IS NOT NULL AS evaluated,s.delivered AS deliveredAt,count(a.id) AS documents,
-      coalesce(sum(t.cited),0) AS cited,coalesce(sum(t.score),0) AS points,count(t.score) AS ratings
+      e.result_id IS NOT NULL AS evaluated,s.delivered AS deliveredAt,${ratingTotals}
     FROM portal_jobs j JOIN portal_requests r ON r.id=j.request_id LEFT JOIN portal_results s ON s.id=j.result_id
     LEFT JOIN portal_org_logins u ON u.user_id=j.assignee LEFT JOIN portal_evaluations e ON e.result_id=s.id
-    LEFT JOIN portal_citations a ON a.result_id=s.id LEFT JOIN portal_ratings t ON t.citation_id=a.id
+    ${ratingJoins}
     WHERE j.request_id IN (SELECT value FROM json_each(?)) GROUP BY j.id ORDER BY j.rowid`,
     JSON.stringify(rows.map(row => row.requestId))) : [];
   const total = rows[0]?.total ?? 0;
@@ -141,7 +140,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     for (const entry of jobs) {
       if (entry.requestId !== row.requestId) continue;
       const { points:jobPoints, ratings:jobRatings, ...job } = entry;
-      requestJobs.push({ ...job, avgScore:averageScore(jobPoints,jobRatings) });
+      requestJobs.push({ ...job, ...evaluationSummary(entry) });
       documents += job.documents;
       cited += job.cited;
       points += jobPoints;
@@ -149,7 +148,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     }
     return { ...row, demo:row.bureau === c.demoBureau, cpc:JSON.parse(row.cpc), targets:JSON.parse(row.targets),
       assessments:summaries.get(row.requestId), jobs:requestJobs,
-      evaluation:row.state === 'evaluated' ? { documents, cited, avgScore:averageScore(points,ratings) } : undefined };
+      evaluation:row.state === 'evaluated' ? evaluationSummary({documents,cited,points,ratings}) : undefined };
   });
   return { items, page, total, pages:Math.ceil(total/size) } satisfies RecordPage<AdminCase>;
 }

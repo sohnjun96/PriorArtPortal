@@ -130,6 +130,9 @@ async function checkAdminRecords(admin) {
   assert.equal((await admin(cases)).total,0);
   assert.equal((await admin(references)).total,0);
   assert.equal((await admin(rootPath + '/cases?state=evaluated')).total,7);
+  const overview = await admin('/requests?overview=1&includeDemo=1');
+  const evaluations = rows => rows.map(({requestId,evaluation}) => [requestId,evaluation]);
+  assert.deepEqual(evaluations(overview.items),evaluations(demos.items));
   const first = demos.items[0];
   assert.ok(first.demo && first.jobs[0].documents===3 && first.jobs[0].author);
   const endpoint = rootPath + '/requests/' + first.requestId + '/utilization?mode=';
@@ -284,6 +287,9 @@ async function checkCatalog(admin, worker) {
   const evaluated = await admin(cases + '?state=evaluated');
   assert.equal(evaluated.total,1);
   assert.deepEqual(evaluated.items[0].evaluation,{documents:0,cited:0,avgScore:null});
+  const completedByExaminer = await examiner('/requests?overview=1&status=evaluated');
+  assert.deepEqual(completedByExaminer.items[0].evaluation,evaluated.items[0].evaluation);
+  assert.equal((await admin('/requests?overview=1&status=evaluated')).items.length,0);
   assert.equal((await admin(references + '?includeDemo=1')).total,30);
   assert.equal((await admin('/stats/monthly?includeDemo=1')).complete,9);
   const job = mine.jobs[0];
@@ -357,6 +363,7 @@ async function checkCatalog(admin, worker) {
   const scores = [[5,3,2],[5,4,2,2,2]];
   const caseQuery = new URLSearchParams({model, q:automatic.applicationNumber});
   const readCase = async () => (await frontier(cases + '?' + caseQuery)).items[0];
+  const readMine = async () => (await admin('/requests?overview=1&q=' + automatic.applicationNumber)).items[0];
   for (const [index,job] of automatic.jobs.entries()) {
     const path = '/jobs/' + job.jobId;
     const {leaseId} = await worker(path + '/claim','POST',{});
@@ -371,13 +378,16 @@ async function checkCatalog(admin, worker) {
     const before = await readCase();
     assert.equal(before.state,index ? 'rating' : 'partial');
     assert.equal(before.evaluation,undefined);
+    assert.equal((await readMine()).evaluation,undefined);
     await admin(result + '/evaluation','PUT',{resultVersionId,ratings});
   }
   const completed = await readCase();
   assert.equal(completed.state,'evaluated');
   assert.deepEqual(completed.evaluation,{documents:8,cited:3,avgScore:3.13});
   assert.deepEqual(completed.jobs.map(j => j.avgScore),[3.33,3]);
-  console.log('Passed completed case citation counts and document-weighted scores across models.');
+  assert.deepEqual((await readMine()).evaluation,completed.evaluation);
+  assert.equal((await examiner('/requests?overview=1&q=' + automatic.applicationNumber)).items.length,0);
+  console.log('Passed matching completed evaluations across personal and admin lists, document weighting and owner isolation.');
 
   // The first model provides one document, its peer provides the other. Combined coverage is full.
   for (const [i,job] of pinnedRequest.jobs.entries()) {

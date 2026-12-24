@@ -3,7 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import { NoticePanel } from './notice';
 import { Utilization, UtilizationSummary } from './utilization';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
-import { BureauPicker, call, dateText, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
+import { BureauPicker, call, dateText, Download, Empty, evaluationColumns, Heading, modelText, numberText, problem, RequestEvaluationCells, ScopePicker, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
 
 function Pager({ stack, update, next }: { stack: string[]; update: (value: string[]) => void; next?: string }) {
@@ -22,7 +22,7 @@ function CaseRow({ item, state, open, details, children }: {
   const { busy, scope } = usePortal();
   const number = numberText(item.applicationNumber);
   const request = 'jobs' in item;
-  return <tr className="pp-work-row" data-clickable={!!open && !busy} onClick={event => {
+  return <tr className="pp-work-row" data-evaluated={request ? !!item.evaluation : undefined} data-clickable={!!open && !busy} onClick={event => {
     if (!open || busy || event.defaultPrevented || !(event.target instanceof Element)) return;
     if (event.target.closest('button, a, dialog, input, select, textarea') || window.getSelection()?.type === 'Range') return;
     open();
@@ -37,6 +37,7 @@ function CaseRow({ item, state, open, details, children }: {
       : <>{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}</>}</td>
     {request ? <td className="pp-work-date"><time dateTime={item.requestedAt} title={timeText(item.requestedAt)}>{dateText(item.requestedAt)}</time></td>
       : <td className="pp-work-summary">{modelText(item.model)}</td>}
+    {request && <RequestEvaluationCells evaluation={item.evaluation} />}
     <td className="pp-work-state"><Status state={state} /></td>
     <td className="pp-work-action"><div>{children ?? '—'}</div></td>
   </tr>;
@@ -48,6 +49,7 @@ function WorkList({ requests = false, children }: { requests?: boolean; children
       <thead><tr>
         <th scope="col">출원번호</th><th scope="col">발명의 명칭</th>
         <th scope="col">{requests ? '의뢰일' : 'AI 모델'}</th>
+        {requests && evaluationColumns.map(column => <th key={column} scope="col">{column}</th>)}
         <th scope="col">{requests ? '진행 상태' : '상태'}</th><th scope="col">{requests ? <span className="ui-sr-only">보기</span> : '작업'}</th>
       </tr></thead>
       <tbody>{children}</tbody>

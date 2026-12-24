@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import type { RequestEvaluation } from '@/app/lib/portal/request-evaluation';
 
 export function apiUrl(bureau: string, path: string) {
   return '/api/v1' + path + (path.includes('?') ? '&' : '?') + new URLSearchParams({ bureau });
@@ -137,4 +138,18 @@ const statusNames: Record<string, string> = {
 
 export function Status({ state }: { state: string }) {
   return <span className="pp-status" data-state={state}>{statusNames[state] ?? state}</span>;
+}
+
+export const evaluationColumns = ['인용 여부','품질점수'] as const;
+
+export function RequestEvaluationCells({ evaluation }: { evaluation?: RequestEvaluation }) {
+  return <>
+    <td className="pp-record-cited" data-label={evaluationColumns[0]} data-cited={!!evaluation?.cited}
+      title={evaluation && '인용 문헌 수 / 전체 납품 문헌 수'}>
+      {evaluation?.documents ? evaluation.cited + '/' + evaluation.documents : '—'}
+    </td>
+    <td className="pp-record-score" data-label={evaluationColumns[1]} title={evaluation && '평가한 문헌의 평균 품질점수'}>
+      {evaluation?.avgScore == null ? '—' : <b>{evaluation.avgScore.toFixed(2)}</b>}
+    </td>
+  </>;
 }

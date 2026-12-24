@@ -5,6 +5,7 @@ import { promptConflict, promptContentLimit } from './prompts';
 import { maxBureauLimit, maxExaminerLimit, pausedMessage, requestAvailability, type BureauIntake, type RequestQuota } from './quota';
 import { lookupApplication, lookupByteLimit } from './kipris';
 import { assessmentSummaries } from './assessments';
+import { evaluationSummary, ratingJoins, ratingTotals, type RatingTotals, type RequestEvaluation } from './request-evaluation';
 import { defaultPolicy, jobSelect, jobView, notFound, pageSize, type Body, type Ctx, type JobRow, type Policy } from './store';
 
 type Snapshot = Awaited<ReturnType<typeof lookupApplication>>;
@@ -163,6 +164,17 @@ async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string
   return {rows,counts,months:[...new Set(totals.map(row => row.month))]};
 }
 
+// Only read ratings for completed requests on the owner's authorized page.
+async function requestEvaluations(c:Ctx, ids:string[]) {
+  const evaluations = new Map<string,RequestEvaluation>();
+  if (!ids.length) return evaluations;
+  const rows = await c.all<RatingTotals & {requestId:string}>(`SELECT j.request_id AS requestId,${ratingTotals}
+    FROM portal_jobs j ${ratingJoins}
+    WHERE j.request_id IN (SELECT value FROM json_each(?)) GROUP BY j.request_id`, JSON.stringify(ids));
+  for (const row of rows) evaluations.set(row.requestId,evaluationSummary(row));
+  return evaluations;
+}
+
 export async function requests(c:Ctx, requestId?:string) {
   const size = pageSize(c), cursor = c.query.get('cursor') || '';
   const access = c.demo ? 'bureau=?' : c.includeDemo ? '((owner=? AND bureau=?) OR bureau=?)' : 'owner=? AND bureau=?';
@@ -177,12 +189,16 @@ export async function requests(c:Ctx, requestId?:string) {
   const page = rows.slice(0,size);
   const jobs = page.length ? await c.all<JobRow>(jobSelect({metadataOnly:true}) + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
     JSON.stringify(page.map(row => row.id))) : [];
-  const summaries = await assessmentSummaries(c,page.map(row => row.id));
-  const items = page.map(row => {
-    const item = {...withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor))),
-      assessments:summaries.get(row.id)};
+  const records = page.map(row => {
+    const item = withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor)));
     return row.bureau === c.demoBureau ? { ...item, demo:true, canCancel:false } : item;
   });
+  const [summaries,evaluations] = await Promise.all([
+    assessmentSummaries(c,page.map(row => row.id)),
+    requestEvaluations(c,records.filter(item => item.evaluationState === 'complete').map(item => item.requestId)),
+  ]);
+  const items = records.map(item => ({ ...item,
+    assessments:summaries.get(item.requestId), evaluation:evaluations.get(item.requestId) }));
   if (requestId) return items[0];
   const nextCursor = rows.length>size ? page[size-1].created + page[size-1].id : undefined;
   const list = {items,nextCursor,...(overview && {counts:overview.counts,months:overview.months})};

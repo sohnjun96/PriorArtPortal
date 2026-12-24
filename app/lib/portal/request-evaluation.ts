@@ -1,0 +1,12 @@
+export type RequestEvaluation = { documents:number; cited:number; avgScore:number | null };
+export type RatingTotals = { documents:number; cited:number; points:number; ratings:number };
+
+// Count only the current delivery, including documents whose citation decision is still open.
+export const ratingJoins = `LEFT JOIN portal_citations a ON a.result_id=j.result_id
+  LEFT JOIN portal_ratings t ON t.citation_id=a.id`;
+export const ratingTotals = `count(a.id) AS documents,coalesce(sum(t.cited),0) AS cited,
+  coalesce(sum(t.score),0) AS points,count(t.score) AS ratings`;
+
+export function evaluationSummary({documents,cited,points,ratings}:RatingTotals):RequestEvaluation {
+  return { documents, cited, avgScore:ratings ? Math.round(points * 100 / ratings) / 100 : null };
+}
