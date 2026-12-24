@@ -76,23 +76,43 @@ async function onCall(operation: string) {
   await recordApiUsage(WORKSPACE_USER_ID, 'kipris', [operation]);
 }
 
+// Keep provider URLs, authentication parameters and response text out of exceptions and logs.
+const failureMessages = {
+  TIMEOUT:'응답 시간이 초과됐습니다.',
+  NETWORK:'연결이 끊겼습니다.',
+  SERVER:'서버가 일시적으로 응답하지 않습니다.',
+  XML:'응답을 끝까지 읽을 수 없습니다.',
+  REJECTED:'조회에 실패했습니다. 이용 권한과 서비스 상태를 확인해 주세요.',
+};
+class ProviderFailure extends Error {
+  constructor(readonly kind:keyof typeof failureMessages) { super(kind); }
+}
+function transportFailure(error:unknown):never {
+  throw new ProviderFailure(error instanceof Error && error.name==='TimeoutError' ? 'TIMEOUT' : 'NETWORK');
+}
+
 // The XML file uses EUC-KR on some applications. Reject undecodable or truncated
 // content rather than manufacturing an apparently valid claim set.
 async function xml(url: URL, maxBytes: number, operation?:string, dispatch?:Dispatch) {
   const send = async () => {
     if (operation) await onCall(operation);
     return fetch(url, { cache: 'no-store', redirect: 'manual',
-      signal: AbortSignal.timeout(20_000), headers: { Accept: 'application/xml, text/xml;q=0.9' } });
+      signal: AbortSignal.timeout(20_000), headers: { Accept: 'application/xml, text/xml;q=0.9' } }).catch(transportFailure);
   };
   const response = await (dispatch ? dispatch(send) : send());
   if (response.status===429) throw new PortalError(429,'키프리스플러스 요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.','KIPRIS_RATE_LIMIT');
-  if (!response.ok || !response.body || Number(response.headers.get('content-length')) > maxBytes) throw fail();
+  if (!response.ok) {
+    await response.body?.cancel().catch(()=>{});
+    throw new ProviderFailure(response.status===408 || response.status>=500 ? 'SERVER' : 'REJECTED');
+  }
+  if (!response.body) throw new ProviderFailure('XML');
+  if (Number(response.headers.get('content-length')) > maxBytes) throw fail();
   const reader = response.body.getReader();
   const parts: Uint8Array[] = [];
   let length = 0;
   try {
     while (true) {
-      const { value, done } = await reader.read();
+      const { value, done } = await reader.read().catch(transportFailure);
       if (done) break;
       length += value.byteLength;
       if (length > maxBytes) { await reader.cancel(); throw fail(); }
@@ -104,8 +124,11 @@ async function xml(url: URL, maxBytes: number, operation?:string, dispatch?:Disp
   for (const part of parts) { bytes.set(part, offset); offset += part.byteLength; }
   const header = new TextDecoder().decode(bytes.subarray(0, 220));
   const charset = /encoding\s*=\s*["'](?:euc[-_]?kr|ks_c_5601|ksx1001)/i.test(header) ? 'euc-kr' : 'utf-8';
-  const source = new TextDecoder(charset, { fatal: true }).decode(bytes);
-  if (/<!DOCTYPE|<!ENTITY/i.test(source) || XMLValidator.validate(source) !== true) throw fail();
+  let source:string;
+  try { source = new TextDecoder(charset, { fatal: true }).decode(bytes); }
+  catch { throw new ProviderFailure('XML'); }
+  if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw fail();
+  if (XMLValidator.validate(source) !== true) throw new ProviderFailure('XML');
   return source;
 }
 
@@ -122,8 +145,26 @@ async function metadata(conn: ReturnType<typeof connection>, endpoint: keyof typ
   const body = row(root.body);
   // Some notice responses use empty resultCode/resultMsg elements and a populated items block.
   const emptyHeader = decoder === noticeParser && header.resultCode === '' && !text(header.resultMsg) && 'items' in body;
-  if (code !== '00' && !emptyHeader) throw fail();
+  if (code !== '00' && !emptyHeader) throw new ProviderFailure('REJECTED');
   return row(body.items ?? body);
+}
+
+// Retry a failed read once, through the same shared scheduler. Never retry quota errors,
+// rejected requests or valid records with conflicting dispatch details.
+async function historyMetadata(conn: ReturnType<typeof connection>, op:'bibliography'|'bibliographicInfo') {
+  for (let attempt=0; ;attempt++) {
+    try { return await metadata(conn,op); }
+    catch (error) {
+      if (!(error instanceof ProviderFailure)) throw error;
+      if (attempt===0 && error.kind!=='REJECTED') {
+        await new Promise(resolve=>setTimeout(resolve,400));
+        continue;
+      }
+      const stage=op==='bibliography' ? 'HISTORY' : 'NOTICE';
+      throw new PortalError(502,'KIPRIS Plus ' + labels[op] + ' ' + failureMessages[error.kind],
+        stage + '_' + error.kind);
+    }
+  }
 }
 
 function readPublication(source: string, number: string, open: string, date: string) {
@@ -249,10 +290,12 @@ function noticeText(value: unknown): string {
 type NoticeOperation = 'bibliographicInfo' | 'rejectDecisionInfo' | 'additionRejectInfo' | 'examineResultInfo';
 async function noticeRows(conn: ReturnType<typeof connection>, op: NoticeOperation) {
   try {
-    const data = await metadata(conn, op);
+    const data = op==='bibliographicInfo' ? await historyMetadata(conn,op) : await metadata(conn,op);
     const rows = records(data, op);
     if (!rows.length && Object.keys(data).some(key => key !== 'totalCount' && key !== 'totalSearchCount')) throw fail();
-    if (rows.some(r => compact(r.applicationNumber) !== conn.number || !/^\d{10,20}$/.test(compact(r.sendNumber)))) throw fail();
+    if (rows.some(r => compact(r.applicationNumber) !== conn.number || !/^\d{10,20}$/.test(compact(r.sendNumber)))) {
+      throw new PortalError(502,'KIPRIS Plus ' + labels[op] + '에서 출원번호와 발송번호를 확인할 수 없습니다.','NOTICE_DISPATCH_UNVERIFIED');
+    }
     return rows;
   } catch (error) {
     if (error instanceof PortalError) throw error;
@@ -264,19 +307,27 @@ async function noticeRows(conn: ReturnType<typeof connection>, op: NoticeOperati
 export async function examinationHistory(applicationNumber: string, dispatch?:Dispatch): Promise<ExamEvent[]> {
   const conn = connection(applicationNumber,dispatch);
   try {
-    const data = await metadata(conn,'bibliography');
+    const data = await historyMetadata(conn,'bibliography');
     const item = row(list(data.item ?? data)[0]);
     const summary = row(list(row(item.biblioSummaryInfoArray).biblioSummaryInfo ?? item.biblioSummaryInfo)[0]);
-    if (compact(summary.applicationNumber) !== conn.number || !asDate(summary.openDate)) throw fail();
+    if (compact(summary.applicationNumber) !== conn.number || !asDate(summary.openDate)) {
+      throw new PortalError(502,'KIPRIS Plus 서지상세에서 출원번호와 공개일을 확인할 수 없습니다.','HISTORY_APPLICATION_UNVERIFIED');
+    }
     const events = new Map<string,ExamEvent>();
     const add = (event: ExamEvent) => {
       const old = events.get(event.sendNumber);
-      if (!/^\d{10,20}$/.test(event.sendNumber) || !event.date ||
-          (old && (old.date !== event.date || old.kind !== event.kind))) throw fail();
+      if (!/^\d{10,20}$/.test(event.sendNumber) || !event.date) {
+        throw new PortalError(502,'KIPRIS Plus 심사이력의 발송번호나 발송일을 확인할 수 없습니다.','HISTORY_DISPATCH_INCOMPLETE');
+      }
+      if (old && (old.date !== event.date || old.kind !== event.kind)) {
+        throw new PortalError(502,'KIPRIS Plus에서 같은 발송번호의 문서 종류나 발송일이 서로 다릅니다. 발송 원문을 확인해 주세요.','HISTORY_DISPATCH_CONFLICT');
+      }
       events.set(event.sendNumber,event);
     };
     const history = list(row(item.legalStatusInfoArray).legalStatusInfo ?? item.legalStatusInfo).map(row);
-    if (!history.length) throw fail();
+    if (!history.some(h=>text(h.documentName))) {
+      throw new PortalError(502,'KIPRIS Plus 서지상세에 행정처리 이력이 없습니다. 잠시 후 다시 조회해 주세요.','HISTORY_MISSING');
+    }
     const excluded = new Set<string>();
     for (const entry of history) {
       const title = text(entry.documentName).replace(/\s/g,'');
@@ -302,7 +353,7 @@ export async function examinationHistory(applicationNumber: string, dispatch?:Di
     return [...events.values()];
   } catch (error) {
     if (error instanceof PortalError) throw error;
-    throw new PortalError(502,'KIPRIS Plus 심사이력과 발송정보를 확인하지 못했습니다. 다시 조회해 주세요.','HISTORY_UNAVAILABLE');
+    throw new PortalError(502,'KIPRIS Plus 서지상세의 심사이력을 불러오지 못했습니다. 잠시 후 다시 조회해 주세요.','HISTORY_UNAVAILABLE');
   }
 }
 

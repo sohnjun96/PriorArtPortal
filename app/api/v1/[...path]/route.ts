@@ -108,6 +108,9 @@ async function handle(request:Request) {
   } catch(error) {
     const known = error instanceof PortalError;
     if (!known) console.error('Portal request failed',requestId,error instanceof Error ? error.name : 'unknown');
+    // Provider exceptions can contain credentials or application details. Log only our own code.
+    else if (error.status>=500 && /^(HISTORY|NOTICE|KIPRIS)_/.test(error.code))
+      console.warn('Portal lookup failed',requestId,error.code);
     response = Response.json({error:known ? error.message : '처리 중 오류가 발생했습니다. 요청 번호를 관리자에게 알려 주세요.',
       code:known ? error.code : 'INTERNAL',requestId},{status:known ? error.status : 500});
   }

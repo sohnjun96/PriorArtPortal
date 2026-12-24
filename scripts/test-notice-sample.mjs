@@ -151,6 +151,8 @@ async function vendor(op,url,body) {
 const callTimes=[];
 let rejectNext=false;
 let pendingHistory=false;
+let missingHistory=false;
+let dispatchFailures=0;
 async function outbound(req) {
   try {
     const url = new URL(req.url);
@@ -171,6 +173,11 @@ async function outbound(req) {
       assert.equal(url.searchParams.get('applicationNumber'),number);
       if (!live) {
         callTimes.push(performance.now());
+        if (missingHistory && op===books[0]) return new Response(offline(op).replace(/<legalStatusInfo>.*?<\/legalStatusInfo>/,''));
+        if (dispatchFailures && op==='bibliographicInfo') {
+          dispatchFailures--;
+          return new Response(null,{status:503});
+        }
         if (pendingHistory && op==='bibliographicInfo')
           return new Response('<response><header><resultCode>00</resultCode></header><body><items/></body></response>');
         if (rejectNext) {
@@ -179,7 +186,8 @@ async function outbound(req) {
         }
       }
     }
-    if (!cache.has(key)) cache.set(key,vendor(op,url,body));
+    // Let the isolated history check exercise a real second read on transient failure.
+    if (historyOnly || !cache.has(key)) cache.set(key,vendor(op,url,body));
     const {bytes,status,headers} = await cache.get(key);
     return new Response(bytes,{status,headers});
   } catch (error) {
@@ -197,16 +205,18 @@ async function start() {
     stdin:{resolveDir:process.cwd(),contents:
       'import {GET,POST,PUT} from "./app/api/v1/[...path]/route.ts";' +
       'import {examinationHistory,examinationNotices} from "./app/lib/portal/kipris.ts";' +
+      'import {paceNoticeCall} from "./app/lib/portal/notice-checks.ts";' +
       'import {noticeInterpreter} from "./app/lib/portal/notice-openai.ts";' +
-      'export default {async fetch(r){const u=new URL(r.url);' +
+      'export default {async fetch(r,env){const u=new URL(r.url);' +
       'if(u.hostname!=="localhost"||u.searchParams.get("bureau")!=="샘플")return new Response(null,{status:403});' +
       'if(u.pathname==="/api/v1/sample-sources"){' +
       'const number="' + number + '";' +
-      (historyOnly ? 'try{return Response.json({events:await examinationHistory(number)})}' +
-        'catch(e){return Response.json({error:e.code||"UNKNOWN"})}' : '') +
-      'const h=await examinationHistory(number);' +
-      'const sources=await examinationNotices(number,h.filter(e=>e.kind==="notice"));' +
-      'return Response.json(sources);}' +
+      (historyOnly
+        ? 'try{return Response.json({events:await examinationHistory(number,s=>paceNoticeCall(env.DB,s))})}' +
+          'catch(e){return Response.json({error:e.code||"UNKNOWN"})}'
+        : 'const h=await examinationHistory(number);' +
+          'const sources=await examinationNotices(number,h.filter(e=>e.kind==="notice"));' +
+          'return Response.json(sources);') + '}' +
       'if(u.pathname==="/api/v1/sample-crosscheck"){await noticeInterpreter()(await r.json());return Response.json({});}' +
       'return ({GET,POST,PUT})[r.method](r)}};'},
     plugins:[{name:'sample-sources',setup(b){
@@ -276,6 +286,20 @@ async function checkBatch(db,worker,examiner,req,setDay) {
   assert.deepEqual((await examiner(path)).assessment,fixed);
   assert.equal(callTimes.length-before,7);
 
+  // A second temporary failure leaves a confirmed grade untouched. A successful retry
+  // does not repeat the first read, and every read reserves a fresh slot.
+  dispatchFailures=2;
+  const original=callTimes.length;
+  assert.equal((await examiner(path,'POST',{},502)).code,'NOTICE_SERVER');
+  assert.equal(callTimes.length-original,3);
+  assert.deepEqual((await examiner(path)).assessment,fixed);
+  assert.equal((await stats()).total.full,1);
+  assert.equal((await worker(list)).items.length,0);
+  dispatchFailures=1;
+  assert.equal((await examiner(path,'POST',{})).assessment.grade,'full');
+  assert.equal(callTimes.length-original,3+6);
+  const afterRetries=callTimes.length;
+
   // A manually confirmed last decision must remain protected even with no post-request event.
   await setDay(dates[2]);
   await examiner(path,'POST',{});
@@ -284,7 +308,18 @@ async function checkBatch(db,worker,examiner,req,setDay) {
   assert.equal((await stats()).total.started,0);
   assert.equal((await stats()).waiting,0);
   assert.deepEqual(await post({...initial,lastChecked:manual.checked}),{outcome:'skipped'});
-  assert.equal(callTimes.length-before,14);
+  assert.equal(callTimes.length-afterRetries,7);
+
+  // A failed manual refresh must not erase a saved result or change the batch selection.
+  const saved=await examiner(path);
+  missingHistory=true;
+  const failure=await examiner(path,'POST',{},502);
+  missingHistory=false;
+  assert.equal(failure.code,'HISTORY_MISSING');
+  assert.ok(failure.requestId && !failure.error.includes(number));
+  assert.deepEqual(await examiner(path),saved);
+  assert.deepEqual(await examiner(path.replace('after','latest')),{assessment:manual,stale:false});
+  assert.equal((await worker(list)).items.length,0);
 
   // Different requests sharing the sample application exercise keyset pagination and shared pacing.
   await db.batch([
@@ -321,12 +356,14 @@ async function run(sandbox) {
   const examiner=client(sandbox), worker=client(sandbox);
   await examiner('/auth/login','POST',{sampleRole:'examiner'});
   if (historyOnly) {
+    await examiner('/requests'); // Initialize the temporary D1, including the shared rate limit.
     const {events,error}=await examiner('/sample-sources');
     if (error) {
       log('history error',clean(error));
       throw Error('History check failed');
     }
     assert.deepEqual([...cache.keys()],books.slice(0,2));
+    assert.ok(events.some(e=>e.kind==='notice'),'Missing notice from the public sample');
     assert.equal(new Set(events.map(e=>e.sendNumber)).size,events.length);
     log('PASS history',live ? 'live' : 'offline',JSON.stringify(events.map(e=>[e.kind,e.date])));
     return;

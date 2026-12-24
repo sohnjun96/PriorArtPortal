@@ -224,8 +224,53 @@ if (live) {
     const [one,two] = await provider.examinationNotices(application,eventsForTest.slice(1));
     assert.deepEqual([one.reasons,one.laws,one.attachments],['첫 문단\n둘째 문단\n추가 문단','특허법 제29조 제1항','인용발명 1: KR20190001234A']);
     assert.deepEqual([two.reasons,two.laws,two.attachments],['다음 통지','','']);
+    // Only the failed read is repeated and every attempt has to use the shared dispatcher.
+    const success = globalThis.fetch;
+    const historyOp = 'getBibliographyDetailInfoSearch', indexOp = 'bibliographicInfo';
+    async function checkRead(sequence, failures, expectedCode) {
+      const sent = [];
+      let scheduled = 0;
+      globalThis.fetch = async (url,options) => {
+        sent.push(url.pathname.split('/').pop());
+        const failure = failures.shift();
+        if (failure instanceof Error) throw failure;
+        return failure ?? success(url,options);
+      };
+      try {
+        const read = provider.examinationHistory(application,send=>{scheduled++;return send();});
+        if (expectedCode) {
+          await assert.rejects(read,e=>e.code===expectedCode && !e.message.includes('test-only-key'));
+        } else assert.deepEqual(await read,eventsForTest);
+        assert.deepEqual(sent,sequence);
+        assert.equal(scheduled,sent.length);
+      } finally { globalThis.fetch=success; }
+    }
+    const status = code => new Response('test-only-key',{status:code});
+    await checkRead([historyOp,historyOp,indexOp],[new TypeError('test-only-key')]);
+    await checkRead([historyOp,indexOp,indexOp],[null,status(503)]);
+    await checkRead([historyOp,historyOp,indexOp],[new Response('<response><header>')]);
+    await checkRead([historyOp,historyOp],[new Response(''),new Response('<bad')],'HISTORY_XML');
+    await checkRead([historyOp,historyOp],[new DOMException('test-only-key','TimeoutError'),
+      new DOMException('test-only-key','TimeoutError')],'HISTORY_TIMEOUT');
+    await checkRead([historyOp,indexOp,indexOp],[null,status(502),status(503)],'NOTICE_SERVER');
+    await checkRead([historyOp],[status(403)],'HISTORY_REJECTED');
+    await checkRead([historyOp,indexOp],[null,status(429)],'KIPRIS_RATE_LIMIT');
+    await checkRead([historyOp],[new Response('<response><header><resultCode>05</resultCode><resultMsg>test-only-key</resultMsg></header></response>')],'HISTORY_REJECTED');
+    const completeLegal = legal;
+    fields = summary.replace('10-2020-0093844','10-2020-9999999');
+    await assert.rejects(provider.examinationHistory(application),{code:'HISTORY_APPLICATION_UNVERIFIED'});
+    fields = summary;
+    legal = '';
+    await assert.rejects(provider.examinationHistory(application),{code:'HISTORY_MISSING'});
+    legal = '<legalStatusInfoArray><legalStatusInfo/></legalStatusInfoArray>';
+    await assert.rejects(provider.examinationHistory(application),{code:'HISTORY_MISSING'});
+    legal = completeLegal.replace('952026001234503','');
+    await assert.rejects(provider.examinationHistory(application),{code:'HISTORY_DISPATCH_INCOMPLETE'});
+    legal = completeLegal;
     notices.bibliographicInfo = notices.bibliographicInfo.replace('20260203','20260202');
-    await assert.rejects(provider.examinationHistory(application),err => err.status === 502);
+    await checkRead([historyOp,indexOp],[],'HISTORY_DISPATCH_CONFLICT');
+    notices.bibliographicInfo = notices.bibliographicInfo.replace(application,'1020200000000');
+    await checkRead([historyOp,indexOp],[],'NOTICE_DISPATCH_UNVERIFIED');
     notices.rejectDecisionInfo = notices.rejectDecisionInfo.replace(application,'1020200000000');
     await assert.rejects(provider.examinationNotices(application,[one.event]),err => err.status === 502);
     globalThis.fetch = async () => { throw Error('test-only-key'); };

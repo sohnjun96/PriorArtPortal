@@ -133,8 +133,9 @@ function AssessmentForm({bureau,path,mode,sample,change}:{
     </div>
     {loading && <p role="status">심사이력과 모델별 납품 문헌을 대조하고 있습니다.</p>}
     {current?.stale && <p role="status">납품본이 변경됐습니다. 최신 문헌으로 다시 평가해 주세요.</p>}
-    {(error || (!response && !!saved.error)) && <p className="pp-alert" role="alert">
-      {error || problem(saved.error)}{visible && ' 이전에 저장한 결과를 표시합니다.'}
+    {(error || (!response && !!saved.error)) && <p className="pp-alert pp-hint" role="alert">
+      {error || problem(saved.error)}
+      {visible && <><br />{timeText(data.checked)}에 저장한 평가를 유지했습니다.</>}
     </p>}
     <div aria-live="polite">{visible && !loading && <Outcome key={data.checked} data={data} />}</div>
   </div>;
