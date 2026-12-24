@@ -249,12 +249,14 @@ function updateCatalog(next:Policy, body:Body) {
       const model = value(item.model, 40);
       required(names.includes(model), '프롬프트를 적용할 AI 종류를 확인해 주세요.');
       required(item.selected === undefined || typeof item.selected === 'boolean', '프롬프트 선택 여부를 확인해 주세요.');
+      required(item.disabled === undefined || typeof item.disabled === 'boolean', '프롬프트 비활성화 여부를 확인해 주세요.');
       const content = item.content ?? '';
       required(typeof content === 'string' && content.length <= promptContentLimit && !content.includes('\0'),
         '프롬프트 본문의 형식이나 길이를 확인해 주세요.');
       return { model, modelVersion:value(item.modelVersion, 120), version:value(item.version, 80),
-        description:value(item.description, 1000, true), effectiveDate:item.effectiveDate === '' ? '' : day(item.effectiveDate),
-        ...(content.trim() && { content }), ...(item.selected && { selected: true }) };
+        description:value(item.description, 1000, true),
+        effectiveDate:item.effectiveDate === undefined || item.effectiveDate === '' ? '' : day(item.effectiveDate),
+        ...(content.trim() && { content }), ...(item.selected && { selected: true }), ...(item.disabled && { disabled: true }) };
     });
     const issue = promptConflict(next.prompts);
     required(!issue, issue);

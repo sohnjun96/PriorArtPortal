@@ -146,8 +146,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'stats': page = target && <Statistics key={scope} actor={actor} />; break;
       case 'models':
       case 'examiners':
-      case 'admin': page = target && <Administration key={target} actor={actor} section={view.page} go={go}
-        promptModel={view.page === 'models' ? view.promptModel : undefined} />; break;
+      case 'admin': page = target && <Administration key={target} actor={actor} section={view.page} go={go} />; break;
       case 'cases':
       case 'literature': page = target && <AdminRecords key={view.page + scope} section={view.page} admin={actor.role === 'admin'} />; break;
       case 'keys': page = target && <Accounts key={target} />; break;

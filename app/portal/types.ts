@@ -39,8 +39,7 @@ export type Rating = { citationId: string; rank: number; cited: boolean | null; 
 export type Evaluation = { resultVersionId: string; ratings: Rating[]; comment: string };
 export type AdminPage = 'admin' | 'examiners' | 'models' | 'cases' | 'literature';
 export type View =
-  | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'keys' | 'profile' | Exclude<AdminPage, 'models'> }
-  | { page: 'models'; promptModel?: string }
+  | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'keys' | 'profile' | AdminPage }
   | { page: 'read'; resultId: string; from: 'requests' | 'jobs'; title: string; job: Job; jobs?: Job[]; demo?: boolean }
   | { page: 'deliver'; job: Job; result?: Result };
 export type Go = (view: View) => void;

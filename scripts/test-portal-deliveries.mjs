@@ -6,16 +6,20 @@ import { Miniflare } from 'miniflare';
 import ts from 'typescript';
 import { deliverySql } from './portal-delivery-demo.mjs';
 
-// Run the table formatter against the same sample data as the API, without a browser.
-const reportSource = await readFile('app/portal/statistics-report.ts', 'utf8');
-const reportModule = ts.transpileModule(reportSource, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText;
-const report = {};
-runInThisContext('(function(require,exports){' + reportModule + '\n})')(id => {
+// Run the same prompt controls and report formatter as the portal, without a browser.
+async function loadModule(file, resolve) {
+  const compiled = ts.transpileModule(await readFile(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  runInThisContext('(function(require,exports){' + compiled + '\n})')(resolve, exports);
+  return exports;
+}
+const { setPromptActive } = await loadModule('app/lib/portal/prompts.ts');
+const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.equal(id, './common');
   return { modelText: String, numberText: String, timeText: String };
-}, report);
+});
 
 function checkReport(stats, items) {
   const screen = report.reportTables(stats, false, 'screen');
@@ -194,6 +198,7 @@ async function checkCatalog(admin, worker) {
     null, [null], [current, {...earlier, version:'V2'}], [current, {...earlier, effectiveDate:today}],
     [{...current, effectiveDate:'2025-02-29'}], [{...current, model:'unknown'}], [{...current, modelVersion:''}],
     [{...current,selected:true}, {...earlier,selected:true}], [{...current, selected:'false'}], [{...current, content:'a'.repeat(16001)}],
+    [{...current, selected:true, disabled:true}], [{...current, disabled:'false'}],
   ]) await admin(policyPath,'PUT',{...policy, prompts},400);
   const prompts = [scheduled, current, earlier, {...scheduled,model:second}, {...current,model:'Inactive'}];
   const saved = await frontier(policyPath,'PUT',{...policy, prompts, inactiveModels:['Inactive'], bureauLimit:2});
@@ -346,18 +351,34 @@ async function checkCatalog(admin, worker) {
   const draft = {...scheduled, effectiveDate:''};
   const secondPrompt = {...current, model:second};
   const reset = await admin(policyPath);
-  const pinned = await admin(policyPath,'PUT',{...reset,
-    prompts:[current,{...manual,selected:true},draft,{...secondPrompt, selected:true}]});
+  const catalog = [{...earlier, version:'v0'}, current, {...manual, effectiveDate:undefined},
+    draft, {...scheduled, version:'v4'}, {...secondPrompt, selected:true}];
+  const toggle = (policy, target, active) => frontier(policyPath,'PUT',{
+    version:policy.version, prompts:setPromptActive(policy.prompts, target, active),
+  });
+  const pinned = await toggle({...reset, prompts:catalog}, manual, true);
   assert.deepEqual(await admin(policyPath), pinned);
+  assert.equal(pinned.prompts.find(p => p.version === manual.version).effectiveDate, '');
   await admin(policyPath,'PUT',reset,409);
   const pinnedRequest = await submitRequest(admin,'10-2024-8100004');
   assert.deepEqual(pinnedRequest.jobs.map(j => j.prompt), [manual,secondPrompt]);
-  await admin(policyPath,'PUT',{...pinned,prompts:[current, draft, {...manual,selected:false}, {...scheduled,model:second}]});
+  const replaced = await toggle(pinned, current, true);
+  assert.deepEqual(replaced.prompts.filter(p => p.selected), [{...current, selected:true}, {...secondPrompt, selected:true}]);
+  const switched = await submitRequest(admin,'10-2024-8100006');
+  assert.deepEqual(switched.jobs.map(j => j.prompt), [current,secondPrompt]);
+  const disabled = await toggle(replaced, current, false);
+  assert.deepEqual(await admin(policyPath), disabled);
+  assert.deepEqual(disabled.prompts.filter(p => p.disabled).map(p => p.effectiveDate), [earlier.effectiveDate, today, scheduled.effectiveDate]);
+  const off = await submitRequest(admin,'10-2024-8100007');
+  assert.deepEqual(off.jobs.map(j => j.prompt), [undefined,secondPrompt], 'A dated version must not take over after deactivation');
+  assert.deepEqual((await worker('/jobs/' + switched.jobs[0].jobId)).prompt, current);
+  // Legacy clients can still explicitly restore date-based selection.
+  await admin(policyPath,'PUT',{...disabled,prompts:[current, draft, {...manual,selected:false}, {...scheduled,model:second}]});
   const automatic = await submitRequest(admin,'10-2024-8100005');
   assert.deepEqual(automatic.jobs.map(j => j.prompt), [current, undefined]);
   assert.deepEqual((await worker('/jobs/' + pinnedRequest.jobs[0].jobId)).prompt, manual);
   assert.equal((await admin(version + '&promptVersion=v1')).requests, 1);
-  console.log('Passed manual selections per model, unpinning, inactive drafts, authorization and historical prompt content.');
+  console.log('Passed prompt activation, replacement, deactivation, legacy dates and frozen job prompts across models.');
 
   // The request average is 25/8. Using the rounded first model average (3.33) would give 3.12.
   const scores = [[5,3,2],[5,4,2,2,2]];

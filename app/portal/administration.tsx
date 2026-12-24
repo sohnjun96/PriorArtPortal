@@ -1,36 +1,20 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { activePrompt, koreaDate, type ModelPrompt } from '@/app/lib/portal/prompts';
 import type { Policy } from '@/app/lib/portal/store';
 import { AdminDialog } from './admin-dialog';
 import { Examiners } from './admin-examiners';
 import { IntakeOverview, Limits } from './intake';
 import { NoticePanel } from './notice';
 import { BureauPicker, call, Heading, modelText, problem, useData, usePortal } from './common';
-import { historyFor, PromptVersions } from './prompt-versions';
+import { PromptVersions } from './prompt-versions';
 import { OperationsSummary } from './statistics';
 import type { Progress } from './statistics-report';
 import type { Actor, Go } from './types';
 
-const sections = { examiners: '심사관 관리', models: 'AI 모델과 프롬프트 버전 관리', admin: '운영 관리' } as const;
+const sections = { examiners: '심사관 관리', models: 'AI 모델과 프롬프트', admin: '운영 관리' } as const;
 type Section = keyof typeof sections;
 type PolicyProps = { policy: Policy; save: (next: Policy) => Promise<Policy>; target: string };
 type Model = { name: string; active: boolean };
-
-function PromptSummary({ entries, model }: { entries: ModelPrompt[]; model: Model }) {
-  const today = koreaDate();
-  const current = activePrompt(entries, model.name, today);
-  const upcoming = !current?.selected && entries.filter(p => p.effectiveDate > today).at(-1);
-  if (!entries.length) return <small className="pp-prompt-summary">프롬프트 미등록</small>;
-  return <span className="pp-prompt-summary">
-    {current && <>
-      <b>{current.modelVersion} · {current.version}</b>
-      <small>{current.selected ? '직접 선택' : '자동 적용 · ' + current.effectiveDate}</small>
-    </>}
-    {!current && !upcoming && <small>선택한 버전 없음</small>}
-    {upcoming && <small>예정 · {upcoming.modelVersion} · {upcoming.version} · {upcoming.effectiveDate}</small>}
-  </span>;
-}
 
 function ModelEditor({ policy, save, target, original, close }: PolicyProps & {
   original?: Model; close: () => void;
@@ -39,10 +23,7 @@ function ModelEditor({ policy, save, target, original, close }: PolicyProps & {
   const initial = original ? modelText(original.name) : '';
   const [text, setText] = useState(initial);
   const [active, setActive] = useState(original?.active ?? true);
-  const history = historyFor(policy, original?.name);
-  const selected = history.find(p => p.selected)?.version ?? '';
-  const [version, setVersion] = useState(selected);
-  const changed = text.trim() !== initial || active !== (original?.active ?? true) || version !== selected;
+  const changed = text.trim() !== initial || active !== (original?.active ?? true);
   // The default labels are capitalized for display. A status change must keep the API model value.
   const name = original && text.trim() === initial ? original.name : text.trim();
   const inactive = policy.inactiveModels ?? [];
@@ -63,21 +44,21 @@ function ModelEditor({ policy, save, target, original, close }: PolicyProps & {
       }
       return next;
     };
-    const remaining = (policy.prompts ?? []).filter(p => p.model !== original?.name);
-    return save({ ...policy, models: list(policy.models, true), inactiveModels: list(inactive, false),
-      prompts: remove ? remaining : [...remaining, ...history.map(p => ({ ...p, model: name, selected: p.version === version }))] });
+    const prompts = remove ? policy.prompts?.filter(p => p.model !== original?.name)
+      : policy.prompts?.map(p => p.model === original?.name ? { ...p, model: name } : p);
+    return save({ ...policy, models: list(policy.models, true), inactiveModels: list(inactive, false), prompts });
   }
-  return <AdminDialog title={target + ' · ' + (original ? initial + ' 수정' : 'AI 종류 추가')} close={close} changed={changed}
+  return <AdminDialog title={target + ' · ' + (original ? initial + ' 수정' : 'AI 모델 추가')} close={close} changed={changed}
     action={{
-      label: original ? '변경 저장' : 'AI 종류 추가', disabled: !changed || !name || !!error,
-      submit: () => update(false), success: target + ' AI 종류를 저장했습니다.',
+      label: original ? '변경 저장' : 'AI 모델 추가', disabled: !changed || !name || !!error,
+      submit: () => update(false), success: target + ' AI 모델을 저장했습니다.',
     }}
     secondary={original && !last ? {
-      label: 'AI 종류 삭제', danger: true, submit: () => update(true), success: 'AI 종류를 삭제했습니다.',
+      label: 'AI 모델 삭제', danger: true, submit: () => update(true), success: 'AI 모델을 삭제했습니다.',
       confirm: target + ' · ' + initial + '\nAI와 등록된 프롬프트 버전을 삭제할까요? 기존 의뢰와 보고서, 평가는 유지됩니다.',
     } : undefined}>
     <div className="pp-model-fields">
-      <label>AI 종류 이름
+      <label>AI 모델 이름
         <input required data-initial="" maxLength={40} autoComplete="off" value={text} disabled={busy}
           placeholder="예) Gemini" onChange={e => setText(e.target.value)} />
       </label>
@@ -87,19 +68,13 @@ function ModelEditor({ policy, save, target, original, close }: PolicyProps & {
         </select>
       </label>
     </div>
-    <label>프롬프트 버전
-      <select value={version} disabled={busy || !history.length} onChange={e => setVersion(e.target.value)}>
-        <option value="">{history.length ? '자동 선택 (적용일 기준)' : '등록된 버전 없음'}</option>
-        {history.map(p => <option key={p.version} value={p.version}>{p.version} · {p.modelVersion}</option>)}
-      </select>
-    </label>
     {error ? <p role="alert" className="pp-admin-warning">{error}</p>
       : original && initial !== text.trim() && active ? <p>새 의뢰부터 작업과 API의 모델 이름이 변경됩니다.</p>
       : !active && <p>새 의뢰에서 제외되며 기존 작업과 보고서는 유지됩니다.</p>}
   </AdminDialog>;
 }
 
-function Models({ go, ...props }: PolicyProps & { go: Go }) {
+function Models(props: PolicyProps) {
   const { policy, target } = props;
   const { busy } = usePortal();
   const [editing, edit] = useState<Model | 'new'>();
@@ -109,14 +84,13 @@ function Models({ go, ...props }: PolicyProps & { go: Go }) {
   ];
   return <section className="pp-admin-catalog">
     <header className="pp-head">
-      <h2>{target} AI 종류 <small>활성 {policy.models.length} / 전체 {entries.length}개</small></h2>
-      <button className="pp-primary" disabled={busy} aria-haspopup="dialog" onClick={() => edit('new')}>
-        <AppIcon name="plus" size={19} />AI 종류 추가
+      <h2>{target} AI 모델 종류 <small>활성 {policy.models.length} / 전체 {entries.length}개</small></h2>
+      <button className="pp-small" disabled={busy} aria-haspopup="dialog" onClick={() => edit('new')}>
+        <AppIcon name="plus" size={19} />AI 모델 추가
       </button>
     </header>
     <div className="pp-admin-models">
       {entries.map(item => {
-        const prompts = historyFor(policy, item.name);
         const label = modelText(item.name);
         return <article className="pp-admin-model" key={item.name} data-active={item.active} aria-label={label}>
           <button className="pp-model-edit" disabled={busy} aria-haspopup="dialog" aria-label={label + ' 수정'} onClick={() => edit(item)}>
@@ -124,11 +98,6 @@ function Models({ go, ...props }: PolicyProps & { go: Go }) {
               <span className="pp-admin-badge" data-role={item.active ? 'active' : 'inactive'}>{item.active ? '활성' : '비활성'}</span>
               <span>수정</span>
             </span>
-            <PromptSummary model={item} entries={prompts} />
-          </button>
-          <button className="pp-model-manage" disabled={busy} aria-label={label + ' 프롬프트 관리'}
-            onClick={() => go({ page: 'models', promptModel: item.name })}>
-            프롬프트 관리 <small>{prompts.length}개</small><AppIcon name="arrow-right" size={19} />
           </button>
         </article>;
       })}
@@ -137,38 +106,26 @@ function Models({ go, ...props }: PolicyProps & { go: Go }) {
   </section>;
 }
 
-function PolicyPanel({ target, section, go, promptModel, used }: { target: string; section: Section; go: Go; promptModel?: string; used?: number }) {
+function PolicyPanel({ target, section, used }: { target: string; section: Section; used?: number }) {
   const { revision, refresh } = usePortal();
+  const [filter, setFilter] = useState('');
   const path = '/admin/bureaus/' + encodeURIComponent(target) + '/policy';
   const { data, error } = useData<Policy>(target, path, revision);
   if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>;
   if (!data) return <div className="pp-wait" role="status">불러오는 중</div>;
   const save = (next: Policy) => call<Policy>(target, path, 'PUT', next);
-  if (promptModel) {
-    if (!data.models.includes(promptModel) && !data.inactiveModels?.includes(promptModel)) return <p role="alert">등록되지 않은 AI입니다.</p>;
-    return <PromptVersions model={promptModel} policy={data} save={save} />;
-  }
-  return section === 'models' ? <Models go={go} policy={data} target={target} save={save} />
-    : <Limits policy={data} target={target} used={used} />;
+  if (section !== 'models') return <Limits policy={data} target={target} used={used} />;
+  return <>
+    <Models policy={data} target={target} save={save} />
+    <PromptVersions policy={data} target={target} filter={filter} setFilter={setFilter}
+      save={prompts => call(target, path, 'PUT', { version: data.version, prompts })} />
+  </>;
 }
 
-export function Administration({ actor, go, section, promptModel }: { actor: Actor; go: Go; section: Section; promptModel?: string }) {
-  const { bureau: target, bureaus, revision, refresh, busy, discard } = usePortal();
+export function Administration({ actor, go, section }: { actor: Actor; go: Go; section: Section }) {
+  const { bureau: target, bureaus, revision, refresh, busy } = usePortal();
   const overview = section === 'admin' && actor.role === 'admin';
   const summary = useData<Progress>(target, section === 'admin' ? '/stats/monthly?summary=1' : '', revision);
-  if (promptModel) return <>
-    <Heading title={modelText(promptModel) + ' 프롬프트 관리'} info={target}>
-      <div className="pp-row">
-        <button className="pp-small" disabled={busy} onClick={() => go({ page: 'models' })}>
-          <AppIcon name="arrow-left" size={18} />AI 목록
-        </button>
-        <button className="pp-small" disabled={busy} onClick={() => { if (discard()) refresh(); }}>
-          <AppIcon name="refresh" size={18} />새로고침
-        </button>
-      </div>
-    </Heading>
-    <PolicyPanel key={promptModel} section="models" go={go} target={target} promptModel={promptModel} />
-  </>;
   return <>
     <Heading title={sections[section]}>
       <div className="pp-row">
@@ -180,7 +137,7 @@ export function Administration({ actor, go, section, promptModel }: { actor: Act
     </Heading>
     {section === 'examiners'
       ? <Examiners actor={actor} />
-      : overview ? <IntakeOverview /> : <PolicyPanel section={section} go={go} target={target} used={summary.data?.requests} />}
+      : overview ? <IntakeOverview /> : <PolicyPanel section={section} target={target} used={summary.data?.requests} />}
     {overview && bureaus.length > 1 && <div className="pp-row pp-intake-picker">
       <h2>심사국별 공지와 운영 현황</h2>
       <BureauPicker label="공지와 운영 현황을 볼 심사국" />

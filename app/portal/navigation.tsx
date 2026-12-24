@@ -26,7 +26,7 @@ function workMenu(canManage: boolean) {
     { page: 'cases', label: '의뢰 목록', icon: 'document-text' },
     { page: 'literature', label: 'AI 선행기술 목록', icon: 'book-open' },
     { page: 'examiners', label: '심사관 관리', icon: 'users' },
-    { page: 'models', label: 'AI 모델과 프롬프트 버전 관리', icon: 'cpu' },
+    { page: 'models', label: 'AI 모델과 프롬프트', icon: 'cpu' },
     { page: 'admin', label: '운영 관리', icon: 'shield-user' },
   );
   items.push({ page: 'profile', label: '내 정보', icon: 'user-circle' });
@@ -61,7 +61,7 @@ export default function Navigation({ actor, view, go, signOut }: {
       {links.map(item => <button key={item.page} className="pp-nav-item" data-section={item.page}
         aria-current={active === item.page ? 'page' : undefined} title={item.label} aria-label={item.label}
         onClick={() => { close(); go({ page: item.page }); }} disabled={busy}>
-        <AppIcon name={item.icon} size={21} />{item.page === 'models' ? 'AI 모델과 프롬프트' : item.label}
+        <AppIcon name={item.icon} size={21} />{item.label}
       </button>)}
     </div>;
   };
