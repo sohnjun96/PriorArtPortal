@@ -38,7 +38,7 @@ async function verifyPageStyles() {
     return result.text();
   }));
   for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown',
-    'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog',
+    'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog', 'pp-notice',
     'pp-stat-metrics', 'pp-api', 'pp-reader-stage', 'pp-import', 'pp-work-dialog',
     'pp-request-tabs', 'pp-request-search', 'pp-reader-progress', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
@@ -106,6 +106,30 @@ async function createUser(api, loginId = '연습-' + randomUUID().slice(0, 18), 
   assert.equal(actor.role, 'examiner');
   return actor.id;
 }
+async function checkNotices(pc) {
+  await client()('/notice', 'GET', undefined, 401);
+  await pc('/notice', 'GET', undefined, 403);
+  const original = await examiner('/notice');
+  const draft = { version: original.version, markdown: '**샘플** 공지' };
+  await examiner('/notice', 'PUT', draft, 403);
+  await pc('/notice', 'PUT', draft, 403);
+  await admin('/notice', 'PUT', { version: draft.version }, 400);
+  await admin('/notice', 'PUT', { ...draft, markdown: '가'.repeat(20_001) }, 400);
+  const posted = await frontier('/notice', 'PUT', draft);
+  assert.equal(posted.version, original.version + 1);
+  assert.equal(posted.markdown, draft.markdown);
+  assert.ok(Number.isFinite(Date.parse(posted.updatedAt)));
+  assert.deepEqual(await examiner('/notice'), posted);
+  await admin('/notice', 'PUT', draft, 409);
+  const edited = await admin('/notice', 'PUT', { version: posted.version, markdown: '수정 공지' });
+  assert.equal((await examiner('/notice')).markdown, '수정 공지');
+  const removed = await frontier('/notice', 'PUT', { version: edited.version, markdown: '' });
+  await admin('/notice', 'PUT', edited, 409);
+  assert.equal((await examiner('/notice')).markdown, '');
+  if (original.markdown) await admin('/notice', 'PUT', { version: removed.version, markdown: original.markdown });
+  console.log('Passed notice publication, editing, withdrawal, stale saves and role checks.');
+}
+
 async function checkRegistration() {
   const loginId = 'qa-' + randomUUID().slice(0, 18);
   const form = { loginId, sharedCode: 'sample', bureau, division };
@@ -475,6 +499,8 @@ try {
   await pc('/stats/monthly', 'GET', undefined, 403);
   await pc('/jobs');
   console.log('Passed session roles, single-use key display and API access controls.');
+  await checkNotices(pc);
+  assert.deepEqual(await admin(policyPath), saved);
 
   await examiner('/applications/lookup', 'POST', { applicationNumber: 'malformed' }, 400);
   await examiner('/applications/lookup', 'POST', { applicationNumber: '10-1020-2000938' }, 400);

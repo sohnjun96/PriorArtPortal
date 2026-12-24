@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import { NoticePanel } from './notice';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
 import { BureauPicker, call, dateText, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
@@ -154,6 +155,7 @@ export function Requests({ go, actor, filters, setFilters }: {
   const months = new Set([...(summary?.months ?? []), ...(month ? [month] : [])]);
   const filter = (patch: Partial<Filters>) => setFilters({ ...filters, stack: [], q: search, ...patch });
   return <>
+    <NoticePanel />
     <Heading title="내 의뢰">
       <div className="pp-row pp-request-tools">
         {actor.role === 'admin' && <ScopePicker />}

@@ -5,6 +5,7 @@ import { maxBureauLimit, maxExaminerLimit } from '@/app/lib/portal/quota';
 import type { Policy } from '@/app/lib/portal/store';
 import { AdminDialog } from './admin-dialog';
 import { Examiners } from './admin-examiners';
+import { NoticePanel } from './notice';
 import { BureauPicker, call, Heading, modelText, problem, useData, usePortal } from './common';
 import { historyFor, PromptVersions } from './prompt-versions';
 import { OperationsSummary } from './statistics';
@@ -242,6 +243,7 @@ export function Administration({ actor, go, section, promptModel }: { actor: Act
     {section === 'examiners'
       ? <Examiners actor={actor} />
       : <PolicyPanel section={section} go={go} target={target} used={summary.data?.requests} />}
+    {section === 'admin' && <NoticePanel manage />}
     {section === 'admin' && <OperationsSummary go={go} data={summary.data} error={summary.error} />}
   </>;
 }

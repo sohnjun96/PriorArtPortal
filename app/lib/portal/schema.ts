@@ -68,9 +68,15 @@ export const REQUEST_QUOTAS = [
   'CREATE INDEX IF NOT EXISTS portal_request_quota ON portal_requests(bureau,owner) WHERE cancelled IS NULL',
 ];
 
+export const BUREAU_NOTICES = [
+  `CREATE TABLE IF NOT EXISTS portal_notices (
+    bureau TEXT PRIMARY KEY, version INTEGER NOT NULL, markdown TEXT NOT NULL, updated TEXT NOT NULL
+  )`,
+];
+
 let initialized: Promise<void> | undefined;
 export async function initPortal(db: D1Database) {
-  initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS].map(sql => db.prepare(sql)))
+  initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS, ...BUREAU_NOTICES].map(sql => db.prepare(sql)))
     .then(() => undefined).catch(error => { initialized = undefined; throw error; });
   await initialized;
 }
