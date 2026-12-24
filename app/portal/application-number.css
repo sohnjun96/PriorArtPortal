@@ -1,5 +1,5 @@
 .pp .pp-number-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
-.pp .pp-number-form fieldset { width: min(100%, 272px); border: 0; padding: 0; }
+.pp .pp-number-form fieldset { width: min(100%, 300px); border: 0; padding: 0; }
 .pp .pp-number-form legend { margin-bottom: 8px !important; padding: 0 !important; }
 .pp .pp-number-form legend small { margin-left: 6px; }
 .pp .pp-number-parts {
@@ -13,14 +13,19 @@
 .pp .pp-number-parts .krds-input {
   width: 100%;
   min-width: 0;
-  height: var(--krds-size-height-8, 56px);
+  height: 50px;
   padding-inline: 6px;
   text-align: center;
+  color: var(--pp-text);
+  border: 1px solid var(--pp-field);
+  border-radius: 9px;
+  font-weight: 500;
+  font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
 .pp .pp-number-parts [aria-invalid="true"] { border-color: var(--krds-danger-60); }
 .pp .pp-number-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.pp .pp-number-actions button { min-height: var(--krds-size-height-8, 56px); }
+.pp .pp-number-actions button { min-height: 50px; }
 @container (max-width: 620px) {
   .pp .pp-number-actions { width: 100%; }
   .pp .pp-number-actions button { flex: 1 1 auto; min-height: 48px; padding-inline: 10px; }

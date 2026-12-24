@@ -4,22 +4,22 @@
 .pp .pp-api dl > div { display: grid; grid-template-columns: 136px minmax(0, 1fr); }
 .pp .pp-api dl > div + div { border-top: 1px solid var(--krds-gray-10); }
 .pp .pp-api :is(dt, dd) { padding: 11px 16px; }
-.pp .pp-api dt { background: var(--krds-gray-5); font-size: 15px; font-weight: 700; }
+.pp .pp-api dt { background: var(--pp-head); font-size: 15px; font-weight: 700; }
 .pp .pp-api dd small { display: inline-block; margin-inline-start: 6px; }
 .pp .pp-api code { font: 14px/1.6 Consolas, ui-monospace, monospace; color: #154c82; letter-spacing: 0; }
-.pp .pp-api-example { border: 1px solid var(--pp-line); border-radius: 8px; overflow: hidden; }
-.pp .pp-api-example .pp-head { padding: 7px 12px 7px 16px; background: var(--krds-gray-5); font-size: 15px; align-items: center; }
+.pp .pp-api-example { border: 1px solid var(--pp-line); border-radius: 12px; overflow: hidden; }
+.pp .pp-api-example .pp-head { padding: 7px 12px 7px 16px; background: var(--pp-head); font-size: 15px; align-items: center; }
 .pp .pp-api-example button.pp-small { min-height: 36px; font-size: 14px; padding: 6px 12px; border-color: var(--krds-gray-40); }
-.pp .pp-api-example pre { margin: 0; padding: 16px; overflow: auto; background: #142c46; white-space: pre; }
+.pp .pp-api-example pre { margin: 0; padding: 16px; overflow: auto; background: var(--pp-navy); white-space: pre; }
 .pp .pp-api-example pre:focus-visible { outline-offset: -3px; outline-color: #93c6ff; }
 .pp .pp-api-example code { color: #f1f6ff; }
-.pp .pp-api .pp-table { border: 1px solid var(--pp-line); border-radius: 8px; }
+.pp .pp-api .pp-table { border: 1px solid var(--pp-line); border-radius: 12px; }
 .pp .pp-api .pp-table table { table-layout: auto; }
 .pp .pp-api .pp-table :is(td, th) { text-align: left; padding: 13px 16px; white-space: nowrap; }
 .pp .pp-api .pp-table tbody th { background: inherit; color: var(--pp-ink); }
 .pp .pp-api .pp-table td:last-child { white-space: normal; min-width: 250px; }
 .pp .pp-api .pp-table tr:last-child > * { border-bottom: 0; }
-.pp .pp-api .pp-table tbody tr:hover { background: var(--krds-gray-5); }
+.pp .pp-api .pp-table tbody tr:hover { background: var(--pp-head); }
 .pp .pp-api [data-method] { display: inline-block; min-width: 52px; padding: 3px 6px; font-size: 13px; font-weight: 700; border-radius: 4px; text-align: center; background: var(--pp-light); color: var(--pp-blue); }
 .pp .pp-api [data-method="POST"] { color: #00634e; background: #e3f6ee; }
 .pp .pp-api [data-method="PUT"] { color: #764009; background: #fff0d8; }

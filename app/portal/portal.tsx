@@ -11,7 +11,7 @@ import { Accounts, Profile } from './management';
 import { Administration } from './administration';
 import { AdminRecords } from './admin-records';
 import { Statistics } from './statistics';
-import { Jobs, NewRequest, Requests } from './workspace';
+import { Jobs, NewRequest, Requests, initialFilters } from './workspace';
 import { Deliver } from './reports';
 import { Read } from './report-reader';
 
@@ -35,7 +35,9 @@ export default function Portal({ bureau }: { bureau: string }) {
   const actor = destination === '' ? identity : undefined;
   const [selection, setView] = useState<View>();
   const view = selection ?? defaultView(actor, bureau);
-  const [chosenScope, setScope] = useState<DataScope>('combined');
+  const [filters, setFilters] = useState(initialFilters);
+  const [chosenScope, chooseScope] = useState<DataScope>('combined');
+  const setScope = (scope: DataScope) => { chooseScope(scope); setFilters(initialFilters); };
   const scope = actor?.role === 'admin' ? chosenScope : 'real';
   const demo = view.page === 'read' ? view.demo : ['requests','stats','cases','literature'].includes(view.page) && scope === 'demo';
   const dataPrefix = actor?.role === 'admin' && demo ? '/admin/deliveries' : '';
@@ -57,6 +59,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   const go = (next: View) => {
     if (!discard()) return;
     if (next.page === 'lookup' && scope === 'demo') setScope('combined');
+    if (next.page === 'requests' && view.page !== 'read') setFilters(initialFilters);
     setNotice(undefined);
     setView(next);
     main.current?.focus({ preventScroll: true });
@@ -132,7 +135,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'literature': page = actor.role === 'admin' && <AdminRecords key={view.page + scope} section={view.page} />; break;
       case 'keys': page = <Accounts />; break;
       case 'profile': page = <Profile actor={actor} reload={reload} />; break;
-      default: page = <Requests key={scope} go={go} actor={actor} />;
+      default: page = <Requests key={scope + actor.id} go={go} actor={actor} filters={filters} setFilters={setFilters} />;
     }
   }
   return <PortalContext.Provider value={{ bureau, run, busy, revision, refresh, setDirty, discard, dataPrefix, scope, setScope }}>

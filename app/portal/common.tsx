@@ -32,7 +32,7 @@ export function problem(error: unknown) {
   return error instanceof Error && !(error instanceof TypeError) ? error.message : '연결을 확인한 뒤 다시 시도해 주세요.';
 }
 
-export function useData<T>(bureau: string, path: string, revision = 0): { data?: T; error?: unknown } {
+export function useData<T>(bureau: string, path: string, revision = 0): { data?: T; previous?: T; error?: unknown } {
   const id = [bureau, path, revision].join('/');
   const [response, setResponse] = useState<{ id: string; data?: T; error?: unknown }>();
   useEffect(() => {
@@ -45,7 +45,7 @@ export function useData<T>(bureau: string, path: string, revision = 0): { data?:
     });
     return () => { active = false; };
   }, [bureau, id, path]);
-  return response?.id === id ? response : {};
+  return response?.id === id ? response : { previous: response?.data };
 }
 
 export type Run = (action: () => Promise<void>, success?: string, onError?: (message: string) => void) => void;
@@ -108,6 +108,10 @@ export const timeText = (value?: string | null) => value ? new Date(value).toLoc
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul', hour12: false,
 }) : '—';
 
+const koreanDate = new Intl.DateTimeFormat('ko-KR', {
+  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Seoul',
+});
+export const dateText = (value: string) => koreanDate.format(new Date(value));
 export const numberText = (value: string) => value.replace(/^(\d{2})(\d{4})(\d{7})$/, '$1-$2-$3');
 export const modelText = (model: string) => model === 'chatgpt' ? 'ChatGPT' : model === 'claude' ? 'Claude' : model;
 const statusNames: Record<string, string> = {

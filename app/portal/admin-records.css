@@ -23,9 +23,9 @@
 .pp .pp-record-applied svg { flex: none; }
 .pp .pp-record-pages { margin-top: 16px; font-size: 15px; }
 .pp .pp-record-table {
-  --pad: clamp(12px, 1.8cqw, 24px);
+  --pad: clamp(14px, 2.5cqw, 27px);
   min-width: 0; overflow: clip;
-  background: white; border: 1px solid var(--pp-line); border-radius: 12px;
+  background: white; border: 1px solid var(--pp-line); border-radius: var(--pp-radius);
 }
 @media (min-width: 1024px) and (min-height: 600px) {
   .pp main.pp-inner:has(> .pp-record-heading) { display: flex; flex-direction: column; height: 100dvh; padding-bottom: 24px; }
@@ -35,10 +35,10 @@
   .pp .pp-record-table table thead th { top: 69px; }
 }
 .pp .pp-record-table table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
-.pp .pp-record-table :is(th,td) { text-align: left; padding: 9px 10px; font-size: 15px; vertical-align: middle; }
+.pp .pp-record-table :is(th,td) { text-align: left; padding: 14px 10px; font-size: 15px; vertical-align: middle; }
 .pp .pp-record-table thead th {
-  position: sticky; top: 0; z-index: 1; background: #f3f6fa; font-weight: 600; color: var(--krds-gray-70);
-  padding-block: 12px; border-bottom: 1px solid var(--pp-line); white-space: nowrap;
+  position: sticky; top: 0; z-index: 1; background: var(--pp-head); font-weight: 500; font-size: 14px; color: var(--pp-muted);
+  padding-block: 14px; border-bottom: 1px solid var(--pp-line); white-space: nowrap;
 }
 .pp .pp-record-table thead th:first-child { width: calc(154px + var(--pad)); }
 .pp .pp-record-table thead th:nth-child(3) { width: clamp(100px, 14cqw, 190px); }
@@ -57,13 +57,13 @@
 .pp .pp-record-table tr:is(:hover,:focus-within) button { text-decoration: underline; text-underline-offset: 4px; }
 .pp .pp-record-number, .pp .pp-record-meta { font-variant-numeric: tabular-nums; }
 .pp .pp-record-number { white-space: nowrap; }
-.pp .pp-record-table .pp-record-number button { min-height: 38px; font-size: 16px; }
+.pp .pp-record-table .pp-record-number button { min-height: 40px; font-size: 16px; font-weight: 500; color: var(--pp-text); }
 .pp .pp-record-title > span, .pp .pp-record-title button > span, .pp .pp-record-owner > span, .pp .pp-record-title small {
   display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pp .pp-record-title button { width: 100%; }
 .pp .pp-record-title small { font-size: 13px; letter-spacing: 0; }
-.pp .pp-record-table .pp-status { display: inline-block; white-space: nowrap; padding: 4px 9px; }
+.pp .pp-record-table .pp-status { padding-inline: 8px; }
 .pp .pp-record-score { display: inline-grid; grid-template-columns: 3em 2em; align-items: center; gap: 6px; font-size: 14px; color: var(--pp-muted); white-space: nowrap; }
 .pp .pp-record-score [data-cited=true] { color: #00634e; font-weight: 700; }
 .pp .pp-record-score b { color: var(--pp-ink); font-size: 15px; }
@@ -99,7 +99,7 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
 .pp .pp-case-job { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--pp-line); font-size: 15px; }
 .pp .pp-case-job > div { display: grid; gap: 5px; min-width: 0; flex: 1 1 260px; }
 .pp .pp-case-job strong { font-size: 17px; }
-.pp .pp-record-result { background: #f5f8fc; padding: 12px var(--inset); }
+.pp .pp-record-result { background: var(--pp-light); padding: 12px var(--inset); }
 .pp .pp-record-source {
   display: grid; gap: 4px; padding: 14px var(--inset); border-bottom: 1px solid var(--krds-gray-10);
   font-size: 14px; color: var(--pp-muted);

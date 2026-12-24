@@ -39,9 +39,12 @@ async function verifyPageStyles() {
   }));
   for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown',
     'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog',
-    'pp-stat-metrics', 'pp-api', 'pp-reader-stage', 'pp-import', 'pp-work-dialog']) {
+    'pp-stat-metrics', 'pp-api', 'pp-reader-stage', 'pp-import', 'pp-work-dialog',
+    'pp-request-tabs', 'pp-request-search', 'pp-reader-progress', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
   }
+  assert.ok(css.some(text => text.includes('Noto Sans KR Variable') && text.includes('noto-sans-kr-')),
+    'Missing bundled portal font');
   console.log('Passed initial Pages document and portal stylesheet checks.');
 }
 await verifyPageStyles();

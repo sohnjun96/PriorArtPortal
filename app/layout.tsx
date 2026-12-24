@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { ErrorToastProvider } from './components/error-toast';
 import 'krds-uiux/resources/css/component/output.css';
+import '@fontsource-variable/noto-sans-kr';
 import './globals.css';
 import './krds-foundation.css';
 // Pages must include these styles on the first response, before client hydration.

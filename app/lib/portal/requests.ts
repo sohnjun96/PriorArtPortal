@@ -107,11 +107,51 @@ export async function createRequest(c:Ctx) {
   });
 }
 
+// The tab totals use the same owner/demo scope as the list and ignore the page cursor.
+async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string, size:number) {
+  const q = value(c.query.get('q'), 120, true);
+  const number = q.replace(/[\s-]/g, '');
+  const month = c.query.get('month') || '';
+  const status = c.query.get('status') || '';
+  required(!month || /^\d{4}-(0[1-9]|1[0-2])$/.test(month), '의뢰월을 확인해 주세요.');
+  required(['', 'searching', 'waiting', 'evaluated', 'cancelled'].includes(status), '진행 상태를 확인해 주세요.');
+  const grouped = `WITH scoped AS (
+    SELECT id,created,cancelled,strftime('%Y-%m',created,'+9 hours') AS month,
+      (instr(lower(title),lower(?))>0 OR (?<>'' AND instr(replace(number,'-',''),?)>0)) AS matches
+    FROM portal_requests WHERE ${scope}
+  ), grouped AS (
+    SELECT s.id,s.created,s.month,s.matches,CASE
+      WHEN s.cancelled IS NOT NULL THEN 'cancelled'
+      WHEN COUNT(j.result_id)>COUNT(e.result_id) THEN 'waiting'
+      WHEN COUNT(j.id)>0 AND COUNT(j.id)=COUNT(e.result_id) THEN 'evaluated'
+      ELSE 'searching' END AS status
+    FROM scoped s LEFT JOIN portal_jobs j ON j.request_id=s.id
+    LEFT JOIN portal_evaluations e ON e.result_id=j.result_id GROUP BY s.id
+  )`;
+  const bindings = [q,number,number,...args];
+  const totals = await c.all<{month:string; status:'searching'|'waiting'|'evaluated'|'cancelled'; n:number}>(
+    grouped + ' SELECT month,status,SUM(matches) AS n FROM grouped GROUP BY month,status ORDER BY month DESC',...bindings);
+  const counts = {all:0, searching:0, waiting:0, evaluated:0, cancelled:0};
+  for (const row of totals) {
+    if (month && row.month !== month) continue;
+    counts[row.status] += row.n;
+    counts.all += row.n;
+  }
+  const rows = await c.all<RequestRow>(grouped + `
+    SELECT r.id,r.number,r.title,r.created,r.claim_id,r.bureau,r.division,r.reference_date,r.notes,r.targets,r.cancelled,
+      r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label
+    FROM grouped g JOIN portal_requests r ON r.id=g.id
+    WHERE g.matches AND (?='' OR g.month=?) AND (?='' OR g.status=?) AND (?='' OR g.created||g.id < ?)
+    ORDER BY g.created DESC,g.id DESC LIMIT ?`,...bindings,month,month,status,status,cursor,cursor,size+1);
+  return {rows,counts,months:[...new Set(totals.map(row => row.month))]};
+}
+
 export async function requests(c:Ctx, requestId?:string) {
   const size = pageSize(c), cursor = c.query.get('cursor') || '';
   const scope = c.demo ? 'bureau=?' : c.includeDemo ? '((owner=? AND bureau=?) OR bureau=?)' : 'owner=? AND bureau=?';
   const args = c.demo ? [c.bureau] : [c.actor.id, c.bureau, ...(c.includeDemo ? [c.demoBureau] : [])];
-  const rows = await c.all<RequestRow>(`SELECT id,number,title,created,claim_id,bureau,division,reference_date,notes,targets,cancelled,
+  const overview = !requestId && c.query.get('overview') === '1' ? await requestOverview(c,scope,args,cursor,size) : null;
+  const rows = overview?.rows ?? await c.all<RequestRow>(`SELECT id,number,title,created,claim_id,bureau,division,reference_date,notes,targets,cancelled,
     cpc,json_extract(claims,'$.versionLabel') AS version_label
     FROM portal_requests WHERE ${scope} AND (?='' OR id=?) AND (?='' OR created||id < ?)
     ORDER BY created DESC,id DESC LIMIT ?`,...args,requestId||'',requestId||'',cursor,cursor,size+1);
@@ -125,9 +165,10 @@ export async function requests(c:Ctx, requestId?:string) {
   });
   if (requestId) return items[0];
   const nextCursor = rows.length>size ? page[size-1].created + page[size-1].id : undefined;
-  if (c.demo) return { items, nextCursor };
+  const list = {items,nextCursor,...(overview && {counts:overview.counts,months:overview.months})};
+  if (c.demo) return list;
   const total = await c.first<{used:number}>('SELECT COUNT(*) AS used FROM portal_requests WHERE owner=? AND cancelled IS NULL',c.actor.id);
-  return {items,limit:(await c.policy()).limit,used:total?.used ?? 0,nextCursor};
+  return {...list,limit:(await c.policy()).limit,used:total?.used ?? 0};
 }
 
 export async function cancelRequest(c:Ctx, requestId:string) {

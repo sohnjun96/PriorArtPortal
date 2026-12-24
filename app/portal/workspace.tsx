@@ -1,7 +1,7 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import ApplicationNumberForm from './application-number';
-import { call, Data, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
+import { call, dateText, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, Lookup, RequestRow } from './types';
 
 export function NewRequest({ go }: { go: Go }) {
@@ -104,8 +104,8 @@ function Pager({ stack, update, next }: { stack: string[]; update: (value: strin
 type Case = RequestRow | Job;
 type Action = (job: Job, op: 'claim' | 'release' | 'failure' | 'retry' | 'recall', success: string, reason?: string) => void;
 
-function CaseRow({ item, state, open, openLabel, children }: {
-  item: Case; state: string; open?: () => void; openLabel?: string; children: ReactNode;
+function CaseRow({ item, state, open, details, children }: {
+  item: Case; state: string; open?: () => void; details?: () => void; children: ReactNode;
 }) {
   const { busy, scope } = usePortal();
   const number = numberText(item.applicationNumber);
@@ -115,14 +115,16 @@ function CaseRow({ item, state, open, openLabel, children }: {
     if (event.target.closest('button, a, dialog, input, select, textarea') || window.getSelection()?.type === 'Range') return;
     open();
   }}>
-    <th scope="row" className="pp-work-number">{open
-      ? <button className="pp-work-link" type="button" disabled={busy} onClick={open} title={openLabel}>{number}</button> : number}</th>
+    <th scope="row" className="pp-work-number">{details || open
+      ? <button className="pp-work-link" type="button" disabled={busy} onClick={details ?? open}
+          aria-haspopup={details ? 'dialog' : undefined} title={details && '의뢰 상세'} aria-label={details && number + ' 상세 보기'}>{number}</button> : number}</th>
     <td className="pp-work-title">{request
       ? <span className="pp-request-title" title={item.title}>
           {item.demo && scope !== 'demo' && <span className="pp-demo-label">데모</span>}{item.title}
         </span>
       : <>{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}</>}</td>
-    {!request && <td className="pp-work-summary">{modelText(item.model)}</td>}
+    {request ? <td className="pp-work-date"><time dateTime={item.requestedAt} title={timeText(item.requestedAt)}>{dateText(item.requestedAt)}</time></td>
+      : <td className="pp-work-summary">{modelText(item.model)}</td>}
     <td className="pp-work-state"><Status state={state} /></td>
     <td className="pp-work-action"><div>{children ?? '—'}</div></td>
   </tr>;
@@ -133,8 +135,8 @@ function WorkList({ requests = false, children }: { requests?: boolean; children
     <table aria-label={requests ? '내 의뢰 목록' : 'AI 검색 목록'}>
       <thead><tr>
         <th scope="col">출원번호</th><th scope="col">발명의 명칭</th>
-        {!requests && <th scope="col">AI 모델</th>}
-        <th scope="col">{requests ? '진행 상태' : '상태'}</th><th scope="col">{requests ? '상세' : '작업'}</th>
+        <th scope="col">{requests ? '의뢰일' : 'AI 모델'}</th>
+        <th scope="col">{requests ? '진행 상태' : '상태'}</th><th scope="col">{requests ? <span className="ui-sr-only">보기</span> : '작업'}</th>
       </tr></thead>
       <tbody>{children}</tbody>
     </table>
@@ -148,13 +150,13 @@ function openResult(go: Go, item: RequestRow, job: Job) {
 function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; showDetails: () => void }) {
   const { busy } = usePortal();
   const next = item.jobs.find(job => job.resultId && !job.evaluated) ?? item.jobs.find(job => job.resultId);
-  const state = item.state !== 'complete' ? item.state
-    : item.evaluationState === 'complete' ? 'evaluated' : item.evaluationState === 'partial' ? 'rating' : 'waiting';
-  return <CaseRow item={item} state={state} open={next ? () => openResult(go, item, next) : showDetails}
-    openLabel={next ? next.evaluated ? '결과 보기' : '결과 평가' : '의뢰 상세'}>
-    <button type="button" className="pp-case-info" disabled={busy} aria-haspopup="dialog" onClick={showDetails}
-      aria-label={numberText(item.applicationNumber) + ' 상세 보기'} title="의뢰 상세">
-      <AppIcon name="info-circle" size={20} />
+  const open = next ? () => openResult(go, item, next) : showDetails;
+  const state = item.state === 'cancelled' ? 'cancelled' : next && !next.evaluated ? 'waiting'
+    : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'in_progress' : item.state;
+  return <CaseRow item={item} state={state} open={open} details={showDetails}>
+    <button type="button" className="pp-case-open" disabled={busy} onClick={open} data-waiting={state === 'waiting'}
+      aria-haspopup={next ? undefined : 'dialog'}>
+      {next ? '결과 보기' : '상세 보기'}<span className="pp-chevron pp-chevron-right" aria-hidden="true" />
     </button>
   </CaseRow>;
 }
@@ -205,34 +207,85 @@ function RequestDetails({ item, go, close }: { item: RequestRow; go: Go; close: 
   </dialog>;
 }
 
-export function Requests({ go, actor }: { go: Go; actor: Actor }) {
-  const { busy, refresh, bureau, scope, dataPrefix } = usePortal();
+const tabs = [
+  ['all', '전체'], ['searching', '조사 중'], ['waiting', '평가 대기'], ['evaluated', '평가 완료'], ['cancelled', '취소'],
+] as const;
+type Tab = typeof tabs[number][0];
+type Filters = { tab: Tab; q: string; month: string; stack: string[] };
+export const initialFilters: Filters = { tab: 'all', q: '', month: '', stack: [] };
+type Overview = {
+  items: RequestRow[]; used?: number; limit?: number; nextCursor?: string;
+  counts: Record<Tab, number>; months: string[];
+};
+
+export function Requests({ go, actor, filters, setFilters }: {
+  go: Go; actor: Actor; filters: Filters; setFilters: (value: Filters) => void;
+}) {
+  const { busy, refresh, revision, bureau, scope, dataPrefix } = usePortal();
   const canRequest = actor.bureau === bureau || actor.role === 'admin';
   const [selected, setSelected] = useState<RequestRow>();
-  const [stack, update] = useState<string[]>([]);
-  const query = new URLSearchParams();
+  const { q, tab, month, stack } = filters;
+  const [search, setSearch] = useState(q);
+  useEffect(() => {
+    if (search === q) return;
+    const timer = setTimeout(() => setFilters({ ...filters, q: search, stack: [] }), 250);
+    return () => clearTimeout(timer);
+  }, [search, q, filters, setFilters]);
+  const query = new URLSearchParams({ overview: '1' });
   if (scope === 'combined') query.set('includeDemo', '1');
+  if (q.trim()) query.set('q', q.trim());
+  if (month) query.set('month', month);
+  if (tab !== 'all') query.set('status', tab);
   if (stack.length) query.set('cursor', stack.at(-1)!);
+  const { data, previous, error } = useData<Overview>(bureau, dataPrefix + '/requests?' + query, revision);
+  const summary = data ?? previous;
+  const months = new Set([...(summary?.months ?? []), ...(month ? [month] : [])]);
+  const filter = (patch: Partial<Filters>) => setFilters({ ...filters, stack: [], q: search, ...patch });
   return <>
     <Heading title="내 의뢰">
-      <div className="pp-row">
+      <div className="pp-row pp-request-tools">
         {actor.role === 'admin' && <ScopePicker />}
-        <button onClick={refresh} disabled={busy}><AppIcon name="refresh" />새로고침</button>
+        <button className="pp-request-refresh" onClick={refresh} aria-label="새로고침" title="새로고침" disabled={busy}>
+          <AppIcon name="refresh" size={19} />
+        </button>
+        {canRequest && summary?.limit !== undefined && summary.used !== undefined &&
+          <span className="pp-work-limit" title={'총 ' + summary.limit + '건'}>남은 의뢰 <strong>{Math.max(0, summary.limit - summary.used)}건</strong></span>}
         {canRequest ? <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
-          <AppIcon name="plus" />새 의뢰
+          <AppIcon name="plus" size={20} />새 의뢰
         </button> : <a className="pp-text" href={'/' + encodeURIComponent(actor.bureau) + '/portal'}>소속 심사국으로 이동</a>}
       </div>
     </Heading>
-    <Data<{ items: RequestRow[]; used?: number; limit?: number; nextCursor?: string }> path={dataPrefix + '/requests' + (query.size ? '?' + query : '')}>
-      {data => <>
-        {canRequest && data.limit !== undefined && data.used !== undefined &&
-          <div className="pp-work-limit">남은 의뢰 <strong>{Math.max(0, data.limit - data.used)}건</strong> / 총 {data.limit}건</div>}
-        {data.items.length ? <WorkList requests>{data.items.map(item =>
-          <RequestItem key={item.requestId} item={item} go={go} showDetails={() => setSelected(item)} />)}</WorkList>
-          : <Empty>의뢰 내역이 없습니다.</Empty>}
-        <Pager stack={stack} update={update} next={data.nextCursor} />
-      </>}
-    </Data>
+    <div className="pp-requests">
+      <div className="pp-request-bar">
+        <div className="pp-request-tabs" role="group" aria-label="진행 상태">
+          {tabs.map(([value, label]) => (value !== 'cancelled' || tab === value || !!summary?.counts.cancelled) &&
+            <button key={value} type="button" disabled={busy} aria-pressed={tab === value} onClick={() => filter({ tab: value })}>
+              {label} <span>{summary?.counts[value] ?? '–'}</span>
+            </button>)}
+        </div>
+        <div className="pp-request-search">
+          <label><AppIcon name="search" size={19} />
+            <input type="search" aria-label="출원번호 또는 발명의 명칭" placeholder="출원번호 또는 발명의 명칭"
+              maxLength={120} value={search} onChange={e => setSearch(e.target.value)} />
+          </label>
+          <label><AppIcon name="calendar" size={18} />
+            <select aria-label="의뢰월" value={month} onChange={e => filter({ month: e.target.value })}>
+              <option value="">전체 기간</option>
+              {Array.from(months, value => <option key={value} value={value}>{value.slice(0,4)}년 {Number(value.slice(5))}월</option>)}
+            </select>
+            <span className="pp-chevron" aria-hidden="true" />
+          </label>
+        </div>
+      </div>
+      <div aria-busy={!data && !error}>
+        {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
+          : !data ? <div role="status" className="pp-wait">불러오는 중</div>
+          : data.items.length ? <WorkList requests>{data.items.map(item =>
+            <RequestItem key={item.requestId} item={item} go={go} showDetails={() => setSelected(item)} />)}</WorkList>
+          : <Empty>{q || month || tab !== 'all' ? '조건에 맞는 의뢰가 없습니다.' : '의뢰 내역이 없습니다.'}</Empty>}
+      </div>
+    </div>
+    {data && <Pager stack={stack} update={stack => { setFilters({ ...filters, stack }); window.scrollTo(0, 0); }} next={data.nextCursor} />}
     {selected && <RequestDetails item={selected} go={go} close={() => setSelected(undefined)} />}
   </>;
 }

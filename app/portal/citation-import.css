@@ -1,9 +1,10 @@
-.pp .pp-delivery-list { border: 1px solid var(--pp-line); border-radius: 10px; overflow: hidden; }
+.pp .pp-delivery-list { border: 1px solid var(--pp-line); border-radius: 12px; overflow: hidden; }
 .pp .pp-delivery-list table { width: 100%; table-layout: auto; border-collapse: collapse; font-size: 16px; }
 .pp .pp-delivery-list :is(th,td) { padding: 11px 14px; vertical-align: middle; text-align: center; }
-.pp .pp-delivery-list thead { background: #f2f6fa; }
-.pp .pp-delivery-list thead th { color: var(--krds-gray-70); font-size: 15px; font-weight: 600; }
-.pp .pp-delivery-list tbody tr { border-top: 1px solid var(--pp-line); }
+.pp .pp-delivery-list thead { background: var(--pp-head); }
+.pp .pp-delivery-list thead th { color: var(--pp-muted); font-size: 14px; font-weight: 500; }
+.pp .pp-delivery-list tbody tr { border-top: 1px solid var(--pp-soft); }
+.pp .pp-delivery-list tbody tr:is(:hover,:focus-within) { background: var(--pp-light); }
 .pp .pp-delivery-list tbody th { font-weight: 500; }
 .pp .pp-delivery-list tr > :not(:nth-child(3)) { white-space: nowrap; width: 1%; }
 .pp .pp-delivery-list tr > :nth-child(3) { text-align: left; white-space: normal; overflow-wrap: anywhere; }
@@ -98,7 +99,7 @@ body:has(.pp .pp-result-edit[open]) { overflow: hidden; }
   font: 14px/1.65 Consolas, monospace;
   white-space: pre-wrap;
   resize: none;
-  background: #f8fafc;
+  background: var(--pp-head);
   color: var(--pp-ink);
 }
 .pp .pp-import-grid textarea[aria-invalid=true] { border-color: #b43230; }

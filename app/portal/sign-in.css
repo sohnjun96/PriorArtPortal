@@ -5,7 +5,7 @@
   grid-template-columns: minmax(0, 1fr);
   padding-block: clamp(32px, 6vh, 72px);
 }
-.pp-guest .pp-welcome { width: min(100%, 552px); }
+.pp-guest .pp-welcome { width: min(100%, 512px); }
 .pp-guest .pp-service {
   display: flex;
   justify-content: center;
@@ -16,15 +16,20 @@
   letter-spacing: -.04em;
 }
 .pp-guest .pp-login {
-  gap: 28px;
-  padding: 40px 48px 44px;
+  gap: 26px;
+  padding: 36px 40px 40px;
   background: white;
   border: 1px solid var(--pp-line);
   border-radius: 16px;
   box-shadow: 0 6px 24px rgb(5 28 60 / 5%);
 }
+.pp-guest .pp-brand-mark { width: 46px; height: 46px; border-radius: 13px; }
+.pp-guest .pp-login :is(.krds-btn,.krds-input,.krds-form-select) { border-radius: 9px; }
+.pp-guest .pp-login :is(.krds-input,.krds-form-select,.tertiary) { border-color: var(--pp-field); color: var(--pp-text); }
+.pp-guest .pp-login .primary:enabled { color: white; background: var(--pp-primary); border-color: var(--pp-primary); }
+.pp-guest .pp-login .primary:enabled:hover { background: var(--pp-blue); }
 .pp-guest .pp-head { align-items: center; gap: 8px; }
-.pp-guest .pp-login h2 { font-size: 32px; }
+.pp-guest .pp-login h2 { font-size: 26px; }
 .pp-guest .pp-text { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 15px; }
 .pp-guest .pp-sample { margin: -14px 0 -4px; }
 .pp-guest .fieldset { align-items: stretch; gap: 24px; }
