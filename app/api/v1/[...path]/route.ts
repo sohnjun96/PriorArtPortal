@@ -4,7 +4,6 @@ import { object, PortalError, required } from '@/app/lib/portal/common';
 import { initPortal } from '@/app/lib/portal/schema';
 import { context, notFound } from '@/app/lib/portal/store';
 import { lookup, createRequest, requests, cancelRequest, policyEndpoint, bureauIntake } from '@/app/lib/portal/requests';
-import { modelStatus, setModelStatus } from '@/app/lib/portal/model-status';
 import { changeJob, jobRoute, listJobs } from '@/app/lib/portal/jobs';
 import { deliver, resultRoute } from '@/app/lib/portal/results';
 import { monthlyStats } from '@/app/lib/portal/stats';
@@ -79,12 +78,10 @@ async function route(request:Request) {
   if (method==='GET' && path==='/stats/monthly') return monthlyStats(c);
   if (scope==='admin') {
     if (method==='GET' && path==='/admin/intake') return bureauIntake(c);
-    if (method==='GET' && path==='/admin/model-status') return modelStatus(c);
     if (resource==='jobs' && action && (extra==='retry' || extra==='recall') && method==='POST') return changeJob(c,action,extra);
-    if (resource==='bureaus' && action && (extra==='policy' || extra==='model-status')) {
+    if (resource==='bureaus' && action && extra==='policy' && ['GET','PUT'].includes(method)) {
       c.allow(action===encodeURIComponent(bureau) || action===bureau);
-      if (extra==='policy' && ['GET','PUT'].includes(method)) return policyEndpoint(c);
-      if (extra==='model-status' && method==='PUT') return setModelStatus(c);
+      return policyEndpoint(c);
     }
   }
   if (extra) throw notFound();

@@ -4,7 +4,6 @@ import type { Policy } from '@/app/lib/portal/store';
 import { AdminDialog } from './admin-dialog';
 import { Examiners } from './admin-examiners';
 import { IntakeOverview, Limits } from './intake';
-import { ModelOverview } from './model-overview';
 import { NoticePanel } from './notice';
 import { BureauPicker, call, Heading, modelText, problem, useData, usePortal } from './common';
 import { PromptVersions } from './prompt-versions';
@@ -126,24 +125,16 @@ function PolicyPanel({ target, section, used }: { target: string; section: Secti
 export function Administration({ actor, go, section }: { actor: Actor; go: Go; section: Section }) {
   const { bureau: target, bureaus, revision, refresh, busy } = usePortal();
   const overview = section === 'admin' && actor.role === 'admin';
-  const showModels = section === 'models' && actor.role === 'admin';
   const summary = useData<Progress>(target, section === 'admin' ? '/stats/monthly?summary=1' : '', revision);
   return <>
     <Heading title={sections[section]}>
       <div className="pp-row">
-        {actor.role !== 'admin' && <BureauPicker label="적용 심사국" />}
+        {(section === 'models' || actor.role !== 'admin') && <BureauPicker label="적용 심사국" />}
         <button type="button" className="pp-small" disabled={busy} onClick={refresh}>
           <AppIcon name="refresh" size={18} />새로고침
         </button>
       </div>
     </Heading>
-    {showModels && <>
-      <ModelOverview />
-      {bureaus.length > 1 && <div className="pp-row pp-intake-picker">
-        <h2>심사국별 모델과 프롬프트 설정</h2>
-        <BureauPicker label="모델과 프롬프트를 설정할 심사국" />
-      </div>}
-    </>}
     {section === 'examiners'
       ? <Examiners actor={actor} />
       : overview ? <IntakeOverview /> : <PolicyPanel section={section} target={target} used={summary.data?.requests} />}

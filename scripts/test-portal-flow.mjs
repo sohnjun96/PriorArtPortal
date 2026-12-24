@@ -9,7 +9,6 @@ assert.ok(base.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].inclu
 const bureau = '샘플';
 const division = '샘플심사과';
 const policyPath = '/admin/bureaus/' + encodeURIComponent(bureau) + '/policy';
-const modelStatusPath = '/admin/bureaus/' + encodeURIComponent(bureau) + '/model-status';
 const success = [200, 201, 204];
 
 // vinext's development server injects client CSS dynamically. The built Pages
@@ -197,7 +196,6 @@ async function checkModelPolicy(policy, previous, pc) {
   let current = await frontier(policyPath, 'PUT', { ...policy, models, inactiveModels: policy.models });
   try {
     assert.deepEqual(current.inactiveModels, policy.models);
-    await admin(modelStatusPath, 'PUT', { version: current.version, model: policy.models[0], active: true }, 400);
     assert.deepEqual(await admin(policyPath), current);
     await admin(policyPath, 'PUT', policy, 409);
     const maxCitations = policy.maxCitations === 1 ? 2 : 1;
@@ -221,63 +219,6 @@ async function checkModelPolicy(policy, previous, pc) {
     assert.deepEqual(await admin(policyPath), restored);
   }
   console.log('Passed bureau manager catalog, operating limits, duplicate names and unchanged historical jobs.');
-}
-
-async function checkModelStatus(pc) {
-  const original = await admin(policyPath);
-  const model = 'Sample-A', peer = 'Sample-B';
-  const dated = { model, version: 'v1', modelVersion: 'one', effectiveDate: '2020-01-01',
-    description: '샘플 설명', content: '상태 목록에 노출하지 않을 본문' };
-  const draft = { ...dated, version: 'v2', modelVersion: 'two', effectiveDate: '' };
-  const otherModel = { ...dated, model: peer, selected: true };
-  const seeded = await frontier(policyPath, 'PUT', { ...original, models: [model, peer], inactiveModels: [],
-    limit: 17, bureauLimit: 500, requestsPaused: true, prompts: [dated, draft, otherModel] });
-  let version = seeded.version;
-  const overview = '/admin/model-status';
-  async function check(active, selected, change) {
-    const updated = change && await admin(modelStatusPath, 'PUT', { version, model, ...change });
-    if (updated) version++;
-    const result = await admin(overview);
-    if (updated) assert.deepEqual(result, { items: [updated] });
-    // Compare the entire response, including the absence of prompt content and descriptions.
-    const [row] = result.items;
-    row.models.sort((a, b) => a.name.localeCompare(b.name));
-    row.models[0].prompts.sort((a, b) => a.version.localeCompare(b.version));
-    assert.deepEqual(result, { items: [{ bureau, version, models: [
-      { name: model, active, prompts: [
-        { version: 'v1', modelVersion: 'one', active: selected === 'v1' },
-        { version: 'v2', modelVersion: 'two', active: selected === 'v2' },
-      ] },
-      { name: peer, active: true, prompts: [{ version: 'v1', modelVersion: 'one', active: true }] },
-    ] }] });
-  }
-  try {
-    const disable = { version, model, active: false };
-    for (const api of [examiner, frontier, pc]) {
-      await api(overview, 'GET', undefined, 403);
-      await api(modelStatusPath, 'PUT', disable, 403);
-    }
-    await admin('/admin/bureaus/' + encodeURIComponent('가상국') + '/model-status', 'PUT', disable, 403);
-    for (const patch of [{ model: 'Missing' }, { promptVersion: 'unknown' }, { active: 'false' }])
-      await admin(modelStatusPath, 'PUT', { ...disable, ...patch }, 400);
-    await check(true, 'v1');
-    // Turning off an already inactive prompt must leave the active version alone.
-    assert.equal((await admin(modelStatusPath, 'PUT', { ...disable, promptVersion: 'v2' })).version, version);
-    await check(false, 'v1', { active: false });
-    await admin(modelStatusPath, 'PUT', { ...disable, active: true }, 409);
-    await admin(modelStatusPath, 'PUT', { version, model: peer, active: false }, 400);
-    await check(true, 'v1', { active: true });
-    await check(true, 'v2', { active: true, promptVersion: 'v2' });
-    await check(true, null, { active: false, promptVersion: 'v2' });
-    const saved = await frontier(policyPath);
-    assert.deepEqual({ ...saved, models: saved.models.toSorted() }, { ...seeded, version,
-      prompts: [{ ...dated, disabled: true }, draft, otherModel] });
-  } finally {
-    const restored = await admin(policyPath, 'PUT', { ...original, version,
-      inactiveModels: original.inactiveModels ?? [], prompts: original.prompts ?? [] });
-    assert.deepEqual(restored, { ...original, version: version + 1 });
-  }
-  console.log('Passed administrator-only model and prompt status, version conflicts, model limits and policy retention.');
 }
 
 async function checkLastSlot(limit) {
@@ -554,11 +495,7 @@ try {
   assert.ok(!('leaseMinutes' in policy));
   assert.equal(policy.bureauLimit, null);
   assert.equal(policy.requestsPaused, false);
-  if (policy.version === 0) {
-    assert.equal(policy.limit, 4);
-    const models = policy.models.map(name => ({ name, active: true, prompts: [] }));
-    assert.deepEqual(await admin('/admin/model-status'), { items: [{ bureau, version: 0, models }] });
-  }
+  if (policy.version === 0) assert.equal(policy.limit, 4);
   const before = await admin('/stats/monthly');
   await intakeRow(policy, before.requests);
   await admin(policyPath, 'PUT', { version: policy.version }, 400);
@@ -610,7 +547,6 @@ try {
   await examiner('/requests', 'POST', inputs, 409);
   assert.deepEqual(request.jobs.map(job => job.model).sort(), [...policy.models].sort());
   await checkModelPolicy(saved, request, pc);
-  await checkModelStatus(pc);
   // The dropdown covers the entire bureau even on a filtered page. Keep the default API response unchanged.
   const firstModel = policy.models[0];
   const jobsPage = await pc('/jobs?includeModels=1&limit=1&model=' + encodeURIComponent(firstModel));

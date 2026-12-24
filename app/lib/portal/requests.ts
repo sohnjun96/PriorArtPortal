@@ -264,28 +264,21 @@ function updateCatalog(next:Policy, body:Body) {
 }
 
 export async function policyEndpoint(c:Ctx) {
-  if (c.method === 'PUT') return updatePolicy(c, () => c.body);
-  c.allow(c.manager);
-  return c.policy({ includeInactive: true });
-}
-
-export async function updatePolicy(c:Ctx, changes:(current:Policy) => Body | null) {
   c.allow(c.manager);
   const current = await c.policy({ includeInactive: true });
+  if (c.method === 'GET') return current;
+  const {limit = current.limit, bureauLimit = current.bureauLimit, requestsPaused = current.requestsPaused} = c.body;
   const version = integer(c.body.version,0,Number.MAX_SAFE_INTEGER-1);
   const stale = '심사국 설정이 변경되었습니다. 새로고침한 뒤 다시 저장해 주세요.';
   if (version !== current.version) throw conflict(stale);
-  const body = changes(current);
-  if (!body) return current;
-  const {limit = current.limit, bureauLimit = current.bureauLimit, requestsPaused = current.requestsPaused} = body;
-  const catalog = ['models','inactiveModels','prompts'].some(key => body[key] !== undefined);
-  required(catalog || ['limit','bureauLimit','requestsPaused'].some(key => body[key] !== undefined),
+  const catalog = ['models','inactiveModels','prompts'].some(key => c.body[key] !== undefined);
+  required(catalog || ['limit','bureauLimit','requestsPaused'].some(key => c.body[key] !== undefined),
     '변경할 심사국 설정을 지정해 주세요.');
   required(typeof requestsPaused === 'boolean', '의뢰 접수 상태를 확인해 주세요.');
   const next: Policy = {...current,limit:integer(limit,1,maxExaminerLimit),
     bureauLimit:bureauLimit === null ? null : integer(bureauLimit,1,maxBureauLimit), requestsPaused,
     version:version+1};
-  if (catalog) updateCatalog(next, body);
+  if (catalog) updateCatalog(next, c.body);
   await c.commit([
     c.sql(`INSERT INTO portal_policies VALUES(?,?,?) ON CONFLICT(bureau) DO UPDATE SET
       policy=excluded.policy,version=excluded.version WHERE portal_policies.version=?`,c.bureau,next.version,JSON.stringify(next),current.version),
