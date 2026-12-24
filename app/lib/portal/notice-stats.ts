@@ -1,5 +1,5 @@
 import { integer, value } from './common';
-import { decided, historyJoins, started } from './notice-checks';
+import { decided, historyJoins, retryable, started } from './notice-checks';
 import { deliveryRevisionSql, type Ctx } from './store';
 
 export type NoticeCounts = {
@@ -27,7 +27,7 @@ function scoredRequests(singleModel:boolean) {
     SELECT DISTINCT request_id AS id,created FROM jobs WHERE result_id IS NOT NULL
   ), evidence AS MATERIALIZED (
     SELECT r.id, (a.request_id IS NOT NULL OR l.request_id IS NOT NULL) AS checked,
-      ${started} AS started, ${decided} AS decided,
+      ${started} AS started, ${decided} AS decided, ${retryable} AS retryable,
       CASE WHEN a.request_id IS NOT NULL THEN a.delivery_revision=${deliveryRevisionSql} END AS current_delivery,
       json_extract(a.assessment,'$.grade') AS combined_grade,
       json_extract(a.assessment,'$.novelty') AS combined_novelty,
@@ -52,7 +52,7 @@ function scoredRequests(singleModel:boolean) {
     ${singleModel ? 'SELECT id,NULL,grade,novelty,first_match FROM by_model'
       : 'SELECT id,NULL,combined_grade,combined_novelty,json_array_length(first_models)>0 FROM evidence'}
   ), scored AS (
-    SELECT g.id,g.model,e.checked,e.started,e.decided,e.current_delivery,e.basis,
+    SELECT g.id,g.model,e.checked,e.started,e.decided,e.retryable,e.current_delivery,e.basis,
       CASE WHEN e.current_delivery THEN g.grade END AS grade, e.current_delivery AND g.novelty AS novelty,
       e.current_delivery AND (g.novelty OR g.first_match) AS primary_match
     FROM grades g JOIN evidence e ON e.id=g.id
@@ -63,6 +63,7 @@ const unresolved = "started AND coalesce(grade,'') NOT IN ('full','partial','non
 export function noticeStatsSql(singleModel:boolean) {
   return scoredRequests(singleModel) + `SELECT model,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
     COUNT(*) FILTER (WHERE checked AND NOT started AND NOT decided) AS waiting,
+    COUNT(*) FILTER (WHERE started AND retryable) AS retryable,
     COUNT(*) FILTER (WHERE started AND grade='full') AS full,
     COUNT(*) FILTER (WHERE started AND grade='full' AND basis='grant') AS directGrant,
     COUNT(*) FILTER (WHERE started AND grade='full' AND basis='noInventive') AS noInventive,

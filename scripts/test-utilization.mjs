@@ -16,7 +16,8 @@ function load(name, dependencies = {}) {
 
 const scoring = load('utilization');
 const {selectHistory,evaluate,patentNumber} = scoring;
-const {analyzeNotice} = load('notice-analysis',{'./utilization':scoring});
+const analysis = load('notice-analysis',{'./utilization':scoring});
+const {analyzeNotice} = analysis;
 const {sampleHistory} = load('assessment-sample');
 const requested = '2026-02-10';
 const patent = {kind:'patent',name:'KR20190001234A',rank:1};
@@ -68,6 +69,8 @@ assert.equal(patentNumber('미국 특허출원공개공보 US2009/0178295호'),'
 assert.equal(patentNumber('미국 특허출원공개공보 US2011/0203131호'),'US20110203131');
 assert.equal(patentNumber('국제공개공보 WO2018/015214'),'WO2018015214');
 assert.equal(patentNumber('한국 등록특허공보 제KR10-2345678호'),'KR2345678B');
+assert.equal(patentNumber('공개특허공보 제10-2019-0001234호 (A)'),patentNumber('KR20190001234A1'));
+assert.equal(patentNumber('미국 특허출원공개공보 US 2016/0099987 A1호'),patentNumber('US20160099987A1'));
 assert.equal(patentNumber('미국 특허출원공개공보 JP2009/0178295호'),'');
 assert.equal(patentNumber('일본 공개특허공보 특개평06-279311호'),patentNumber('JPH6279311'));
 assert.notEqual(patentNumber('EP0001234A1'),patentNumber('EP0001234B1'));
@@ -90,6 +93,44 @@ assert.equal(cross.grade,'full');
 assert.equal(cross.novelty,false);
 assert.deepEqual(cross.models.map(m => m.grade),['partial','partial']);
 assert.equal(evaluate(plan,[a],[delivered('empty')]).grade,'none');
+// An attachment index is not an invention number. Test reversed order, body-only
+// definitions, explicit lists, abbreviated ranges and incomplete extractions.
+const kr='대한민국 공개특허공보 제10-2019-0001234호';
+const jp='일본 공개특허공보 특개2020-000123호';
+const definition='인용발명 1 : '+kr+'\n인용발명 2 : '+jp+'\n';
+const usage='인용발명 1 및 2로부터 쉽게 발명할 수 있습니다.';
+const body={...s,reasons:definition+usage,attachments:'첨부 1. '+jp+' 1부.\n첨부 2. '+kr+'(2019.03.12.) 1부. 끝.'};
+let calls=0;
+const interpreter=async()=>{ calls++; return {kind:'review',findings:[]}; };
+for (const source of [body,{...body,attachments:''},{...body,attachments:'해당 없음'},
+  ...['1, 2','1 및 2','1과 2','1 내지 2','1 ~ 2','1부터 인용발명 2까지'].map(range=>
+    ({...s,reasons:'인용발명 '+range+'에 따라 진보성이 부정됩니다.'}))]) {
+  const notice=await analyzeNotice(source,interpreter);
+  assert.equal(notice.method,'rules');
+  const result=evaluate(plan,[notice],deliveries);
+  assert.equal(result.grade,'full');
+  assert.deepEqual(result.notices[0].findings.map(f=>[f.label,f.key]),[['인용발명 1','KR20190001234A'],['인용발명 2','JP2020000123']]);
+  assert.equal(evaluate(plan,[notice],deliveries.slice(0,1)).grade,'partial');
+  assert.equal(evaluate(plan,[notice],[delivered('other',{...patent,name:'US20190001234A'})]).grade,'none');
+}
+assert.equal(calls,0);
+const broken=await analyzeNotice({...s,reasons:'인용발명 1 내지 3의 결합입니다.'},async()=>a);
+assert.equal(broken.kind,'review');
+assert.match(broken.reason,/인용번호 3/);
+const conflicting=await analyzeNotice({...s,reasons:definition.replace(kr,jp)+usage},async()=>a);
+assert.equal(conflicting.kind,'review');
+assert.match(conflicting.reason,/서로 다른 문헌/);
+for (const other of [
+  {...body,reasons:usage}, {...body,attachments:'첨부 1. '+kr}, {...body,attachments:body.attachments+'\n첨부 3. US20190001234A'},
+  {...s,reasons:'인용발명 1 ~ 30000으로부터 쉽게 발명할 수 있습니다.'},
+  {...s,reasons:s.reasons+' 추가로 US20190001234A를 인용합니다.'},
+  {...s,reasons:'참고자료로만 제시한 인용발명 1과 2입니다.'},
+]) assert.equal((await analyzeNotice(other,interpreter)).kind,'review');
+const unreadable=evaluate(plan,[a],[delivered('chatgpt',patent,{kind:'patent',name:'번호 누락',rank:2})]);
+assert.equal(unreadable.grade,'review');
+assert.match(unreadable.reason,/chatgpt 2위/);
+const ambiguous=await analyzeNotice({...s,laws:'제29조 제1항',reasons:'인용발명 1과 2에 의해 신규성이 부정됩니다.'});
+assert.equal(evaluate(plan,[ambiguous],deliveries).novelty,null);
 const duplicate = evaluate(plan,[{...a,findings:[a.findings[0],a.findings[0]]}],deliveries);
 assert.deepEqual([duplicate.grade,duplicate.matched,duplicate.total],['full',1,1]);
 const mixed = {...s,laws:'특허법 제29조 제1항 제2호, 제29조 제2항',
@@ -133,6 +174,7 @@ for (const other of [{...s,attachments:''},{...s,reasons:''},{...s,laws:'특허�
 const originalFetch = globalThis.fetch;
 try {
   const {noticeInterpreter} = load('notice-openai',{
+    './notice-analysis':analysis,
     '@/app/lib/db':{recordApiUsage:async()=>{},WORKSPACE_USER_ID:'샘플'},
     '@/app/lib/runtime-env':{envValue:n=>n==='OPENAI_API_KEY'?'offline-test':''},
   });
@@ -150,6 +192,17 @@ try {
   assert.equal((await analyzeNotice(mixed,noticeInterpreter())).method,'openai');
   status = 'incomplete';
   assert.equal((await analyzeNotice(mixed,noticeInterpreter())).method,'rules');
-  assert.equal((await analyzeNotice({...mixed,attachments:''},noticeInterpreter())).kind,'review');
+  const unknown={...mixed,attachments:''};
+  const incomplete=await analyzeNotice(unknown,noticeInterpreter());
+  assert.equal(incomplete.kind,'review');
+  assert.match(incomplete.reason,/끝까지 반환/);
+  for (const [status,expected] of [[401,/인증/],[429,/한도/],[503,/서비스/]]) {
+    globalThis.fetch=async()=>new Response('private error text',{status});
+    const error=await analyzeNotice(unknown,noticeInterpreter());
+    assert.equal(error.kind,'review');
+    assert.match(error.reason,expected);
+    assert.doesNotMatch(error.reason,/private error/);
+    assert.equal((await analyzeNotice(mixed,noticeInterpreter())).method,'rules');
+  }
 } finally { globalThis.fetch = originalFetch; }
 console.log('Passed first/latest selection, exceptions, patent and NPL matching, model coverage, novelty evidence and offline Responses checks.');

@@ -15,6 +15,7 @@ export function UtilizationSummary({items}:{items?:AssessmentSummary[]}) {
   return <div className="pp-util-list" aria-label="AI 활용 자동평가">
     {items.map(item => <span key={item.mode}>{modes[item.mode]} <Badge grade={item.grade} stale={item.stale} />
       {!item.stale && item.novelty && ' · 신규성 일치'}
+      {item.reason && <span className="pp-util-reason">{item.reason}</span>}
     </span>)}
   </div>;
 }
@@ -25,7 +26,8 @@ function Badge({grade,stale}:{grade:Grade; stale?:boolean}) {
   </strong>;
 }
 
-function Novelty({hit}:{hit:boolean | null}) {
+function Novelty({hit,grade}:{hit:boolean | null; grade:Grade}) {
+  if (grade==='pending' || (grade==='review' && hit===null)) return null;
   return <span className="pp-util-novelty" data-hit={hit}>
     {hit && <span className="pp-tick" aria-hidden="true" />}
     신규성 {hit === null ? '확인 필요' : hit ? '일치' : '일치 없음'}
@@ -60,7 +62,7 @@ function Outcome({data}:{data:Assessment}) {
     <div className="pp-util-summary">
       <div className="pp-row">
         <Badge grade={data.grade} />
-        {data.grade !== 'pending' && <Novelty hit={data.novelty} />}
+        <Novelty hit={data.novelty} grade={data.grade} />
       </div>
       {focus && <b>{focus.date} {focus.title}</b>}
       <p>{data.reason}</p>
@@ -68,13 +70,13 @@ function Outcome({data}:{data:Assessment}) {
     </div>
     {data.models.map(m => <div key={m.model} className="pp-util-model">
       <span title={timeText(m.delivered) + ' 납품'}>{modelText(m.model)} <small>v{m.version} · {m.documents}건 제공</small></span>
-      {data.grade !== 'pending' && <Novelty hit={m.novelty} />}
+      <Novelty hit={m.novelty} grade={m.grade} />
       <Badge grade={m.grade} />
     </div>)}
     {first && <Notice notice={first} />}
     {rest.map(n => <details key={n.event.sendNumber} className="pp-util-more">
       <summary>{n.event.date} 후속 통지 · {grades[n.grade]} (대표 평가 제외)</summary>
-      <p>{n.reason}</p><Novelty hit={n.novelty} />
+      <p>{n.reason}</p><Novelty hit={n.novelty} grade={n.grade} />
       <Notice notice={n} />
     </details>)}
     <details className="pp-util-more">

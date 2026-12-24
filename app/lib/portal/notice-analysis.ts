@@ -1,7 +1,17 @@
-import { referenceKey, type Analysis, type Finding, type NoticeSource } from './utilization';
+import { patentNumber, referenceKey, type Analysis, type Finding, type NoticeSource } from './utilization';
 
 type Interpretation = { kind:'cited' | 'defect' | 'review'; evidence:string; findings:Finding[] };
 export type Interpreter = (source: NoticeSource) => Promise<unknown>;
+// Only these local descriptions may reach the saved assessment. Provider errors can contain input text.
+export class InterpretationError extends Error {
+  constructor(status:number|'incomplete') {
+    super(status==='incomplete' ? 'ChatGPT가 분석 결과를 끝까지 반환하지 않았습니다. 다시 평가해 주세요.'
+      : status===429 ? 'OpenAI 사용 한도에 도달했습니다. 한도를 확인한 뒤 다시 평가해 주세요.'
+      : status===401 || status===403 ? 'OpenAI 인증 또는 접근 권한을 확인해 주세요.'
+      : status>=500 ? 'OpenAI 서비스가 응답하지 못했습니다. 잠시 후 다시 평가해 주세요.'
+      : 'OpenAI 요청이 거절됐습니다. 모델과 요청 설정을 확인해 주세요.');
+  }
+}
 
 const compact = (s: string) => s.normalize('NFKC').replace(/\s+/gu,'').toLowerCase();
 const lawText = (s:string) => compact(s.replaceAll('①','제1항').replaceAll('②','제2항'));
@@ -9,9 +19,33 @@ const noveltyLaw = /(?<!\d)29조(?:제?1항|\(1\))/;
 const inventiveLaw = /(?<!\d)29조(?:제?2항|\(2\))|제1항(?:및|과|,|·)제?2항/;
 const noveltyTerm = /신규성(?:이|의)?(?:없|부정|결여|상실|위반)/;
 const hasNovelty = (s:string) => noveltyLaw.test(lawText(s)) || noveltyTerm.test(compact(s));
-const labelPattern = /인용(?:발명|문헌|고안|자료|발명문헌)\s*(?:제\s*)?\d+(?!\d)/gu;
+const labelPattern = /인용\s*(?:발명문헌|발명|문헌|고안|자료)\s*(?:제\s*)?\d+(?!\d)/gu;
 const labels = (s:string) => [...s.matchAll(labelPattern)].map(m => m[0]);
 const labelId = (s:string) => s.match(/\d+/)?.[0];
+// Expand only explicit lists and bounded ranges. A missing intermediate citation must
+// block both the rule-based result and an incomplete model extraction.
+function citedIds(text:string) {
+  const ids=new Set<string>();
+  const start=new RegExp(labelPattern);
+  const continuation=/\s*(내지|부터|[~～∼]|및|와|과|[,·ㆍ])\s*(?:인용\s*(?:발명문헌|발명|문헌|고안|자료)\s*)?(?:제\s*)?(\d+)(?!\d|\s*[년월일항조])/uy;
+  for (let match; (match=start.exec(text));) {
+    const first=labelId(match[0])!;
+    ids.add(first);
+    let previous=Number(first);
+    continuation.lastIndex=start.lastIndex;
+    for (let next; (next=continuation.exec(text));) {
+      start.lastIndex=continuation.lastIndex;
+      const n=Number(next[2]);
+      if (/내지|부터|[~～∼]/u.test(next[1])) {
+        if (!Number.isSafeInteger(n) || n<=previous || n-previous>=50) return;
+        for (let i=previous+1;i<n;i++) ids.add(String(i));
+      }
+      ids.add(next[2]);
+      previous=n;
+    }
+  }
+  return ids;
+}
 const defectWord = /기재(?:가|의)?(?:불비|불명확|미비|불충분)|불명확|명확하게기재|뒷받침되지|기재방법|발명의설명|청구범위의기재/;
 const noAttachments = /^(?:(?:첨부|붙임)(?:파일|서류)?[:：]?)?(?:없음|해당없음|없습니다|끝)?[.]?$/;
 const sourceText = (s:NoticeSource) => [s.laws,s.reasons,s.attachments].join('\n');
@@ -58,22 +92,58 @@ function printedReference(value:string) {
 }
 
 function attachmentRows(s:NoticeSource) {
-  // Prefer a complete numbered attachment list. Irregular entries require contextual extraction.
-  return s.attachments.replace(/(첨부|붙임)\s*\d+\s*[.)]?\s*(?=인용)/g,'\n')
-    .replace(/(?=인용(?:발명|고안|문헌|자료)\s*(?:제\s*)?\d+)/g,'\n')
+  // An attachment number is not a citation label. Link an unlabelled attachment by its document key.
+  if (noAttachments.test(compact(s.attachments))) return [];
+  return s.attachments.replace(/(?:첨부|붙임)\s*\d+\s*[.)：:]?\s*/g,'\n')
+    .replace(labelPattern,'\n$&')
     .split('\n').map(line => line.trim()).filter(line => line && !/^(?:첨부|붙임|끝)[.:：]?$/.test(line))
     .map(line => {
       const label = labels(line)[0] || '';
-      const ref = printedReference(line.slice(label.length));
-      if (ref && label && line.startsWith(label)) return {...ref, label, evidence:line};
+      const ref = printedReference(label ? line.slice(label.length) : line.replace(/^\d+[.)]\s*/,''));
+      if (ref && line.startsWith(label)) return {...ref, label, evidence:line};
     });
+}
+
+function bodyRows(s:NoticeSource) {
+  const rows=[];
+  for (const line of s.reasons.split(/\n|(?<=다\.)\s*/)) {
+    const evidence=line.trim().replace(/^(?:[•·※○\-*]|\d+[.)])\s*/,'');
+    const label=labels(evidence)[0];
+    if (!label || !evidence.startsWith(label)) continue;
+    const tail=evidence.slice(label.length);
+    if (!/^\s*[:：.\-]/.test(tail)) continue;
+    const ref=printedReference(tail);
+    rows.push(ref && {...ref,label,evidence});
+  }
+  return rows;
+}
+
+function listedReferences(s:NoticeSource) {
+  const attachments=attachmentRows(s);
+  const labelled=new Map<string,Pick<Finding,'kind'|'name'|'label'|'evidence'>>();
+  for (const ref of [...bodyRows(s),...attachments]) {
+    if (!ref) return;
+    if (!ref.label) continue;
+    const id=labelId(ref.label)!;
+    const old=labelled.get(id);
+    if (old && referenceKey(old)!==referenceKey(ref)) return;
+    labelled.set(id,ref);
+  }
+  if (!labelled.size || labelled.size>50) return;
+  const refs=[...labelled.values()];
+  if (attachments.length) {
+    const keys=new Set(attachments.map(ref=>referenceKey(ref!)));
+    if (refs.some(ref=>!keys.has(referenceKey(ref))) || keys.size!==new Set(refs.map(referenceKey)).size) return;
+  }
+  return refs;
 }
 
 function assignedNovelty(s: NoticeSource, label: string) {
   const text = s.reasons + '\n' + s.laws;
   const clauses = s.reasons.split(/\n|(?<=다\.)\s+/).filter(line => {
-    const mentions = labels(line);
-    return line.length <= 500 && mentions.length === 1 && labelId(mentions[0]) === labelId(label);
+    if (line.length>500) return false;
+    const mentions = citedIds(line);
+    return mentions?.size===1 && mentions.has(labelId(label)!);
   });
   const clause = clauses.find(line =>
     hasNovelty(line) && !inventiveLaw.test(lawText(line)) && !/진보성|해당하지|아니라|인정되/.test(line));
@@ -90,22 +160,29 @@ function assignedNovelty(s: NoticeSource, label: string) {
 function missingNumber(s:NoticeSource, findings:Finding[]) {
   // Keep an attachment count ("1부") separate from a preceding number without a kind code.
   const body = compact((s.reasons + '\n' + s.attachments).replace(/\s+(?=\d+\s*부(?:[.\s]|$))/g,'|'));
-  const numbers = body.match(/(?:kr|jp|us|cn|ep|wo)\d[\d,/-]{4,}\d|공보제?\d[\d,/-]{4,}\d/gu) ?? [];
-  const listed = findings.filter(f => f.kind === 'patent').map(f => compact(f.name).replace(/\D/g,''));
-  return numbers.some(number => !listed.some(name => name.includes(number.replace(/\D/g,''))));
+  const numbers = body.match(/(?:kr|jp|us|cn|ep|wo|공보제?)\d[\d,/-]{4,}\d/gu) ?? [];
+  const listed = findings.filter(f => f.kind === 'patent').map(f => ({
+    serial:referenceKey(f).replace(/[A-Z]\d?$/,''),
+    printed:compact(f.name).replace(/호?(?:\(?[a-z]\d?\)?)?호?$/,'').replace(/\D/g,''),
+  }));
+  return numbers.some(number => {
+    if (number.startsWith('공보')) return !listed.some(f=>f.printed===number.replace(/\D/g,''));
+    const key=patentNumber(number);
+    return !key || !listed.some(f=>f.serial===key);
+  });
 }
 
 function rules(s:NoticeSource): Analysis | undefined {
   if (defectOnly(s)) return {event:s.event, method:'rules', kind:'defect', findings:[],
     reason:'기재불비만 통지했습니다. ' + s.laws.slice(0,220)};
-  const rows = attachmentRows(s);
-  if (!rows.length || rows.length > 50 || rows.some(r => !r) || !s.reasons ||
+  const rows = listedReferences(s);
+  if (!rows || !s.reasons ||
       !/29조|신규성|진보성/.test(compact(s.laws + s.reasons))) return;
-  const findings = rows.flatMap(r => r ? [{...r, ...assignedNovelty(s,r.label)}] : []);
+  const findings = rows.map(r => ({...r, ...assignedNovelty(s,r.label)}));
   const ids = new Set(findings.map(f => labelId(f.label)));
-  if (missingNumber(s,findings) || ids.size !== findings.length || labels(s.reasons).some(label => !ids.has(labelId(label))) ||
-      /참고(?:자료|문헌)|이전통지|종전통지|선행통지|기통지/.test(compact(s.reasons)) ||
-      /인용(?:발명|문헌|고안)\s*\d+\s*(?:내지|~|부터|,|및|와|과)\s*\d/.test(s.reasons)) return;
+  const required=citedIds(s.reasons);
+  if (missingNumber(s,findings) || !required || [...required].some(id => !ids.has(id)) ||
+      /참고(?:자료|문헌)|이전통지|종전통지|선행통지|기통지/.test(compact(s.reasons))) return;
   if (hasNovelty(sourceText(s)) && findings.every(f => f.novelty === false)) return;
   return {event:s.event, method:'rules', kind:'cited', findings, reason:''};
 }
@@ -120,12 +197,18 @@ function checkInterpretation(s: NoticeSource, raw: unknown): Analysis | undefine
     return {event:s.event, method:'openai', kind:'defect', findings:[], reason:'기재불비만 통지했습니다. ' + data.evidence};
   if (data.kind !== 'cited' || !data.findings.length || data.findings.length > 50) return;
   const findings: Finding[] = [];
+  const ids = new Set<string>();
   for (const f of data.findings) {
     if (!f || !['patent','npl'].includes(f.kind) || typeof f.name !== 'string' || !f.name.trim() ||
         f.name.length > 350 || !referenceKey(f) || typeof f.label !== 'string' || f.label.length > 60 ||
         !grounded(f.evidence) || !compact(f.evidence).includes(compact(f.name)) ||
         (f.label && !compact(f.evidence).includes(compact(f.label))) ||
         ![true,false,null].includes(f.novelty)) return;
+    const id=labelId(labels(f.label)[0] || '');
+    if (id) {
+      if (ids.has(id) || !labels(f.evidence).some(l=>labelId(l)===id)) return;
+      ids.add(id);
+    }
     let novelty = f.novelty;
     if (novelty && (!grounded(f.noveltyEvidence) || !hasNovelty(sourceText(s)) ||
         !compact(f.noveltyEvidence).includes(compact(f.label || f.name)) ||
@@ -136,14 +219,35 @@ function checkInterpretation(s: NoticeSource, raw: unknown): Analysis | undefine
       novelty, noveltyEvidence:novelty ? f.noveltyEvidence : ''});
   }
   // Do not allow a partial list (or an invented identifier) to become a confident match.
-  const ids = new Set(findings.map(f => labelId(f.label)));
-  const rows = attachmentRows(s);
-  if (missingNumber(s,findings) || labels(sourceText(s)).some(label => !ids.has(labelId(label))) ||
-      rows.some(ref => ref && !findings.some(f => labelId(f.label) === labelId(ref.label) && referenceKey(f) === referenceKey(ref)))) return;
+  const rows = [...attachmentRows(s),...bodyRows(s)];
+  const required=citedIds(sourceText(s));
+  if (missingNumber(s,findings) || !required || [...required].some(id => !ids.has(id)) ||
+      rows.some(ref => ref && !findings.some(f => (!ref.label || labelId(f.label) === labelId(ref.label)) && referenceKey(f) === referenceKey(ref)))) return;
   if (hasNovelty(sourceText(s)) && !findings.some(f => f.novelty)) {
     for (const f of findings) f.novelty = null;
   }
   return {event:s.event, method:'openai', kind:'cited', findings, reason:''};
+}
+
+function evidenceProblem(s:NoticeSource, raw:unknown) {
+  const ids=citedIds(s.reasons);
+  if (!ids) return '본문의 인용번호 범위를 확인해 주세요.';
+  const listed=new Map<string,string>();
+  for (const row of [...bodyRows(s),...attachmentRows(s)]) {
+    if (!row?.label) continue;
+    const id=labelId(row.label)!;
+    const key=referenceKey(row);
+    if (listed.has(id) && listed.get(id)!==key)
+      return '같은 인용번호 '+id+'에 서로 다른 문헌이 적혀 있습니다. 본문과 첨부를 대조해 주세요.';
+    listed.set(id,key);
+  }
+  if (listed.size) {
+    const missing=[...ids].filter(id=>!listed.has(id));
+    if (missing.length) return '본문의 인용번호 '+missing.slice(0,5).join(', ')+'에 해당하는 문헌을 확인할 수 없습니다.';
+  }
+  if ((raw as Interpretation|null)?.kind==='review')
+    return '이번 거절이유에 사용된 인용문헌이나 기재불비 단독 통지 여부가 명확하지 않습니다.';
+  return '추출한 인용문헌의 번호·제목 또는 발췌 근거가 통지서와 일치하는지 확인해 주세요.';
 }
 
 async function extractNotice(s:NoticeSource, interpret?:Interpreter): Promise<Analysis> {
@@ -155,9 +259,14 @@ async function extractNotice(s:NoticeSource, interpret?:Interpreter): Promise<An
   // A complete attachment list still permits grading when only the novelty link is uncertain.
   if (!interpret) return known ?? review('통지서 해석에 필요한 OpenAI 연결을 확인해 주세요.');
   try {
-    return checkInterpretation(s, await interpret(s)) ?? known ?? review('인용목록이나 적용 근거를 원문과 대조할 수 없습니다.');
-  } catch {
-    return known ?? review('ChatGPT 분석을 완료하지 못했습니다. 연결 설정을 확인하고 다시 평가해 주세요.');
+    const raw=await interpret(s);
+    return checkInterpretation(s,raw) ?? known ?? review(evidenceProblem(s,raw));
+  } catch (error) {
+    if (known) return known;
+    if (error instanceof InterpretationError) return review(error.message);
+    if (error instanceof Error && error.name==='TimeoutError')
+      return review('ChatGPT 분석 시간이 초과됐습니다. 잠시 후 다시 평가해 주세요.');
+    return review('ChatGPT 분석을 완료하지 못했습니다. 연결 설정을 확인하고 다시 평가해 주세요.');
   }
 }
 

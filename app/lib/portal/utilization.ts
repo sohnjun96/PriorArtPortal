@@ -15,7 +15,7 @@ export type Analysis = {
   kind: 'cited' | 'defect' | 'review'; reason: string; findings: Finding[];
 };
 export type Grade = 'full' | 'partial' | 'none' | 'review' | 'pending';
-export type AssessmentSummary = { mode: AssessmentMode; grade: Grade; novelty: boolean | null; stale: boolean };
+export type AssessmentSummary = { mode: AssessmentMode; grade: Grade; novelty: boolean | null; stale: boolean; reason?:string };
 type Plan = { history: ExamEvent[]; selected: ExamEvent[]; grade?: 'full' | 'review' | 'pending'; reason: string };
 
 export function selectHistory(history: ExamEvent[], mode: AssessmentMode, requested: string): Plan {
@@ -37,7 +37,10 @@ export function selectHistory(history: ExamEvent[], mode: AssessmentMode, reques
   if (scope[0].kind === 'grant' && sorted.every(e => e.kind === 'grant')) {
     return {...plan, grade:'full', selected:[mode === 'after' ? scope[0] : scope[scope.length - 1]], reason:'선행 의견제출통지 없이 바로 등록결정이 발송되었습니다.'};
   }
-  return {...plan, grade:'review', reason:'착수 등록이 아니며 평가 범위에 비교할 의견제출통지서가 없습니다.'};
+  const reason = scope[0].kind==='refusal'
+    ? '거절결정서가 발송됐지만 평가 기간에 비교할 의견제출통지서가 없습니다.'
+    : '이전 통지나 거절결정이 있어 착수등록으로 볼 수 없고, 의뢰 후 비교할 의견제출통지서가 없습니다.';
+  return {...plan, grade:'review', reason};
 }
 
 // Convert the printed number, preserving country, kind and serial. A patent family is not a match.
@@ -48,6 +51,7 @@ export function patentNumber(raw: string) {
   // A Korean publication title may repeat the same country code before the serial.
   // Keep the publication descriptor for KR kind inference and reject conflicting prefixes.
   const compact = input.replace(/[\s,./·\-‐‑–—]/g,'')
+    .replace(/(\d)호?\(([A-Z]\d?)\)호?$/,'$1$2').replace(/(\d[A-Z]\d?)호$/,'$1')
     .replace(/^([A-Z]{2})([가-힣]*)\1(?=\d|[HS]\d)/,'$1$2');
   // Older Japanese publications may retain the era year in both the notice and the delivered number.
   const era = /^JP(?:공개|등록|특허|실용신안|공보|특개|제)*(평성?|소화?|H|S)(\d{7,8})호?([A-Z]\d?)?$/.exec(compact);
@@ -96,7 +100,7 @@ function compare(notice: Analysis | undefined, deliveries: Delivered[], plan?: P
   const unique = new Set(findings.map(f => f.key));
   const matched = new Set(findings.filter(f => f.matches.length).map(f => f.key));
   const hit = findings.some(f => f.matches.length && f.novelty);
-  const unreadable = findings.some(f => !f.key || (!f.matches.length && documents.some(d => !d.key && d.kind === f.kind)));
+  const unreadable = documents.filter(d => !d.key && findings.some(f => !f.matches.length && d.kind === f.kind));
   let grade: Grade = 'review';
   let reason = notice?.reason || '인용목록을 확인할 수 없습니다.';
   if (plan?.grade) {
@@ -104,8 +108,11 @@ function compare(notice: Analysis | undefined, deliveries: Delivered[], plan?: P
     reason = plan.reason;
   } else if (notice?.kind === 'defect' && !unique.size) {
     grade = 'full';
-  } else if (unreadable) {
-    reason = '인용문헌 또는 AI 납품 문헌의 식별 정보를 확인해 주세요.';
+  } else if (findings.some(f=>!f.key)) {
+    reason = '통지서에 적힌 인용문헌의 번호 또는 제목을 확인해 주세요.';
+  } else if (unreadable.length) {
+    const affected=unreadable.slice(0,5).map(d=>d.model+' '+d.rank+'위').join(', ');
+    reason = 'AI 납품 문헌의 번호 또는 제목을 읽지 못했습니다. '+affected+' 문헌을 확인해 주세요.';
   } else if (notice?.kind === 'cited' && unique.size) {
     grade = matched.size === unique.size ? 'full' : matched.size ? 'partial' : 'none';
     reason = '인용문헌 ' + unique.size + '건 중 AI 제공 문헌과 ' + matched.size + '건이 일치합니다.';

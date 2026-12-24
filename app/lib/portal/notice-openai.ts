@@ -1,6 +1,6 @@
 import { recordApiUsage, WORKSPACE_USER_ID } from '@/app/lib/db';
 import { envValue } from '@/app/lib/runtime-env';
-import type { Interpreter } from './notice-analysis';
+import { InterpretationError, type Interpreter } from './notice-analysis';
 
 const string = {type:'string'};
 const format = {
@@ -35,11 +35,11 @@ export function noticeInterpreter(): Interpreter | undefined {
       body:JSON.stringify({model:envValue('OPENAI_MODEL') || 'gpt-6-luna', store:false,
         max_output_tokens:8000, instructions, input:JSON.stringify({laws,reasons,attachments}), text:{format}}),
     });
-    if (!response.ok) throw new Error('Analysis unavailable');
+    if (!response.ok) throw new InterpretationError(response.status);
     const data = await response.json() as {status:string; output:{type:string; content?:{type:string; text?:string}[]}[]};
     const parts = data.output?.filter(item => item.type === 'message').flatMap(item => item.content || []);
     if (data.status !== 'completed' || parts?.length !== 1 || parts[0].type !== 'output_text' || !parts[0].text)
-      throw new Error('Incomplete analysis');
+      throw new InterpretationError('incomplete');
     return JSON.parse(parts[0].text);
   };
 }

@@ -8,7 +8,7 @@ export const examples = {
   sequence:'1차 일부 일치 · 2차 모두 일치', none:'일치 문헌 없음', defect:'기재불비만 통지',
   inventive:'진보성 부정 · 모두 일치', novelty:'신규성만 부정 · 모두 일치',
   grant:'착수 등록', before:'의뢰 전 통지 후 등록', refusal:'의뢰 전 통지 후 거절결정',
-  pending:'통지 전', sameDay:'의뢰 당일 통지',
+  pending:'통지 전', sameDay:'의뢰 당일 통지', unconfirmed:'거절이유 본문 누락',
 };
 
 // These fictional timelines are only available on sample or demo requests.
@@ -43,6 +43,7 @@ export function sampleHistory(example:keyof typeof examples, requested:string, f
     case 'before': notice(-10,[provided]); add('grant',12); break;
     case 'refusal': notice(-10,[provided]); add('refusal',12); break;
     case 'sameDay': notice(0,[provided]); break;
+    case 'unconfirmed': notice(12,[provided]); texts[0].reasons=''; break;
     case 'pending': break;
   }
   return {history, texts};

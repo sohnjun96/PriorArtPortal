@@ -118,6 +118,42 @@ async function checkNoticeStats(admin, items) {
     ['AI 전체',10,9,7,2,1,1,3,'28.6%','14.3%','14.3%',1,1,0,0,1,1,'14.3%','14.3%','0.0%','14.3%','14.3%']);
   assert.equal((await admin('/stats/monthly')).noticeStats.total.started,0);
   assert.deepEqual((await admin('/stats/monthly?includeDemo=1')).noticeStats,stats.noticeStats);
+  // Recheck a saved review with a real notice only when explicitly selected. A refusal
+  // without a notice and confirmed grades in either mode must never join this batch.
+  const retryTargets=targets+'&retry=review';
+  assert.equal(stats.noticeStats.retryable,0);
+  assert.equal((await admin(retryTargets)).items.length,0);
+  const requestId=items.filter(item=>item.jobs[0].model==='chatgpt')[3].requestId;
+  const url=rootPath+'/requests/'+requestId+'/utilization?mode=after';
+  const retry=url+'&batch=1&retry=review';
+  const review=await admin(url,'POST',{example:'unconfirmed'});
+  assert.equal(review.assessment.grade,'review');
+  assert.match(review.assessment.reason,/거절이유 본문/);
+  const summary=async()=> (await admin(rootPath+'/cases')).items.find(r=>r.requestId===requestId).assessments[0];
+  assert.equal((await summary()).reason,review.assessment.reason);
+  const body={example:'inventive',lastChecked:review.assessment.checked};
+  assert.equal((await admin(path)).noticeStats.retryable,1);
+  assert.deepEqual((await admin(retryTargets)).items.map(r=>r.requestId),[requestId]);
+  assert.equal((await admin(retryTargets+'&model=claude')).items.length,0);
+  assert.equal((await admin(retryTargets+'&month=1999-03')).items.length,0);
+  assert.deepEqual((await admin(targets)).items,candidates);
+  await admin(url+'&retry=review','POST',body,400);
+  assert.deepEqual(await admin(url+'&batch=1','POST',body),{outcome:'skipped'});
+  assert.deepEqual(await admin(retry,'POST',{...body,lastChecked:''}),{outcome:'skipped'});
+  await admin(retry,'POST',{...body,example:'pending'},502);
+  assert.deepEqual((await admin(url)).assessment,review.assessment);
+  assert.deepEqual(await admin(retry,'POST',body),{outcome:'full'});
+  const fixed=(await admin(url)).assessment;
+  assert.equal((await summary()).reason,undefined);
+  assert.deepEqual(await admin(retry,'POST',{...body,lastChecked:fixed.checked}),{outcome:'skipped'});
+  const refreshed=(await admin(path)).noticeStats;
+  assert.equal(refreshed.retryable,0);
+  assert.deepEqual([refreshed.total.unresolved,refreshed.total.full],[total.unresolved-1,total.full+1]);
+  await admin(url,'POST',{example:'unconfirmed'});
+  const latest=(await admin(url.replace('mode=after','mode=latest'),'POST',{example:'grant'})).assessment;
+  assert.equal((await admin(retryTargets)).items.length,0);
+  assert.deepEqual(await admin(retry,'POST',{...body,lastChecked:latest.checked}),{outcome:'skipped'});
+  console.log('Passed review-only rechecks, exclusion of resolved grades, stale claims and safe history failure.');
   console.log('Passed post-request notice statistics, decision-only cases, pending cases, rates, export and demo scope.');
 }
 

@@ -3,6 +3,7 @@
   font-size: 13px; color: var(--pp-muted); font-weight: 400;
 }
 .pp .pp-util-list .pp-util-grade { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+.pp .pp-util-reason { display: block; white-space: normal; overflow-wrap: anywhere; margin-top: 3px; line-height: 1.45; }
 .pp .pp-util {
   grid-column: 1 / -1;
   margin: 18px 0;

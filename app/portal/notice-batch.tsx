@@ -5,7 +5,7 @@ import { ApiError, call, numberText, problem, usePortal } from './common';
 import type { Stats } from './statistics-report';
 
 type Progress = {
-  scope:string; phase:'loading'|'running'|'done'|'stopped';
+  scope:string; retry:boolean; phase:'loading'|'running'|'done'|'stopped';
   total:number; done:number; graded:number; review:number; waiting:number; skipped:number; failed:number;
   errors:string[];
 };
@@ -20,12 +20,12 @@ export function useNoticeBatch(filter:string) {
   const stop = useRef<AbortController | null>(null);
   useEffect(()=>()=>stop.current?.abort(),[scope]);
 
-  function start() {
+  function start(retry=false) {
     run(async ()=>{
       const controller = new AbortController();
       stop.current=controller;
       setStopping(false);
-      const p:Progress = {scope,phase:'loading',total:0,done:0,graded:0,review:0,waiting:0,skipped:0,failed:0,errors:[]};
+      const p:Progress = {scope,retry,phase:'loading',total:0,done:0,graded:0,review:0,waiting:0,skipped:0,failed:0,errors:[]};
       const update = () => setProgress({...p,errors:[...p.errors]});
       const targets:NoticeTarget[] = [];
       let next=0;
@@ -34,7 +34,7 @@ export function useNoticeBatch(filter:string) {
         while (!controller.signal.aborted && next<targets.length) {
           const item=targets[next++];
           const path=(item.demo ? '/admin/deliveries' : '') + '/requests/' + encodeURIComponent(item.requestId)
-            + '/utilization?mode=after&batch=1';
+            + '/utilization?mode=after&batch=1' + (retry ? '&retry=review' : '');
           try {
             const {outcome} = await call<{outcome:NoticeOutcome}>(item.bureau,path,'POST',{
               lastChecked:item.lastChecked,...((item.demo || bureau==='샘플') && {example}),
@@ -54,6 +54,7 @@ export function useNoticeBatch(filter:string) {
       try {
         const params = new URLSearchParams(filter);
         params.set('detail','notice-targets');
+        if (retry) params.set('retry','review');
         do {
           const page=await call<NoticePage>(bureau,dataPrefix + '/stats/monthly?' + params);
           if (controller.signal.aborted) return;
@@ -101,7 +102,7 @@ export function NoticeBatchButton({stats,batch}:BatchProps) {
   return running
     ? <button type="button" className="pp-small" disabled={batch.stopping} onClick={batch.cancel}>
         {batch.stopping ? '중지 중…' : '조회 중지'}</button>
-    : <button type="button" className="pp-primary pp-small" onClick={batch.start} disabled={!count || batch.busy}
+    : <button type="button" className="pp-primary pp-small" onClick={()=>batch.start()} disabled={!count || batch.busy}
         aria-label="심사이력 일괄 조회"><span>심사이력</span>일괄 조회</button>;
 }
 
@@ -112,7 +113,9 @@ export function NoticeBatch({stats,batch}:BatchProps) {
     <div className="pp-stat-notice-summary">
       <strong>조회 대상 {count}건</strong>
       {count>0 && <span>미확인 {unchecked}건 · 미착수 {waiting}건</span>}
-      {batch.sample && count>0 && <label>가상 심사이력
+      {stats.retryable>0 && <button type="button" className="pp-small" disabled={running || batch.busy}
+        onClick={()=>batch.start(true)}>확인 필요 {stats.retryable}건 재평가</button>}
+      {batch.sample && (count>0 || stats.retryable>0) && <label>가상 심사이력
         <select value={batch.example} disabled={batch.busy} onChange={e=>batch.setExample(e.target.value)}>
           {Object.entries(examples).map(([key,label])=><option key={key} value={key}>{label}</option>)}
         </select>
@@ -125,7 +128,7 @@ export function NoticeBatch({stats,batch}:BatchProps) {
           진보성 기록이 없는 과거 판정은 합계에만 포함합니다.</p>
         <p>첫 통지에서 AI 문헌으로 신규성을 부정하면 ‘신규성 부정’과 ‘주인용발명’에 모두 포함합니다.
           진보성을 부정할 때는 ‘인용발명 1’이 AI 문헌이면 주인용발명으로 셉니다. 두 조건이 겹쳐도 한 건입니다.</p>
-        <p>미판정 건수를 누르면 사유가 열립니다.</p>
+        <p>미판정 건수를 누르면 사유가 열립니다. ‘확인 필요’ 재평가는 첫 통지서의 문헌 대조를 마치지 못한 건만 대상으로 합니다.</p>
         <p>일괄 조회는 미확인·미착수 건만 평가합니다. 확정 건은 의뢰 목록에서 직접 다시 평가할 수 있습니다.
           {batch.sample ? ' 가상 이력만 사용합니다.' : ' 필요하면 거절이유·조문·첨부 목록을 OpenAI로 보냅니다.'}</p>
       </details>
@@ -133,7 +136,7 @@ export function NoticeBatch({stats,batch}:BatchProps) {
     {p && <div className="pp-batch-progress" role="status">
       {running && <progress max={p.total || 1} value={p.phase==='loading' ? undefined : p.done} aria-label="심사이력 조회 진행률" />}
       <b>{p.phase==='loading' ? '대상 확인 중' : running ? '조회 중' : p.phase==='done' ? '조회 완료' : '조회 중지'}</b>
-      {p.phase!=='loading' && <> {p.done} / {p.total}건 · 신규 착수 {p.graded+p.review}건
+      {p.phase!=='loading' && <> {p.done} / {p.total}건 · {p.retry ? '판정 완료 '+p.graded : '신규 착수 '+(p.graded+p.review)}건
         {p.review>0 && <> (확인 필요 {p.review}건)</>}
         {p.waiting>0 && <> · 미착수 {p.waiting}건</>}
         {p.skipped>0 && <> · 건너뜀 {p.skipped}건</>}

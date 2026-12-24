@@ -261,7 +261,9 @@ async function checkBatch(db,worker,examiner,req,setDay) {
     'POST',{lastChecked:item.lastChecked},expected);
   const initial={requestId:req.requestId,lastChecked:''};
   await examiner(list,'GET',undefined,403);
+  await examiner(list+'&retry=review','GET',undefined,403);
   await examiner(path+'&batch=1','POST',{lastChecked:''},403);
+  await examiner(path+'&batch=1&retry=review','POST',{lastChecked:''},403);
   await worker(path+'&batch=1','POST',{},400);
   await setDay(dates[0]);
   pendingHistory=true;
@@ -283,8 +285,26 @@ async function checkBatch(db,worker,examiner,req,setDay) {
   assert.equal((await worker(list)).items.length,0);
   const fixed=(await examiner(path)).assessment;
   assert.deepEqual(await post({...initial,lastChecked:fixed.checked}),{outcome:'skipped'});
+  assert.deepEqual(await worker(path+'&batch=1&retry=review','POST',{lastChecked:fixed.checked}),{outcome:'skipped'});
   assert.deepEqual((await examiner(path)).assessment,fixed);
   assert.equal(callTimes.length-before,7);
+
+  // A partial history that dropped the first notice must not silently promote the second.
+  const unresolved={...fixed,grade:'review',novelty:null,reason:'거절이유 본문 누락'};
+  await db.prepare("UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode='after'")
+    .bind(JSON.stringify(unresolved),req.requestId).run();
+  const retry=()=>worker(path+'&batch=1&retry=review','POST',{lastChecked:fixed.checked});
+  assert.equal((await stats()).retryable,1);
+  await setDay(dates[1]);
+  const failureCase=await worker(path+'&batch=1&retry=review','POST',{lastChecked:fixed.checked},502);
+  assert.equal(failureCase.code,'NOTICE_RECHECK_FAILED');
+  assert.deepEqual((await examiner(path)).assessment,unresolved);
+  await setDay(dates[0]);
+  const results=await Promise.all([retry(),retry()]);
+  assert.deepEqual(results.map(r=>r.outcome).sort(),['full','skipped']);
+  assert.equal((await stats()).retryable,0);
+  const rechecked=(await examiner(path)).assessment;
+  assert.equal(rechecked.selected[0],first);
 
   // A second temporary failure leaves a confirmed grade untouched. A successful retry
   // does not repeat the first read, and every read reserves a fresh slot.
@@ -292,7 +312,7 @@ async function checkBatch(db,worker,examiner,req,setDay) {
   const original=callTimes.length;
   assert.equal((await examiner(path,'POST',{},502)).code,'NOTICE_SERVER');
   assert.equal(callTimes.length-original,3);
-  assert.deepEqual((await examiner(path)).assessment,fixed);
+  assert.deepEqual((await examiner(path)).assessment,rechecked);
   assert.equal((await stats()).total.full,1);
   assert.equal((await worker(list)).items.length,0);
   dispatchFailures=1;

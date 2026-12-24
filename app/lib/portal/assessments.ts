@@ -1,4 +1,4 @@
-import { iso, required } from './common';
+import { iso, PortalError, required } from './common';
 import { deliveryRevisionSql as revision, notFound, type Ctx } from './store';
 import { koreaDate } from './prompts';
 import { examinationHistory, examinationNotices } from './kipris';
@@ -14,13 +14,14 @@ type RequestInfo = { number:string; created:string; revision:number; jobs:number
 export async function assessmentSummaries(c:Ctx, ids:string[]) {
   const result = new Map<string,AssessmentSummary[]>();
   if (!ids.length) return result;
-  const rows = await c.all<Pick<AssessmentSummary,'mode'|'grade'> & {id:string; novelty:number|null; stale:number}>(
+  const rows = await c.all<Pick<AssessmentSummary,'mode'|'grade'|'reason'> & {id:string; novelty:number|null; stale:number}>(
     `SELECT r.id,u.mode,json_extract(u.assessment,'$.grade') AS grade,json_extract(u.assessment,'$.novelty') AS novelty,
+      CASE WHEN json_extract(u.assessment,'$.grade')='review' THEN json_extract(u.assessment,'$.reason') END AS reason,
       u.delivery_revision<>${revision} AS stale FROM portal_utilization u JOIN portal_requests r ON u.request_id=r.id
       WHERE u.request_id IN (SELECT value FROM json_each(?)) ORDER BY u.mode`,JSON.stringify(ids));
-  for (const {id,mode,grade,novelty,stale} of rows) {
+  for (const {id,mode,grade,novelty,stale,reason} of rows) {
     result.set(id,[...(result.get(id) ?? []),{mode,grade:stale ? 'review' : grade,
-      novelty:stale || novelty === null ? null : !!novelty,stale:!!stale}]);
+      novelty:stale || novelty === null ? null : !!novelty,stale:!!stale,...(!stale && reason && {reason})}]);
   }
   return result;
 }
@@ -58,6 +59,7 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
   }
   const batch = c.query.get('batch')==='1';
   if (batch) required(mode==='after','일괄 조회는 의뢰 후 첫 통지 기준으로만 가능합니다.');
+  if (c.query.has('retry')) required(batch && c.query.get('retry')==='review','확인 필요 건의 재평가 요청을 확인해 주세요.');
   const token = await claimCheck(c,requestId,batch);
   if (!token) return {outcome:'skipped'};
   try {
@@ -86,6 +88,12 @@ async function assess(c:Ctx, requestId:string, row:RequestInfo, mode:AssessmentM
   const history = fixture ? fixture.history : await examinationHistory(row.number,pace);
   const plan = selectHistory(history,mode,requested);
   const selected = plan.selected.filter(e => e.kind === 'notice');
+  if (c.query.get('retry')==='review') {
+    const saved = await c.first<{sendNumber:string}>(`SELECT json_extract(assessment,'$.notices[0].event.sendNumber') AS sendNumber
+      FROM portal_utilization WHERE request_id=? AND mode='after'`,requestId);
+    if (!selected.length || !sample && selected[0].sendNumber!==saved?.sendNumber)
+      throw new PortalError(502,'기존 첫 통지서를 다시 확인할 수 없어 이전 평가를 유지했습니다.','NOTICE_RECHECK_FAILED');
+  }
   const sources = fixture ? selected.map(e => fixture.texts.find(t => t.event === e)!)
     : selected.length ? await examinationNotices(row.number,selected,pace) : [];
   const interpret = sample || !sources.length ? undefined : noticeInterpreter();

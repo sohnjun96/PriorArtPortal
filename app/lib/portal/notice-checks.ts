@@ -1,5 +1,5 @@
 import { conflict, id, iso, PortalError, required, value } from './common';
-import type { Ctx } from './store';
+import { deliveryRevisionSql, type Ctx } from './store';
 
 // r is the request. Reuse these predicates for the counts, the work list and the final atomic claim.
 export const historyJoins = `LEFT JOIN portal_utilization a ON a.request_id=r.id AND a.mode='after'
@@ -12,6 +12,14 @@ export const started = `EXISTS (SELECT 1 FROM json_each(CASE WHEN a.request_id I
 // A delivery revision invalidates the displayed grade but never authorizes a second automatic lookup.
 export const decided = `(coalesce(json_extract(a.assessment,'$.grade'),'') IN ('full','partial','none')
   OR coalesce(json_extract(l.assessment,'$.grade'),'') IN ('full','partial','none'))`;
+// Only an unresolved first notice can benefit from running the extractor again.
+// Same-day ambiguity and decisions without a notice need a human decision.
+export const retryable = `(json_extract(a.assessment,'$.grade')='review'
+  AND json_extract(a.assessment,'$.notices[0].event.kind')='notice'
+  AND a.delivery_revision=${deliveryRevisionSql} AND NOT ${decided})`;
+function targetCondition(c:Ctx) {
+  return c.query.get('retry')==='review' ? `${started} AND ${retryable}` : `NOT ${started} AND NOT ${decided}`;
+}
 
 export type NoticeTarget = {
   requestId:string; applicationNumber:string; bureau:string; demo:boolean; lastChecked:string;
@@ -28,7 +36,7 @@ export async function noticeTargets(c:Ctx, base:string, args:string[]):Promise<N
     SELECT DISTINCT request_id AS id,created,bureau,number FROM jobs WHERE result_id IS NOT NULL AND request_id>?
   ) SELECT r.id AS requestId,r.number AS applicationNumber,r.bureau,${lastChecked} AS lastChecked
     FROM candidates r ${historyJoins}
-    WHERE NOT ${started} AND NOT ${decided} ORDER BY r.id LIMIT ?`,...args,cursor,limit+1);
+    WHERE ${targetCondition(c)} ORDER BY r.id LIMIT ?`,...args,cursor,limit+1);
   const items = rows.slice(0,limit).map(row => {
     const demo = row.bureau===c.demoBureau;
     return {...row,demo,bureau:demo ? c.workspace : row.bureau};
@@ -49,7 +57,7 @@ export async function claimCheck(c:Ctx, requestId:string, batch:boolean) {
   const claim = await c.first<{token:string}>(`INSERT INTO portal_notice_checks(request_id,token,expires)
     SELECT r.id,?,? FROM portal_requests r ${batch ? historyJoins : ''}
     WHERE r.id=? AND r.bureau=? AND r.cancelled IS NULL
-    ${batch ? `AND ${lastChecked}=? AND NOT ${started} AND NOT ${decided}` : ''}
+    ${batch ? `AND ${lastChecked}=? AND ${targetCondition(c)}` : ''}
     ON CONFLICT(request_id) DO UPDATE SET token=excluded.token,expires=excluded.expires
     WHERE portal_notice_checks.expires<=? RETURNING token`,...args,iso());
   if (!claim && !batch) throw conflict('이 의뢰의 심사이력을 이미 조회 중입니다. 잠시 후 다시 시도해 주세요.');
