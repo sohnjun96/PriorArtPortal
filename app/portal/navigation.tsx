@@ -78,8 +78,8 @@ export default function Navigation({ actor, view, go, signOut }: {
       {compact && <button className="pp-menu-toggle" aria-label="메뉴 닫기" onClick={close}><AppIcon name="x" size={24} /></button>}
     </div>
     <nav className="pp-nav" aria-label="조사 포털">
-      {group(['requests', 'jobs', 'stats'], '조사 업무')}
-      {group(['cases', 'literature', 'examiners', 'models', 'admin'], '관리')}
+      {group(['requests', 'jobs'], '조사 업무')}
+      {group(['stats', 'cases', 'literature', 'examiners', 'models', 'admin'], '관리')}
       {group(['keys', 'profile'])}
     </nav>
     <div className="pp-side-tools">
