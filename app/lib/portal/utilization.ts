@@ -11,6 +11,7 @@ export type Finding = Reference & {
 };
 export type Analysis = {
   event: ExamEvent; method: 'rules' | 'openai' | 'unavailable';
+  inventiveStep?: boolean | null;
   kind: 'cited' | 'defect' | 'review'; reason: string; findings: Finding[];
 };
 export type Grade = 'full' | 'partial' | 'none' | 'review' | 'pending';

@@ -241,7 +241,8 @@ async function checkBatch(db,worker,examiner,req,setDay) {
   const pair=await Promise.all([post(pending),post(pending)]);
   assert.deepEqual(pair.map(x=>x.outcome).sort(),['full','skipped']);
   assert.equal(callTimes.length-before,7);
-  assert.equal((await stats()).total.full,1);
+  const combined=(await stats()).total;
+  assert.deepEqual([combined.full,combined.fullMatch,combined.noInventive,combined.novelty],[1,1,0,1]);
   assert.equal((await stats()).waiting,0);
   assert.equal((await worker(list)).items.length,0);
   const fixed=(await examiner(path)).assessment;

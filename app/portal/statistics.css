@@ -35,27 +35,44 @@
 .pp .pp-stat-panel .pp-table thead th { position: sticky; top: 0; color: var(--pp-muted); background: var(--pp-head); font-size: 14px; font-weight: 500; }
 .pp .pp-stat-panel .pp-table tfoot :is(td,th) { border-top: 1px solid var(--pp-line); border-bottom: none; background: var(--pp-light); }
 .pp :is(.pp-stat-performance, .pp-stat-notices) .pp-table { max-height: 330px; }
-.pp .pp-stat-notice-summary, .pp .pp-stat-notice-note {
-  padding: 12px 22px; font-size: 14px; line-height: 1.6; color: var(--pp-muted); word-break: keep-all;
+.pp .pp-stat-notices > header { flex-wrap: nowrap; align-items: center; gap: 8px; }
+.pp .pp-stat-notices > header button { gap: 4px; }
+.pp .pp-notice-batch {
+  padding: 10px 22px; font-size: 14px; line-height: 1.6; color: var(--pp-muted);
+  word-break: keep-all; font-variant-numeric: tabular-nums;
 }
-.pp .pp-stat-notice-summary { display: flex; align-items: center; gap: 6px 24px; flex-wrap: wrap; }
-.pp .pp-stat-notice-summary b { margin-left: 5px; color: var(--krds-gray-90); font-variant-numeric: tabular-nums; }
-.pp .pp-stat-notice-summary span:nth-child(2) b { color: var(--pp-blue); }
+.pp .pp-stat-notice-summary { display: flex; align-items: center; gap: 6px 20px; flex-wrap: wrap; }
+.pp .pp-stat-notice-summary strong { color: var(--pp-blue); font-size: 15px; }
 .pp .pp-stat-notice-summary details { margin-left: auto; }
 .pp .pp-stat-notice-summary details[open] { flex-basis: 100%; }
-.pp .pp-stat-notice-summary summary { color: var(--pp-blue); cursor: pointer; width: fit-content; font-weight: 600; }
-.pp .pp-stat-notice-summary p { margin-top: 6px; }
-.pp .pp-stat-notices .pp-table :where(tbody,tfoot) :is(td, th) { font-size: 16px; }
-.pp .pp-stat-notices .pp-table tfoot td:not(.pp-stat-none):nth-child(n+3):nth-child(-n+5) { color: var(--pp-blue); }
-.pp .pp-stat-notice-note { margin: 0; border-top: 1px solid var(--krds-gray-10); }
-.pp .pp-notice-batch {
-  margin: 0 20px 16px; padding: 14px 16px; border-radius: 10px; background: var(--pp-light);
-  font-size: 15px; line-height: 1.6; word-break: keep-all; font-variant-numeric: tabular-nums;
+.pp .pp-stat-notice-summary summary { color: var(--pp-blue); width: fit-content; font-weight: 600; }
+.pp .pp-stat-notice-summary p { margin-top: 6px; font-size: 14px; }
+.pp .pp-notice-batch label { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 14px; }
+.pp .pp-notice-batch select { min-height: 36px; width: auto; min-width: 0; font-size: 14px; padding: 5px 8px; }
+.pp .pp-notice-table thead { position: sticky; top: 0; z-index: 2; }
+.pp .pp-stat-notices .pp-notice-table thead th { position: static; text-align: center; }
+.pp .pp-stat-notices .pp-notice-table thead th[scope=colgroup] {
+  background: var(--pp-light); color: var(--pp-blue); font-weight: 700;
 }
-.pp .pp-notice-batch strong { color: var(--pp-blue); margin-right: 14px; }
-.pp .pp-notice-batch small { display: block; margin-top: 6px; }
-.pp .pp-notice-batch label { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--pp-muted); font-size: 14px; }
-.pp .pp-notice-batch select { min-height: 40px; width: auto; min-width: 0; font-size: 14px; padding: 6px 8px; }
+.pp .pp-stat-notices .pp-notice-table :is(th,td) { padding: 9px 7px; text-align: center; }
+.pp .pp-stat-notices .pp-notice-table :is(tbody,tfoot) th,
+.pp .pp-stat-notices .pp-notice-table thead tr:first-child th:first-child { padding-left: 16px; text-align: left; }
+.pp .pp-notice-table .pp-full-total { color: var(--pp-blue); font-weight: 700; }
+.pp .pp-notice-table td small { display: block; font-size: 13px; line-height: 1.5; }
+.pp .pp-notice-table button.pp-case-link {
+  min-height: 32px; border: 0; color: var(--pp-blue); background: transparent; padding: 2px 4px;
+  text-decoration: underline; text-underline-offset: 3px; font-weight: 600;
+}
+.pp .pp-notice-table .pp-full-total button.pp-case-link { font-size: 13px; }
+.pp .pp-notice-cases { border-top: 1px solid var(--pp-line); padding: 14px 22px; }
+.pp .pp-notice-cases h3 { font-size: 17px; }
+.pp .pp-notice-cases ul { list-style: none; padding: 0; margin: 10px 0 0; }
+.pp .pp-notice-cases li {
+  display: grid; grid-template-columns: minmax(185px,28%) 1fr; gap: 6px 20px; padding: 12px 0;
+  border-top: 1px solid var(--krds-gray-10); font-size: 15px; word-break: keep-all;
+}
+.pp .pp-notice-cases li :is(small,b) { display: block; }
+.pp .pp-notice-cases p { color: var(--pp-text); font-size: 15px; }
 .pp .pp-batch-progress { margin-top: 8px; }
 .pp .pp-batch-progress progress { display: block; width: 100%; height: 10px; margin-bottom: 6px; accent-color: var(--pp-blue); }
 .pp .pp-batch-progress progress::-webkit-progress-bar { border-radius: 5px; background: var(--krds-primary-10); }
@@ -92,10 +109,11 @@
   .pp .pp-stat-detail > header { padding-inline: 8px; }
 }
 @container (max-width: 740px) {
-  .pp .pp-notice-batch { margin: 0 10px 12px; padding: 12px; }
-  .pp .pp-notice-batch :is(.pp-row,label,button) { width: 100%; }
+  .pp .pp-notice-batch, .pp .pp-notice-cases { padding: 10px 12px; }
+  .pp .pp-notice-batch label { order: 1; width: 100%; }
   .pp .pp-notice-batch select { flex: 1; }
-  .pp .pp-stat-notice-summary, .pp .pp-stat-notice-note { padding: 10px 12px; gap: 5px 14px; }
+  .pp .pp-stat-notice-summary { gap: 5px 10px; }
+  .pp .pp-notice-cases li { grid-template-columns: 1fr; }
   .pp .pp-stat-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
   .pp .pp-stat > .pp-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pp .pp-stat .pp-tools button:nth-child(odd) { grid-column: 1 / -1; }
@@ -104,13 +122,20 @@
   .pp .pp-stat-panel .pp-table thead th { z-index: 1; }
   .pp .pp-stat-panel .pp-table thead th:first-child { z-index: 2; }
   .pp .pp-stat-panel .pp-table :is(td, th) { font-size: 14px; }
-  .pp .pp-stat-notices .pp-table tr th:first-child { min-width: 70px; }
-  .pp .pp-stat-notices .pp-table :is(td, th) { padding: 9px 4px; white-space: normal; word-break: keep-all; }
-  .pp .pp-stat-notices .pp-table thead th { overflow-wrap: normal; }
+  .pp .pp-stat-notices .pp-notice-table { max-height: none; }
+  .pp .pp-notice-table :is(table,tbody,tfoot) { display: block; }
+  .pp .pp-notice-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pp .pp-notice-table tr { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .pp .pp-stat-notices .pp-notice-table tr th:first-child {
+    grid-column: span 2; max-width: none; min-width: 0; position: static; box-shadow: none; }
+  .pp .pp-stat-notices .pp-notice-table tr td { padding: 8px 2px; }
+  .pp .pp-notice-table td::before { content: attr(data-label); display: block; color: var(--pp-muted); font-size: 13px; font-weight: 400; }
+  .pp .pp-stat-notices .pp-notice-table td:nth-child(2) { grid-column: span 2; text-align: right; padding-right: 16px; }
+  .pp .pp-notice-table td:nth-child(2)::before { display: inline; margin-right: 6px; }
+  .pp .pp-notice-table .pp-full-total button.pp-case-link { white-space: normal; }
 }
 @container (max-width: 460px) {
-  .pp .pp-stat-notices .pp-table thead th { font-size: 13px; }
-  .pp .pp-stat-notices .pp-table :is(td, th) { padding-inline: 3px; }
+  .pp .pp-stat-notices > header button span { display: none; }
   .pp .pp-stat, .pp .pp-stat-report { gap: 12px; }
   .pp .pp-stat-metrics > div, .pp .pp-stat-performance header, .pp .pp-stat-notices header { padding: 12px; }
   .pp .pp-stat-metrics dt, .pp .pp-stat-metrics small, .pp .pp-stat-metrics > div:last-child small { font-size: 14px; }
@@ -133,8 +158,9 @@
   .pp .pp-stat-metrics dd, .pp .pp-stat-panel h2 { font-size: 16px; }
   .pp .pp-stat-metrics :is(dt,small) { font-size: 11px; }
   .pp .pp-stat-panel header { break-after: avoid; }
-  .pp .pp-stat-notice-summary, .pp .pp-stat-notice-note { padding: 5px 8px; font-size: 10px; }
-  .pp .pp-stat-notice-summary details, .pp .pp-notice-batch { display: none; }
+  .pp .pp-notice-batch, .pp .pp-notice-cases { display: none; }
+  .pp .pp-stat .pp-notice-table thead { position: static; }
+  .pp .pp-stat .pp-notice-table td small { font-size: 9px; }
   .pp .pp-stat-notices { break-inside: avoid; }
   .pp .pp-stat tr, .pp .pp-stat-metrics { break-inside: avoid; }
 }

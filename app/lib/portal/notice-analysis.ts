@@ -16,6 +16,23 @@ const defectWord = /기재(?:가|의)?(?:불비|불명확|미비|불충분)|불�
 const noAttachments = /^(?:(?:첨부|붙임)(?:파일|서류)?[:：]?)?(?:없음|해당없음|없습니다|끝)?[.]?$/;
 const sourceText = (s:NoticeSource) => [s.laws,s.reasons,s.attachments].join('\n');
 
+// Classify the grounds of this notice independently of which references a model found.
+// A novelty citation does not rule out a separate inventive-step rejection.
+function inventiveStep(s:NoticeSource):boolean|null {
+  const article = /(?<!\d)29조(?:제?1항(?:제?\d+호)?(?:및|과|,|·|ㆍ|\/))?(?:제?2항|\(2\))/;
+  const rejection = /진보성(?:이|을|의|은)?(?:없|부정|결여|위반|인정되지|인정할수없)|(?:쉽게|용이하게)발명할수있/;
+  const excluded = /진보성(?:이|은|을)?(?:인정되(?!지)|인정됩|있|미통지|부정할수없|부정되지않)|(?:거절이유|진보성)(?:가|를|이)?(?:해소|철회)|(?:해당|적용)하지않/;
+  const laws = lawText(s.laws);
+  if (!excluded.test(laws) && (article.test(laws) || rejection.test(laws))) return true;
+  for (const line of s.reasons.split(/\n|(?<=다\.)\s*/)) {
+    const text = lawText(line);
+    if (!excluded.test(text) && !/(?:종전|이전|기)통지/.test(text) && (article.test(text) || rejection.test(text))) return true;
+  }
+  const grounds = laws + lawText(s.reasons);
+  if (article.test(grounds) || /진보성/.test(grounds) && !excluded.test(grounds)) return null;
+  return /제?\d+조제?\d+항/.test(grounds) || hasNovelty(grounds) ? false : null;
+}
+
 // A missing list is never positive evidence for the description-only exception.
 function defectOnly(s:NoticeSource, interpreted = false) {
   const laws = compact(s.laws);
@@ -129,7 +146,7 @@ function checkInterpretation(s: NoticeSource, raw: unknown): Analysis | undefine
   return {event:s.event, method:'openai', kind:'cited', findings, reason:''};
 }
 
-export async function analyzeNotice(s:NoticeSource, interpret?:Interpreter): Promise<Analysis> {
+async function extractNotice(s:NoticeSource, interpret?:Interpreter): Promise<Analysis> {
   const review = (reason:string):Analysis => ({event:s.event, method:'unavailable', kind:'review', reason, findings:[]});
   if (!s.reasons.trim()) return review('거절이유 본문이 없어 원문 확인이 필요합니다.');
   if (sourceText(s).length > 100_000) return review('통지서가 길어 자동 분석하지 않았습니다. 원문을 확인해 주세요.');
@@ -142,4 +159,9 @@ export async function analyzeNotice(s:NoticeSource, interpret?:Interpreter): Pro
   } catch {
     return known ?? review('ChatGPT 분석을 완료하지 못했습니다. 연결 설정을 확인하고 다시 평가해 주세요.');
   }
+}
+
+export async function analyzeNotice(s:NoticeSource, interpret?:Interpreter): Promise<Analysis> {
+  const analysis = await extractNotice(s,interpret);
+  return {...analysis,inventiveStep:analysis.kind==='defect' ? false : inventiveStep(s)};
 }

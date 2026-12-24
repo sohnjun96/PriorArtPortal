@@ -1,0 +1,84 @@
+import { useId, useState } from 'react';
+import type { NoticeCases } from '@/app/lib/portal/notice-stats';
+import { Data, modelText, numberText, usePortal } from './common';
+import { unknownBasis, type Row, type Stats, type Table } from './statistics-report';
+
+type Selection = {model:string; reason:'unresolved'|'basis'};
+
+function Cases({selection,filter,close}:{selection:Selection;filter:string;close:()=>void}) {
+  const {dataPrefix}=usePortal();
+  const [page,setPage]=useState(1);
+  const params=new URLSearchParams(filter);
+  params.set('detail','notice-cases');
+  params.set('reason',selection.reason);
+  params.set('page',String(page));
+  if (selection.model) params.set('noticeModel',selection.model);
+  const label=selection.reason==='basis' ? '전부활용 세부 구분 미확인' : '미판정 사유';
+  return <section className="pp-notice-cases" aria-label={label}>
+    <div className="pp-head">
+      <h3>{selection.model ? modelText(selection.model) : 'AI 전체'} · {label}</h3>
+      <button type="button" className="pp-small" onClick={close}>닫기</button>
+    </div>
+    <Data<NoticeCases> path={dataPrefix+'/stats/monthly?'+params}>{result=><>
+      {result.items.length ? <ul>{result.items.map((item,i)=><li key={i}>
+        <div><b>{numberText(item.applicationNumber)}</b> <small>{item.bureau} · 의뢰 {item.requested}</small></div>
+        <div><small>{item.dispatch}</small><p>{item.reason}</p></div>
+      </li>)}</ul> : <p>현재 조건에 해당하는 건이 없습니다.</p>}
+      {(page>1 || result.hasMore) && <div className="pp-row pp-pager">
+        <button type="button" disabled={page===1} onClick={()=>setPage(page-1)}>이전</button>
+        {page}
+        <button type="button" disabled={!result.hasMore} onClick={()=>setPage(page+1)}>다음</button>
+      </div>}
+    </>}</Data>
+  </section>;
+}
+
+export function NoticeTable({table,stats,filter}:{table:Table;stats:Stats['noticeStats'];filter:string}) {
+  const [selection,setSelection]=useState<Selection>();
+  const region=useId();
+  const row=(values:Row,index:number)=>{
+    const item=stats.models[index];
+    const model=item?.model || '';
+    const unknown=unknownBasis(item ?? stats.total);
+    function link(reason:Selection['reason'],label:string) {
+      const expanded=selection?.model===model && selection.reason===reason;
+      const description=reason==='basis' ? '세부 구분 미확인' : '미판정 사유';
+      return <button className="pp-case-link" type="button" aria-label={values[0]+' '+description+' '+label}
+        aria-expanded={expanded} aria-controls={region}
+        onClick={()=>setSelection(expanded ? undefined : {model,reason})}>{label}</button>;
+    }
+    return <tr key={model}>
+      <th scope="row">{values[0]}</th>
+      {values.slice(1).map((cell,i)=>{
+        const summary=i===1;
+        const last=i===values.length-2;
+        const [rate,count]=String(cell).split(' ');
+        return <td key={i} data-label={summary ? '전부활용률' : table.columns[i+1]}
+          className={summary ? 'pp-full-total' : cell==='—' ? 'pp-stat-none' : undefined}>
+          {last && Number(cell)>0 ? <>{link('unresolved',cell+'건')}<span className="pp-stat-print">{cell}건</span></>
+            : <>{rate}{count && <small> {count}</small>}</>}
+          {summary && unknown>0 && link('basis','구분 미확인 '+unknown+'건')}
+        </td>;
+      })}
+    </tr>;
+  };
+  const heading=(name:string)=><th key={name} scope="col" rowSpan={2}>{name}</th>;
+  return <>
+    <div className="pp-table pp-notice-table" role="region" aria-label={table.name} tabIndex={0}>
+      <table>
+        <thead>
+          <tr>{table.columns.slice(0,2).map(heading)}
+            <th scope="colgroup" colSpan={4}>전부활용률</th>
+            {table.columns.slice(6).map(heading)}</tr>
+          <tr>{table.columns.slice(2,6).map(name=><th key={name} scope="col">{name}</th>)}</tr>
+        </thead>
+        <tbody>{table.rows.map(row)}</tbody>
+        {table.total && <tfoot>{row(table.total,-1)}</tfoot>}
+      </table>
+    </div>
+    <div id={region}>
+      {selection && <Cases key={selection.model+':'+selection.reason} filter={filter}
+        selection={selection} close={()=>setSelection(undefined)} />}
+    </div>
+  </>;
+}

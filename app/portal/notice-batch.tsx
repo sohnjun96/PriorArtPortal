@@ -86,36 +86,55 @@ export function useNoticeBatch(filter:string) {
     progress:progress?.scope===scope ? progress : undefined};
 }
 
-export function NoticeBatch({stats,batch}:{stats:Stats['noticeStats'];batch:ReturnType<typeof useNoticeBatch>}) {
+type BatchProps = {stats:Stats['noticeStats']; batch:ReturnType<typeof useNoticeBatch>};
+function batchInfo({stats,batch}:BatchProps) {
   const {total,waiting}=stats;
   const unchecked=total.delivered-total.checked;
   const count=unchecked+waiting;
   const p=batch.progress;
   const running=p?.phase==='running' || p?.phase==='loading';
+  return {total,waiting,unchecked,count,p,running};
+}
+
+export function NoticeBatchButton({stats,batch}:BatchProps) {
+  const {running,count}=batchInfo({stats,batch});
+  return running
+    ? <button type="button" className="pp-small" disabled={batch.stopping} onClick={batch.cancel}>
+        {batch.stopping ? '중지 중…' : '조회 중지'}</button>
+    : <button type="button" className="pp-primary pp-small" onClick={batch.start} disabled={!count || batch.busy}
+        aria-label="심사이력 일괄 조회"><span>심사이력</span>일괄 조회</button>;
+}
+
+export function NoticeBatch({stats,batch}:BatchProps) {
+  const {total,waiting,unchecked,count,p,running}=batchInfo({stats,batch});
   if (!total.delivered) return null;
   return <div className="pp-notice-batch">
-    <div className="pp-head">
-      <div>
-        <strong>조회 대상 {count}건</strong>
-        <span>미확인 {unchecked}건 · 미착수 {waiting}건</span>
-      </div>
-      <div className="pp-row">
-        {batch.sample && count>0 && <label>가상 심사이력
-          <select value={batch.example} disabled={batch.busy} onChange={e=>batch.setExample(e.target.value)}>
-            {Object.entries(examples).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-          </select>
-        </label>}
-        {running ? <button type="button" className="pp-small" disabled={batch.stopping} onClick={batch.cancel}>
-          {batch.stopping ? '중지 중…' : '조회 중지'}</button>
-          : <button type="button" className="pp-primary pp-small" onClick={batch.start} disabled={!count || batch.busy}>
-            심사이력 일괄 조회</button>}
-      </div>
+    <div className="pp-stat-notice-summary">
+      <strong>조회 대상 {count}건</strong>
+      {count>0 && <span>미확인 {unchecked}건 · 미착수 {waiting}건</span>}
+      {batch.sample && count>0 && <label>가상 심사이력
+        <select value={batch.example} disabled={batch.busy} onChange={e=>batch.setExample(e.target.value)}>
+          {Object.entries(examples).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>}
+      <details>
+        <summary>집계 기준</summary>
+        <p>의뢰일 다음 날부터 통지서·거절결정서·등록결정서가 발송된 의뢰를 한 번씩 셉니다.
+          각 비율은 미판정을 포함한 착수 건수 기준입니다. AI 전체는 모델별 납품 문헌을 합쳐 평가합니다.</p>
+        <p>전부활용률은 착수등록, 진보성 거절이유가 없는 첫 통지, 진보성 거절이유가 있고 인용문헌이 모두 일치한 첫 통지로 나눕니다.
+          진보성 기록이 없는 과거 판정은 합계에만 포함합니다.</p>
+        <p>신규성 부정은 AI 문헌이 첫 통지의 신규성 거절에 쓰인 건으로 활용 등급과 중복됩니다.
+          미판정 건수를 누르면 사유가 열립니다.</p>
+        <p>일괄 조회는 미확인·미착수 건만 평가합니다. 확정 건은 의뢰 목록에서 직접 다시 평가할 수 있습니다.
+          {batch.sample ? ' 가상 이력만 사용합니다.' : ' 필요하면 거절이유·조문·첨부 목록을 OpenAI로 보냅니다.'}</p>
+      </details>
     </div>
     {p && <div className="pp-batch-progress" role="status">
       {running && <progress max={p.total || 1} value={p.phase==='loading' ? undefined : p.done} aria-label="심사이력 조회 진행률" />}
       <b>{p.phase==='loading' ? '대상 확인 중' : running ? '조회 중' : p.phase==='done' ? '조회 완료' : '조회 중지'}</b>
       {p.phase!=='loading' && <> {p.done} / {p.total}건 · 신규 착수 {p.graded+p.review}건
-        (판정 완료 {p.graded}건, 확인 필요 {p.review}건) · 미착수 {p.waiting}건
+        {p.review>0 && <> (확인 필요 {p.review}건)</>}
+        {p.waiting>0 && <> · 미착수 {p.waiting}건</>}
         {p.skipped>0 && <> · 건너뜀 {p.skipped}건</>}
         {p.failed>0 && <> · 실패 {p.failed}건</>}</>}
       {p.errors.length>0 && <details open>
@@ -123,9 +142,6 @@ export function NoticeBatch({stats,batch}:{stats:Stats['noticeStats'];batch:Retu
         {p.errors.map((message,i)=><div key={i}>{message}</div>)}
       </details>}
     </div>}
-    <small>{running ? '화면을 벗어나거나 중지하면 진행 중인 건까지만 저장합니다.' : <>
-      새로 착수한 건만 자동평가합니다. 확정된 건은 개별 화면에서만 다시 평가할 수 있습니다.
-      {count>0 && (batch.sample ? ' 가상 이력으로만 연습합니다.' : ' 필요하면 통지서의 거절이유·조문·첨부 목록을 OpenAI로 보냅니다.')}
-    </>}</small>
+    {running && <small>화면을 벗어나면 진행 중인 건까지만 저장합니다.</small>}
   </div>;
 }

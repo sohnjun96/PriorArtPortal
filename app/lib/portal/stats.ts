@@ -1,42 +1,10 @@
 import { integer, iso, required, value } from './common';
 import { PUBLIC_BUREAUS } from '@/app/lib/bureaus';
-import { deliveryRevisionSql, versionSql, type Ctx } from './store';
-import { decided, historyJoins, noticeTargets, started } from './notice-checks';
+import { versionSql, type Ctx } from './store';
+import { noticeTargets } from './notice-checks';
+import { noticeCases, noticeStatsSql } from './notice-stats';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
-
-// Start with one row per delivered request. Both modes store the dispatch history, but only
-// the first post-request assessment can supply a grade. No notice text leaves the database.
-function noticeStatsSql(singleModel:boolean) {
-  return `, delivered_requests AS (
-    SELECT request_id AS id,created FROM jobs
-    WHERE result_id IS NOT NULL GROUP BY request_id
-  ), evidence AS MATERIALIZED (
-    SELECT r.id, (a.request_id IS NOT NULL OR l.request_id IS NOT NULL) AS checked,
-      ${started} AS started, ${decided} AS decided,
-      CASE WHEN a.request_id IS NOT NULL THEN a.delivery_revision=${deliveryRevisionSql} END AS current_delivery,
-      json_extract(a.assessment,'$.grade') AS combined_grade,
-      json_extract(a.assessment,'$.models') AS model_grades
-    FROM delivered_requests r ${historyJoins}
-  ), by_model AS (
-    SELECT j.model,e.checked,e.started,e.decided,CASE WHEN e.current_delivery THEN
-      (SELECT json_extract(m.value,'$.grade') FROM json_each(e.model_grades) m
-       WHERE json_extract(m.value,'$.model')=j.model LIMIT 1) END AS grade
-    FROM jobs j JOIN evidence e ON e.id=j.request_id WHERE j.result_id IS NOT NULL
-  ), grades AS (
-    SELECT * FROM by_model
-    UNION ALL
-    ${singleModel ? 'SELECT NULL,checked,started,decided,grade FROM by_model'
-      : 'SELECT NULL,checked,started,decided,CASE WHEN current_delivery THEN combined_grade END FROM evidence'}
-  )
-  SELECT model,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
-    COUNT(*) FILTER (WHERE checked AND NOT started AND NOT decided) AS waiting,
-    COUNT(*) FILTER (WHERE started AND grade='full') AS full,
-    COUNT(*) FILTER (WHERE started AND grade='partial') AS partial,
-    COUNT(*) FILTER (WHERE started AND grade='none') AS none,
-    COUNT(*) FILTER (WHERE started AND coalesce(grade,'') NOT IN ('full','partial','none')) AS unresolved
-  FROM grades GROUP BY model ORDER BY model`;
-}
 
 export function reportScope(c:Ctx) {
   const all = c.query.get('all') === '1';
@@ -116,6 +84,7 @@ export async function monthlyStats(c:Ctx) {
     WHERE ${filters.join(' AND ')}
   ) `;
   if (c.query.get('detail') === 'notice-targets') return noticeTargets(c,base,args);
+  if (c.query.get('detail') === 'notice-cases') return noticeCases(c,base,args,!!model);
   const counts = `COUNT(t.score) AS ratings,COUNT(t.cited) AS confirmed,coalesce(SUM(t.cited),0) AS cited,ROUND(AVG(t.score),2) AS avgScore`;
   const utilization = (alias: 'j' | 'p') => `COUNT(DISTINCT CASE WHEN t.cited=1 THEN ${alias}.request_id END) AS utilized`;
   if (c.query.get('detail') === 'applications') {
@@ -193,6 +162,7 @@ export async function monthlyStats(c:Ctx) {
     models:[] as Record<string,unknown>[],
     total:{
       model:null,delivered:0,checked:0,started:0,full:0,partial:0,none:0,unresolved:0,
+      directGrant:0,noInventive:0,fullMatch:0,novelty:0,
     } as Record<string,unknown>,
   };
   for (const {waiting,...row} of notices.results) {

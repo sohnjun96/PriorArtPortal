@@ -1,0 +1,92 @@
+import { integer, value } from './common';
+import { decided, historyJoins, started } from './notice-checks';
+import { deliveryRevisionSql, type Ctx } from './store';
+
+export type NoticeCounts = {
+  delivered:number; checked:number; started:number; full:number; partial:number; none:number; unresolved:number;
+  directGrant:number; noInventive:number; fullMatch:number; novelty:number;
+};
+export type NoticeCases = {
+  page:number; hasMore:boolean;
+  items:{ applicationNumber:string; bureau:string; requested:string; dispatch:string; reason:string }[];
+};
+
+// Use the same row set for totals, per-model counts and the cases behind clickable numbers.
+// Only the representative post-request notice supplies the grade, grounds and novelty flag.
+function scoredRequests(singleModel:boolean) {
+  return `, delivered_requests AS (
+    SELECT DISTINCT request_id AS id,created FROM jobs WHERE result_id IS NOT NULL
+  ), evidence AS MATERIALIZED (
+    SELECT r.id, (a.request_id IS NOT NULL OR l.request_id IS NOT NULL) AS checked,
+      ${started} AS started, ${decided} AS decided,
+      CASE WHEN a.request_id IS NOT NULL THEN a.delivery_revision=${deliveryRevisionSql} END AS current_delivery,
+      json_extract(a.assessment,'$.grade') AS combined_grade,
+      json_extract(a.assessment,'$.novelty') AS combined_novelty,
+      json_extract(a.assessment,'$.models') AS model_grades,
+      CASE
+        WHEN json_array_length(a.assessment,'$.notices')=0 AND json_extract(a.assessment,'$.grade')='full'
+          AND json_extract(a.assessment,'$.history[0].kind')='grant' THEN 'grant'
+        WHEN json_extract(a.assessment,'$.notices[0].kind')='defect'
+          OR json_extract(a.assessment,'$.notices[0].inventiveStep')=0 THEN 'noInventive'
+        WHEN json_extract(a.assessment,'$.notices[0].inventiveStep')=1 THEN 'matched'
+      END AS basis
+    FROM delivered_requests r ${historyJoins}
+  ), by_model AS (
+    SELECT e.id,j.model,json_extract(m.value,'$.grade') AS grade,json_extract(m.value,'$.novelty') AS novelty
+    FROM jobs j JOIN evidence e ON e.id=j.request_id
+    LEFT JOIN json_each(e.model_grades) m ON json_extract(m.value,'$.model')=j.model
+    WHERE j.result_id IS NOT NULL
+  ), grades AS (
+    SELECT * FROM by_model UNION ALL
+    ${singleModel ? 'SELECT id,NULL,grade,novelty FROM by_model'
+      : 'SELECT id,NULL,combined_grade,combined_novelty FROM evidence'}
+  ), scored AS (
+    SELECT g.id,g.model,e.checked,e.started,e.decided,e.current_delivery,e.basis,
+      CASE WHEN e.current_delivery THEN g.grade END AS grade, e.current_delivery AND g.novelty AS novelty
+    FROM grades g JOIN evidence e ON e.id=g.id
+  ) `;
+}
+
+const unresolved = "started AND coalesce(grade,'') NOT IN ('full','partial','none')";
+export function noticeStatsSql(singleModel:boolean) {
+  return scoredRequests(singleModel) + `SELECT model,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
+    COUNT(*) FILTER (WHERE checked AND NOT started AND NOT decided) AS waiting,
+    COUNT(*) FILTER (WHERE started AND grade='full') AS full,
+    COUNT(*) FILTER (WHERE started AND grade='full' AND basis='grant') AS directGrant,
+    COUNT(*) FILTER (WHERE started AND grade='full' AND basis='noInventive') AS noInventive,
+    COUNT(*) FILTER (WHERE started AND grade='full' AND basis='matched') AS fullMatch,
+    COUNT(*) FILTER (WHERE started AND grade='partial') AS partial,
+    COUNT(*) FILTER (WHERE started AND grade='none') AS none,
+    COUNT(*) FILTER (WHERE started AND novelty=1) AS novelty,
+    COUNT(*) FILTER (WHERE ${unresolved}) AS unresolved
+  FROM scored GROUP BY model ORDER BY model`;
+}
+
+// No provider calls. Older confirmed matches may lack the stored inventive-step flag.
+export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:boolean):Promise<NoticeCases> {
+  c.allow(c.actor.via==='session' && (c.manager || c.demo));
+  const model = value(c.query.get('noticeModel'),40,true) || null;
+  const missing = c.query.get('reason')==='basis';
+  const page = integer(Number(c.query.get('page') || 1),1,1_000_000);
+  const size = 30;
+  const rows = await c.all<NoticeCases['items'][number]>(base + scoredRequests(singleModel) + `, selected AS (
+    SELECT s.id,s.current_delivery,s.grade FROM scored s JOIN portal_requests r ON r.id=s.id
+    WHERE s.model IS ? AND (${missing ? "started AND grade='full' AND basis IS NULL" : unresolved})
+    ORDER BY r.created DESC,r.id LIMIT ? OFFSET ?
+  ) SELECT r.number AS applicationNumber,r.bureau,date(r.created,'+9 hours') AS requested,
+    (SELECT json_extract(h.value,'$.date')||' '||json_extract(h.value,'$.title')
+     FROM json_each(CASE WHEN a.request_id IS NULL OR l.checked>a.checked THEN l.assessment ELSE a.assessment END,'$.history') h
+     WHERE json_extract(h.value,'$.date')>date(r.created,'+9 hours')
+     ORDER BY json_extract(h.value,'$.date') LIMIT 1) AS dispatch,
+    CASE
+      WHEN s.grade='full' THEN '저장된 판정에 진보성 거절이유 정보가 없습니다.'
+      WHEN a.request_id IS NULL THEN '마지막 결정만 평가했습니다. 의뢰 후 첫 통지 기준으로 평가해 주세요.'
+      WHEN NOT s.current_delivery THEN '평가 후 납품본이 변경됐습니다. 최신 문헌으로 다시 평가해 주세요.'
+      WHEN json_extract(a.assessment,'$.grade')='pending' THEN '새 발송 이력이 있습니다. 의뢰 후 첫 통지 기준으로 다시 평가해 주세요.'
+      WHEN json_extract(a.assessment,'$.grade')='review' THEN json_extract(a.assessment,'$.reason')
+      ELSE '해당 모델의 납품 문헌과 인용문헌을 대조해 주세요.'
+    END AS reason
+    FROM selected s JOIN portal_requests r ON r.id=s.id ${historyJoins} ORDER BY r.created DESC,r.id`,
+    ...args,model,size+1,(page-1)*size);
+  return {page,hasMore:rows.length>size,items:rows.slice(0,size)};
+}

@@ -6,7 +6,8 @@ import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { BureauPicker, call, Data, Empty, Heading, modelText, problem, ScopePicker, timeText, useData, usePortal } from './common';
 import { applicationTable, percent, reportTables, tableRows, type Applications, type Progress, type Stats, type Table } from './statistics-report';
 import type { Actor, Go } from './types';
-import { NoticeBatch, useNoticeBatch } from './notice-batch';
+import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
+import { NoticeTable } from './notice-table';
 
 function Metrics({ stats: s }: { stats: Progress }) {
   return <dl className="pp-stat-metrics">
@@ -31,7 +32,7 @@ export function OperationsSummary({ go, data, error }: { go: Go; data?: Progress
   </section>;
 }
 
-function Grid({ table, alwaysTotal = false }: { table: Table; alwaysTotal?: boolean }) {
+function Grid({ table }: { table: Table }) {
   if (!table.rows.length) return <Empty>집계할 자료가 없습니다.</Empty>;
   const styles = table.columns.map(name =>
     ['심사과', '심사관 ID', 'AI 모델', '비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(name) ? 'pp-stat-label'
@@ -42,7 +43,7 @@ function Grid({ table, alwaysTotal = false }: { table: Table; alwaysTotal?: bool
     <table>
       <thead><tr>{table.columns.map((col, i) => <th key={col} className={styles[i]} scope="col">{col}</th>)}</tr></thead>
       <tbody>{table.rows.map((row,i) => <tr key={i}>{cells(row)}</tr>)}</tbody>
-      {table.total && (alwaysTotal || table.rows.length > 1) && <tfoot><tr>{cells(table.total)}</tr></tfoot>}
+      {table.total && table.rows.length > 1 && <tfoot><tr>{cells(table.total)}</tr></tfoot>}
     </table>
   </div>;
 }
@@ -86,27 +87,15 @@ async function download(bureau: string, filter: string, s: Stats, scope: string,
   await writeChosenFile(destination, await createWorkbookBlob(sheets));
 }
 
-function exportCsv(table: Table, label: string, name = '모델별_조사통계') {
-  const csv = tableRows(table).map(row => row.map(cell => {
-    const text = String(cell).replace(/"/g, '""');
-    return '"' + (/^[=+@-]/.test(text) ? "'" : '') + text + '"';
-  }).join(',')).join('\r\n');
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob(['\ufeff', csv], { type:'text/csv;charset=utf-8' }));
-  link.download = (label ? label + '_' : '') + name + '.csv';
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-}
-
 const detailLabels = {
   versions: '프롬프트 버전별', paired: '동일 의뢰 비교', groups: '심사과별', accounts: '심사관별',
   applications: '출원별', models: 'AI 작업 현황', distribution: '점수 분포', ranks: '문헌 순위별',
 };
 type Detail = keyof typeof detailLabels;
 
-function Report({ stats: s, filter, all, label, detail, onSelect, batch }: {
+function Report({ stats: s, filter, all, detail, onSelect, batch }: {
   batch: ReturnType<typeof useNoticeBatch>;
-  stats: Stats; filter: string; all: boolean; label: string; detail: Detail; onSelect: (value: Detail) => void;
+  stats: Stats; filter: string; all: boolean; detail: Detail; onSelect: (value: Detail) => void;
 }) {
   if (!s.requests) return <Empty>조건에 맞는 의뢰가 없습니다.</Empty>;
   const tables = reportTables(s, all, 'screen');
@@ -121,39 +110,18 @@ function Report({ stats: s, filter, all, label, detail, onSelect, batch }: {
   return <div className="pp-stat-report">
     <Metrics stats={s} />
     <section className="pp-stat-panel pp-stat-performance">
-      <header className="pp-head">
-        <h2>{tables.performance.name}</h2>
-        <button className="pp-small" aria-label="모델별 검색 성과 CSV 저장"
-          onClick={() => exportCsv(reportTables(s, all).models, label)}>CSV 저장</button>
-      </header>
+      <header className="pp-head"><h2>{tables.performance.name}</h2></header>
       <Grid table={tables.performance} />
     </section>
     <section className="pp-stat-panel pp-stat-notices">
       <header className="pp-head">
         <h2>{tables.notices.name}</h2>
-        <button className="pp-small" aria-label="통지서 분석 통계 CSV 저장" disabled={!notice.delivered || batch.busy}
-          onClick={() => exportCsv(reportTables(s, all).notices, label, '통지서_분석_통계')}>CSV 저장</button>
+        <NoticeBatchButton stats={s.noticeStats} batch={batch} />
       </header>
-      <div className="pp-stat-notice-summary">
-        <span>심사이력 확인 <b>{notice.checked} / {notice.delivered}건</b></span>
-        <span>의뢰 후 착수 <b>{notice.started}건</b></span>
-        <details>
-          <summary>집계 기준</summary>
-          <p>가장 최근에 저장한 심사이력에서 의뢰일 다음 날부터 의견제출통지서, 거절결정서 또는 등록결정서가
-            발송된 의뢰를 착수 1건으로 셉니다. 모델별로 납품한 의뢰만 포함하며, AI 전체는 조회한 모델의 문헌을 합쳐 판정합니다.</p>
-          <p>첫 통지에서 기재불비만 지적했거나 통지 없이 바로 등록된 경우는 전부활용입니다.
-            의뢰 후 첫 통지 기준의 판정이 없거나 확인·재평가가 필요한 건은 미판정에 포함합니다.</p>
-          <p>일괄 조회는 현재 조회 조건의 미확인·미착수 의뢰만 확인합니다. 두 평가 기준 중 하나라도 전부활용·일부활용·미활용이
-            확정된 의뢰는 제외합니다. 납품 후 문헌이 바뀌어도 의뢰 목록에서 직접 다시 평가해야 합니다.</p>
-        </details>
-      </div>
       <NoticeBatch stats={s.noticeStats} batch={batch} />
-      {notice.delivered ? <Grid table={tables.notices} alwaysTotal /> : <Empty>아직 납품된 의뢰가 없습니다.</Empty>}
-      {notice.delivered > 0 && <p className="pp-stat-notice-note">
-        활용률은 ‘의뢰 후 첫 통지’ 기준의 등급별 건수를 착수 건수로 나눈 값입니다.
-        {notice.unresolved > 0 && <> 착수 건수에는 미판정도 포함됩니다.</>}
-        {notice.checked < notice.delivered && <> 심사이력 미확인 {notice.delivered - notice.checked}건은 제외했습니다.</>}
-      </p>}
+      {notice.delivered
+        ? <NoticeTable key={filter} table={tables.notices} stats={s.noticeStats} filter={filter} />
+        : <Empty>아직 납품된 의뢰가 없습니다.</Empty>}
     </section>
     {active && <section className="pp-stat-panel pp-stat-detail" aria-label="상세 통계">
       <header className="pp-head">
@@ -263,7 +231,7 @@ export function Statistics({ actor }: { actor: Actor }) {
       <button disabled={busy} onClick={() => setFilters(initialFilters(!!dataPrefix))}>초기화</button>
     </div>
     {(error || options.error || versions.error) ? <div role="alert" className="pp-hint pp-alert">{problem(error || options.error || versions.error)} <button onClick={refresh}>다시 시도</button></div>
-      : data ? <Report filter={filter} all={!!all} label={label} stats={data} detail={detail} onSelect={setDetail} batch={batch} />
+      : data ? <Report filter={filter} all={!!all} stats={data} detail={detail} onSelect={setDetail} batch={batch} />
       : <div role="status" className="pp-wait">통계 집계 중</div>}
   </div>;
 }

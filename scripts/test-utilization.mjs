@@ -34,6 +34,12 @@ const first = await score('sequence');
 assert.deepEqual([first.grade,first.novelty,first.matched,first.total],['partial',true,1,2]);
 assert.deepEqual(first.notices.map(n => n.grade),['partial','full']);
 assert.deepEqual(first.models.map(m => m.grade),['partial','none']);
+assert.equal(first.notices[0].inventiveStep,false);
+assert.equal((await score('defect')).notices[0].inventiveStep,false);
+const inventiveOnly=await score('inventive');
+assert.deepEqual([inventiveOnly.grade,inventiveOnly.novelty,inventiveOnly.notices[0].inventiveStep],['full',false,true]);
+const noveltyOnly=await score('novelty');
+assert.deepEqual([noveltyOnly.grade,noveltyOnly.novelty,noveltyOnly.notices[0].inventiveStep],['full',true,false]);
 assert.equal((await score('sequence','latest')).grade,'full');
 assert.equal((await score('sequence','latest',paper)).grade,'full');
 assert.equal((await score('before')).grade,'review');
@@ -109,6 +115,14 @@ for (const value of unsupported) {
   assert.equal((await analyzeNotice(unstructured,async () => value)).kind,'review');
 }
 const mixedRules = {...s,laws:mixed.laws,reasons:'인용발명 1은 특허법 제29조 제2항에 따라 적용합니다. 인용발명 2는 제29조 제1항에 따라 적용합니다.'};
+assert.equal((await analyzeNotice(mixedRules)).inventiveStep,true);
+for (const laws of ['제29조 제1항 및 제2항','제29조 ②','특허법 제29조(2)']) {
+  assert.equal((await analyzeNotice({...s,laws,reasons:'거절이유'})).inventiveStep,true);
+}
+assert.equal((await analyzeNotice({...s,laws:'',reasons:'인용발명 1'})).inventiveStep,null);
+for (const [reasons,expected] of [
+  ['진보성이 인정되지 않습니다.',true],['진보성이 인정됩니다.',false],['진보성을 부정할 수 없습니다.',false],
+]) assert.equal((await analyzeNotice({...s,laws:'제29조 제1항 제2호',reasons})).inventiveStep,expected);
 assert.deepEqual(evaluate(plan,[await analyzeNotice(mixedRules)],deliveries).models.map(m => m.novelty),[false,true]);
 const decree = {event,laws:'특허법 제42조 제8항 및 특허법 시행령 제5조',reasons:'청구범위의 기재방법 위반입니다.',attachments:''};
 assert.equal((await analyzeNotice(decree)).kind,'defect');

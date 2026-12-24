@@ -1,4 +1,5 @@
 import { modelText, numberText, timeText } from './common';
+import type { NoticeCounts } from '@/app/lib/portal/notice-stats';
 
 export type Progress = {
   requests: number; jobs: number; delivered: number; evaluated: number; failed: number; complete: number;
@@ -8,10 +9,6 @@ export type Progress = {
 type Division = Progress & { bureau: string; division: string };
 type Count = { ratings: number; cited: number; confirmed: number; avgScore: number | null };
 type Scores = { higher: number; equal: number; lower: number; points: number; ratings: number };
-type NoticeCounts = {
-  delivered: number; checked: number; started: number;
-  full: number; partial: number; none: number; unresolved: number;
-};
 export type Stats = Progress & {
   asOf: string;
   noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; waiting:number };
@@ -47,19 +44,25 @@ const performance = (row: Count & { utilized: number }, evaluated: number) => [
   ...quality(row, evaluated), ratio(row.utilized, evaluated), ratio(row.cited, row.confirmed), row.ratings,
 ];
 
+export const unknownBasis = (r:NoticeCounts) => r.full - r.directGrant - r.noInventive - r.fullMatch;
+
 function noticeTable(stats: Stats['noticeStats'], compact: boolean): Table {
   const counts = (r: NoticeCounts) => {
     const grades = [r.full, r.partial, r.none];
-    const rates = grades.map(n => percent(n, r.started));
+    const details = [r.directGrant,r.noInventive,r.fullMatch];
+    const rate = (n:number) => percent(n,r.started);
     return compact
-      ? [r.started, ...rates.map((rate, i) => r.started ? rate + ' (' + grades[i] + '건)' : '—'), r.unresolved]
-      : [r.delivered, r.checked, r.started, ...grades, r.unresolved, ...rates];
+      ? [r.started, ...[r.full,...details,r.partial,r.none,r.novelty].map(n=>r.started ? rate(n)+' ('+n+'건)' : '—'),r.unresolved]
+      : [r.delivered,r.checked,r.started,...grades,r.unresolved,...grades.map(rate),
+        ...details,unknownBasis(r),r.novelty,...details.map(rate),rate(r.novelty)];
   };
-  const rates = ['전부활용률', '일부활용률', '미활용률'];
+  const details = ['착수등록','진보성 미통지','전부활용'];
   return {
     name: '통지서 분석 통계',
-    columns: compact ? ['AI 모델', '착수 건수', ...rates, '미판정']
-      : ['AI 모델', '납품 의뢰', '심사이력 확인', '착수 건수', '전부활용', '일부활용', '미활용', '미판정', ...rates],
+    columns: compact ? ['AI 모델','착수 건수','합계',...details,'일부활용률','미활용률','신규성 부정','미판정']
+      : ['AI 모델','납품 의뢰','심사이력 확인','착수 건수','전부활용 합계','일부활용','미활용','미판정',
+        '전부활용률','일부활용률','미활용률',...details,'세부 구분 미확인','신규성 부정',
+        '착수등록률','진보성 미통지율','전부활용률(진보성 통지)','신규성 부정률'],
     rows: stats.models.map(m => [modelText(m.model), ...counts(m)]),
     total: ['AI 전체', ...counts(stats.total)],
   };
