@@ -83,7 +83,7 @@ function PromptEditor({ policy, target, filter, setFilter, save, original, copy,
       <textarea className="pp-prompt-content" rows={8} spellCheck={false} maxLength={promptContentLimit}
         disabled={busy} value={draft.content ?? ''} onChange={e => setDraft({ ...draft, content: e.target.value })} />
     </label>
-    <small>{original ? '변경 내용은 새 의뢰부터 적용됩니다.' : '등록 후 목록에서 활성화하면 새 의뢰부터 적용됩니다.'}</small>
+    {!original && <small>목록에서 활성화한 뒤 새 의뢰에 적용됩니다.</small>}
   </AdminDialog>;
 }
 
@@ -118,7 +118,6 @@ export function PromptVersions(props: Catalog) {
         </button>
       </div>
     </header>
-    <p>모델마다 한 버전만 활성화할 수 있습니다. 다른 버전을 활성화하면 기존 버전은 비활성화됩니다.</p>
     <div className="pp-admin-panel">
       <table aria-labelledby="pp-prompts-title">
         <thead><tr>

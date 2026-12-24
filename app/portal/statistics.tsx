@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { currentOperationMonth } from '@/app/lib/evaluation';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
@@ -27,9 +27,7 @@ function Metrics({ stats: s }: { stats: Progress }) {
     <div>
       <dt><AppIcon name="chart-square" size={21} />평가 완료</dt>
       <dd>{s.complete.toLocaleString('ko-KR')}<small>건</small>
-        <span className="pp-stat-ring" style={{ '--rate': s.requests ? completion : '0%' } as CSSProperties}>
-          <span>{completion}</span>
-        </span>
+        {s.requests > 0 && <small>({completion})</small>}
       </dd>
     </div>
   </dl>;
@@ -45,12 +43,12 @@ export function OperationsSummary({ go, data, error }: { go: Go; data?: Progress
       <h2>{bureau} 운영 현황 <small>전체 기간</small></h2>
       <button className="pp-small" disabled={busy} onClick={() => go({ page: 'stats' })}>상세 통계<AppIcon name="arrow-right" size={17} /></button>
     </div>
-    {data.requests ? <Metrics stats={data} /> : <p>아직 접수된 의뢰가 없습니다.</p>}
+    {data.requests ? <Metrics stats={data} /> : <p>접수된 의뢰가 없습니다.</p>}
   </section>;
 }
 
 function Grid({ table }: { table: Table }) {
-  if (!table.rows.length) return <Empty>집계할 자료가 없습니다.</Empty>;
+  if (!table.rows.length) return <Empty>집계 자료가 없습니다.</Empty>;
   const styles = table.columns.map(name =>
     ['심사과', '심사관 ID', 'AI 모델', '비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(name) ? 'pp-stat-label'
       : ['의뢰 활용률', '확정분 인용률', '완료율'].includes(name) ? 'pp-stat-rate' : undefined);
@@ -80,12 +78,11 @@ function Performance({ table, view }: { table: Table; view: ViewChoice }) {
   const [showTable] = view;
   const rate = (value: string | number, counts: string | number, label: string) =>
     <td data-label={label}>
-      <div className="pp-stat-bar">
+      <div className="pp-stat-bar" title={counts === '—' ? undefined : String(counts)}>
         <span className="pp-stat-track" aria-hidden="true">
           {value !== '—' && <span style={{ width: String(value) }} />}
         </span>
-        <strong>{value}</strong>
-        {counts !== '—' && <small>{counts}</small>}
+        <strong className={value === '—' ? 'pp-stat-none' : undefined}>{value}</strong>
       </div>
     </td>;
   const row = ([model, usage, citation, score, used, cited, rated]: Row) => <tr key={model}>
@@ -97,7 +94,7 @@ function Performance({ table, view }: { table: Table; view: ViewChoice }) {
   </tr>;
   return <section className="pp-stat-panel pp-stat-performance">
     <header className="pp-head">
-      <h2>{table.name}<small>{table.rows.length}개</small></h2>
+      <h2>{table.name}</h2>
       {!!table.rows.length && <ViewSwitch label="성과 표시 방식" choices={['그래프', '표']} view={view} />}
     </header>
     {showTable || !table.rows.length ? <Grid table={table} /> :
@@ -105,8 +102,8 @@ function Performance({ table, view }: { table: Table; view: ViewChoice }) {
         <table>
           <thead><tr>
             <th scope="col">AI 모델</th>
-            <th scope="col">의뢰 활용률 <small>활용 / 평가</small></th>
-            <th scope="col">확정분 인용률 <small>인용 / 확정</small></th>
+            <th scope="col">의뢰 활용률</th>
+            <th scope="col">확정분 인용률</th>
             <th scope="col">평균 점수</th>
             <th scope="col">평가 문헌</th>
           </tr></thead>
@@ -180,20 +177,18 @@ function Report({ stats: s, filter, all, detail, onSelect, batch, performanceVie
   const notice = s.noticeStats.total;
   return <div className="pp-stat-report">
     <Metrics stats={s} />
-    <Performance table={tables.performance} view={performanceView} />
-    <section className="pp-stat-panel pp-stat-notices">
+    {s.models.some(model => model.evaluated || model.ratings) && <Performance table={tables.performance} view={performanceView} />}
+    {notice.delivered > 0 && <section className="pp-stat-panel pp-stat-notices">
       <header className="pp-head">
         <div className="pp-row">
-          <h2>{tables.notices.name}</h2>
-          {!!notice.delivered && <ViewSwitch label="통지서 분석 보기" choices={['활용 현황', '세부 지표']} view={noticeView} />}
+          <h2>통지서 분석</h2>
+          <ViewSwitch label="통지서 분석 보기" choices={['활용 현황', '세부 지표']} view={noticeView} />
         </div>
         <NoticeBatchButton stats={s.noticeStats} batch={batch} />
       </header>
       <NoticeBatch stats={s.noticeStats} batch={batch} />
-      {notice.delivered
-        ? <NoticeTable key={filter} details={details} table={tables.notices} stats={s.noticeStats} filter={filter} />
-        : <Empty>아직 납품된 의뢰가 없습니다.</Empty>}
-    </section>
+      <NoticeTable key={filter} details={details} table={tables.notices} stats={s.noticeStats} filter={filter} />
+    </section>}
     {active && <section className="pp-stat-panel pp-stat-detail" aria-label="상세 통계">
       <header className="pp-head">
         <h2 className="pp-stat-print">{active === 'applications' ? '출원별 AI 문헌 평가' : tables[active].name}</h2>

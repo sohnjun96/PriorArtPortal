@@ -1,5 +1,5 @@
 .pp .pp-reader-context, .pp .pp-reader-dialog footer,
-.pp :is(.pp-reader-tabs,.pp-reader-tools,.pp-reader-footer,.pp-reader-progress,.pp-reader-meta,.pp-reader-delivery) {
+.pp :is(.pp-reader-tabs,.pp-reader-tools,.pp-reader-footer,.pp-reader-actions,.pp-reader-meta,.pp-reader-delivery) {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
 }
 .pp .pp-reader-context { margin: -8px 0 12px; color: var(--pp-muted); font-size: 15px; gap: 4px 12px; }
@@ -60,32 +60,23 @@
   min-height: 68px; padding: 13px var(--reader-pad); background: white; border-radius: var(--pp-radius) var(--pp-radius) 0 0;
   gap: 8px 12px; align-items: center;
 }
-.pp .pp-reader-progress small {
-  font-weight: 600; color: var(--pp-good); background: var(--pp-good-bg);
-  font-size: 13px; padding: 4px 9px; border-radius: 6px;
+.pp .pp-reader-actions small {
+  color: var(--pp-pending); background: var(--pp-pending-bg);
+  font-size: 13px; font-weight: 600; padding: 4px 9px; border-radius: 6px;
 }
-.pp .pp-reader-progress small[data-state=draft] { color: var(--pp-pending); background: var(--pp-pending-bg); }
-.pp .pp-reader-progress button.pp-next-score {
+.pp .pp-reader-actions button.pp-next-score {
   font-size: 14px; min-height: 38px; color: var(--pp-blue); padding: 6px 10px; gap: 5px;
 }
-.pp .pp-reader-progress .pp-next-score svg { transform: rotate(90deg); }
+.pp .pp-reader-actions .pp-next-score svg { transform: rotate(90deg); }
 @media (min-height: 600px) {
   .pp .pp-reader-references[data-evaluate=true] > header { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px var(--pp-soft); }
-  .pp .pp-reader-footer[data-complete=false] { display: none; }
   .pp .pp-reader-list :focus-visible { scroll-margin-top: 100px; }
 }
 @media (max-width: 1023px) and (min-height: 600px) {
   .pp .pp-reader-references[data-evaluate=true] > header { top: 64px; }
   .pp .pp-reader-list :focus-visible { scroll-margin-top: 192px; }
 }
-.pp .pp-reader-progress { gap: 12px; color: var(--pp-muted); font-size: 14px; font-weight: 500; }
-.pp .pp-reader-progress b { font-size: 15px; margin-left: 8px; color: var(--pp-blue); }
-.pp .pp-reader-progress progress {
-  appearance: none; width: 94px; height: 6px; border: 0; border-radius: 6px; overflow: hidden; accent-color: var(--pp-primary); background: var(--pp-soft);
-}
-.pp .pp-reader-progress progress::-webkit-progress-bar { background: var(--pp-soft); }
-.pp .pp-reader-progress progress::-webkit-progress-value { background: var(--pp-primary); border-radius: 6px; }
-.pp .pp-reader-progress progress::-moz-progress-bar { background: var(--pp-primary); border-radius: 6px; }
+.pp .pp-reader-actions { gap: 8px; margin-left: auto; }
 .pp .pp-reader-list { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
 .pp .pp-reader-list :is(th,td) { padding: 14px 10px; vertical-align: middle; font-size: 15px; text-align: center; }
 .pp .pp-reader-list tr > :first-child { width: 73px; padding-left: var(--reader-pad); text-align: left; }
@@ -213,12 +204,9 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-session > section > header h2 { font-size: 18px; gap: 6px; }
   .pp .pp-reader-delivery { font-size: 14px; gap: 6px; }
   .pp .pp-reader-delivery time { font-size: 13px; padding-left: 6px; }
-  .pp .pp-reader-progress { font-size: 13px; gap: 6px; }
-  .pp .pp-reader-references .pp-reader-progress { flex: 1 0 100%; }
-  .pp .pp-reader-progress button.pp-next-score { margin-left: auto; min-height: 44px; }
+  .pp .pp-reader-actions { font-size: 13px; gap: 6px; }
+  .pp .pp-reader-actions button.pp-next-score { margin-left: auto; min-height: 44px; }
   .pp .pp-reader-scale button { min-height: 44px; }
-  .pp .pp-reader-progress progress { width: 52px; }
-  .pp .pp-reader-progress b { margin-left: 3px; }
   .pp .pp-reader-footer { padding-block: 16px; gap: 12px; }
   .pp .pp-reader-footer .pp-reader-comment textarea { font-size: 16px; }
   .pp dialog.pp-work-dialog.pp-reader-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 32px); }
@@ -240,13 +228,12 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-scale { gap: 4px; }
   .pp .pp-reader-scale button { width: clamp(28px, 10.4cqw, 42px); }
   .pp button.pp-reader-cite { min-width: 0; gap: 5px; }
-  .pp .pp-reader-progress progress { display: none; }
-  .pp .pp-reader-progress small { padding: 3px 6px; font-size: 12px; }
+  .pp .pp-reader-actions small { padding: 3px 6px; font-size: 12px; }
   .pp .pp-reader-dialog footer .pp-row { gap: 6px; }
 }
 @container (max-width: 334px) {
   .pp .pp-reader-stage { --reader-pad: 10px; }
-  .pp .pp-reader-progress button.pp-next-score { padding-inline: 6px; font-size: 13px; }
+  .pp .pp-reader-actions button.pp-next-score { padding-inline: 6px; font-size: 13px; }
   .pp .pp-next-score svg { display: none; }
   .pp .pp-reader-list tbody tr { grid-template-areas: "rank claims" "title title" "score score" "switch switch"; }
   .pp .pp-reader-list .pp-reader-scale button { width: 100%; }

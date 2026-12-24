@@ -33,7 +33,6 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
   const bureauField = useRef<HTMLSelectElement>(null);
   const identifier = useRef<HTMLInputElement>(null);
   const code = sharedCode.trim();
-  const step = !organizations ? 0 : division ? 2 : 1;
   const org = organizations?.find(item => item.bureau === selectedBureau);
 
   const checkCode = useCallback(async () => {
@@ -124,15 +123,11 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
     <section className="pp-login pp-stack">
       <div className="pp-head">
         <h2>{sample ? '샘플 로그인' : '로그인'}</h2>
-        {sample && <Link className="pp-text" href="/" prefetch={false}><AppIcon name="home" size={18} />포털 홈</Link>}
+        {organizations
+          ? <button type="button" className="pp-text" disabled={busy} onClick={resetCode}>공유코드 변경</button>
+          : sample && <Link className="pp-text" href="/" prefetch={false}><AppIcon name="home" size={18} />포털 홈</Link>}
       </div>
       {sample && <p className="pp-sample"><AppIcon name="info-circle" size={18} />실제 업무 자료와 개인정보를 입력하지 마세요.</p>}
-      <ol className="pp-login-steps" aria-label="로그인 단계">
-        {['공유코드', '소속 선택', '아이디'].map((label, i) =>
-          <li key={label} aria-current={i === step ? 'step' : undefined} data-done={step > i}>
-            <span aria-hidden="true">{i < step ? <span className="pp-tick" /> : i + 1}</span>{label}
-          </li>)}
-      </ol>
       <form className="fieldset" autoComplete="off" onSubmit={event => { event.preventDefault(); submit(event.currentTarget); }}>
         {!organizations ? <>
           <div className="form-group">
@@ -156,10 +151,6 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
             {checking ? '확인 중' : '다음'}<AppIcon name="arrow-right" size={22} />
           </button>
         </> : <>
-          <div className="pp-verified-code">
-            <strong role="status">공유코드 확인 완료</strong>
-            <button type="button" className="krds-btn small tertiary" disabled={busy} aria-label="공유코드 변경" onClick={resetCode}>변경</button>
-          </div>
           <div className="pp-login-org">
             <label>심사국
               <select className={'krds-form-select large' + (org ? ' completed' : '')} name="bureau" ref={bureauField}
@@ -182,10 +173,7 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
           </div>
           {org && division && <>
             <div className="form-group">
-              <div className="form-tit pp-code">
-                <label htmlFor="pp-login-id">아이디</label>
-                {registering && <strong role="status">새 아이디</strong>}
-              </div>
+              <div className="form-tit"><label htmlFor="pp-login-id">아이디</label></div>
               <input id="pp-login-id" className="krds-input large" ref={identifier} value={loginId} onChange={event => editId(event.target.value)}
                 required minLength={2} maxLength={32} pattern=".*\S.*" disabled={busy} autoComplete="off" autoCapitalize="none" spellCheck={false}
                 placeholder="2~32자" aria-describedby={loginError ? 'pp-id-error' : undefined} />

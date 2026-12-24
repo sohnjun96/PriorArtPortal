@@ -10,7 +10,7 @@ type Issued = Pick<Key, 'id' | 'label'> & { key: string };
 function Credential({ issued, close }: { issued: Issued; close: () => void }) {
   const { run } = usePortal();
   return <div className="pp-hint pp-stack">
-    <div><b>{issued.label}</b><p>키는 한 번만 표시됩니다. 지금 복사해 안전하게 보관하세요.</p></div>
+    <div><b>{issued.label}</b><p>지금만 볼 수 있는 키입니다. 복사해 안전하게 보관하세요.</p></div>
     <input readOnly aria-label="새 API 키" value={issued.key} onFocus={e => e.target.select()} autoComplete="off" />
     <div className="pp-row"><button className="pp-small pp-primary" onClick={() => run(async () => {
       try { await navigator.clipboard.writeText(issued.key); } catch { throw new Error('입력란을 눌러 직접 복사하세요.'); }
@@ -60,8 +60,6 @@ export function Profile({ actor }: { actor: Actor }) {
     <section className="pp-card pp-stack">
       <h2>소속</h2>
       <p>{actor.bureau} · {actor.division}</p>
-      {actor.role === 'examiner' && <small>소속 변경은 담당 AI 프론티어 또는 총괄 관리자에게 요청하세요.</small>}
-      {actor.role === 'frontier' && <small>소속 변경은 총괄 관리자에게 요청하세요.</small>}
       {others.length > 0 && <>
         <h3>다른 심사국으로 이동</h3>
         <div className="pp-row">

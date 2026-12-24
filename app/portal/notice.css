@@ -1,7 +1,6 @@
 .pp .pp-card.pp-notice { padding: clamp(16px, 2.5cqw, 26px); margin-bottom: 28px; }
-.pp .pp-notice > .pp-head { margin-bottom: 14px; }
 .pp .pp-notice #pp-notice-title { display: flex; align-items: center; gap: 8px; }
 .pp .pp-notice .app-icon { color: var(--pp-blue); }
-.pp .pp-notice > .notice-markdown { border-top: 1px solid var(--pp-soft); padding-top: 14px; }
+.pp .pp-notice > .notice-markdown { margin-top: 14px; border-top: 1px solid var(--pp-soft); padding-top: 14px; }
 .pp .pp-notice-preview { background: var(--pp-head); padding: 16px; border-radius: 10px; }
 .pp .pp-notice-preview h3:first-child { margin-bottom: 10px; font-size: 16px; }

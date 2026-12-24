@@ -86,7 +86,6 @@
 
 .pp .pp-admin-limits { padding: var(--pad); margin-bottom: 28px; }
 .pp .pp-admin-limits .pp-meta dd { font-size: 20px; font-variant-numeric: tabular-nums; }
-.pp :is(.pp-admin-limits,.pp-intake) > p { margin-top: 14px; font-size: 14px; word-break: keep-all; }
 .pp .pp-intake { margin-bottom: 28px; font-variant-numeric: tabular-nums; }
 .pp .pp-intake > .pp-head { padding: 18px var(--pad); align-items: center; }
 .pp .pp-intake > .pp-head span { color: var(--pp-muted); font-size: 15px; }
@@ -98,7 +97,6 @@
 .pp .pp-intake td .pp-row { flex-wrap: nowrap; gap: 8px; min-width: max-content; }
 .pp .pp-intake td button.pp-small { padding-inline: 10px; }
 .pp .pp-intake td .pp-admin-dialog { white-space: normal; text-align: left; }
-.pp .pp-intake > p { margin: 14px var(--pad) 16px; }
 .pp .pp-intake-picker { margin-bottom: 14px; }
 @container (width > 790px) {
   .pp .pp-intake tr > :first-child { padding-left: var(--pad); }
@@ -118,7 +116,6 @@
   .pp .pp-intake tbody td:last-child { grid-column: 1 / -1; }
   .pp .pp-intake td[data-label]::before { content: attr(data-label); display: block; color: var(--pp-muted); font-size: 14px; }
   .pp .pp-intake td .pp-row button { flex: 1; }
-  .pp .pp-intake > p { margin: 0; border-top: 1px solid var(--pp-line); padding: 14px var(--pad); }
 }
 @container (max-width: 490px) {
   .pp .pp-intake tbody td[data-label] { grid-column: span 2; }
@@ -139,10 +136,9 @@
 .pp .pp-model-fields { display: grid; grid-template-columns: minmax(0,1fr) 32%; gap: 12px; }
 
 .pp .pp-prompts { margin-top: 32px; }
-.pp .pp-prompts > header.pp-head { align-items: center; }
+.pp .pp-prompts > header.pp-head { align-items: center; margin-bottom: 16px; }
 .pp .pp-prompts h2 small { margin-left: 6px; }
 .pp .pp-prompts > header select { max-width: 205px; }
-.pp .pp-prompts > p { font-size: 15px; margin: 8px 0 16px; word-break: keep-all; }
 .pp .pp-prompts table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; }
 .pp .pp-prompts :is(th,td) { padding: 14px 10px; vertical-align: middle; font-size: 15px; overflow-wrap: anywhere; }
 .pp .pp-prompts thead th { font-size: 14px; background: var(--pp-head); color: var(--pp-muted); font-weight: 500; }

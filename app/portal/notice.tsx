@@ -23,13 +23,13 @@ function NoticeEditor({ notice, close }: { notice: PortalNotice; close: () => vo
     } : undefined}>
     <label>공지 내용 (마크다운)
       <textarea data-initial="" rows={8} disabled={busy} value={draft} maxLength={noticeLimit}
-        placeholder="예) **의뢰 마감일**은 12월 20일입니다." onChange={e => setDraft(e.target.value)} />
+        onChange={e => setDraft(e.target.value)} />
       <small>{draft.length.toLocaleString('ko-KR')} / {noticeLimit.toLocaleString('ko-KR')}자</small>
     </label>
-    <section className="pp-notice-preview">
+    {content && <section className="pp-notice-preview">
       <h3>미리보기</h3>
-      {content ? <NoticeMarkdown markdown={content} /> : <p>게시하면 {bureau}의 ‘내 의뢰’ 제목 위에 표시됩니다.</p>}
-    </section>
+      <NoticeMarkdown markdown={content} />
+    </section>}
   </AdminDialog>;
 }
 
@@ -54,7 +54,7 @@ export function NoticePanel({ manage = false }: { manage?: boolean }) {
         {data.markdown ? '공지 수정' : '공지 작성'}
       </button>}
     </header>
-    {data.markdown ? <NoticeMarkdown markdown={data.markdown} /> : <p>공지를 게시하면 {bureau}의 ‘내 의뢰’ 제목 위에 표시됩니다.</p>}
+    {data.markdown && <NoticeMarkdown markdown={data.markdown} />}
     {editing && <NoticeEditor notice={data} close={() => edit(false)} />}
   </section>;
 }

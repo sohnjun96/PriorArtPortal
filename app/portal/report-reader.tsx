@@ -223,7 +223,6 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
   const [changed, setChanged] = useState(false);
   const list = useRef<HTMLElement>(null);
   const footer = useRef<HTMLElement>(null);
-  const count = ratings.filter(r => r.score !== null).length;
   const unscored = ratings.findIndex(r => r.score === null);
   const complete = unscored === -1;
   const latest = Math.max(job.version || 1, result.version);
@@ -291,10 +290,8 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
       <header className="pp-head">
         <h2>선행기술 <small>{citations.length}건</small></h2>
         {!overall && delivery}
-        {evaluate && !!citations.length && <div className="pp-reader-progress" role="status">
-          <span>문헌 평가 <b>{count} / {citations.length}</b></span>
-          <progress aria-label="문헌 평가 진행률" max={citations.length} value={count} />
-          {changed ? <small data-state="draft">저장 전</small> : saved && <small>저장 완료</small>}
+        {evaluate && (changed || !complete) && <div className="pp-reader-actions">
+          {changed && <small role="status">저장 전</small>}
           {!complete && <button className="pp-next-score" type="button" disabled={busy} onClick={jumpToUnscored}>
             미평가로 이동<AppIcon name="arrow-right" size={16} />
           </button>}
@@ -302,19 +299,15 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
       </header>
       {citations.length > 0 && <References citations={citations} ratings={ratings} update={evaluate ? update : undefined} open={setPanel} />}
       {shortfallReason && <p className="pp-reader-reason"><strong>문헌 수 미달 사유</strong> {shortfallReason}</p>}
-      {evaluate && <footer ref={footer} className="pp-reader-footer" data-complete={complete}>
-        {complete ? <>
-          <label className="pp-reader-comment">
-            <span>전체 의견 <small>(선택)</small></span>
-            <textarea aria-label="전체 의견 (선택)" rows={2} placeholder="의견을 입력하세요" maxLength={6000} disabled={busy} value={comment}
-              onChange={e => { setComment(e.target.value); edit(); }} />
-          </label>
-          <button type="button" className="pp-primary" disabled={busy || (saved && !changed)} onClick={save}>
-            <span className="pp-tick" aria-hidden="true" />{saved && changed ? '수정 저장' : '평가 완료'}
-          </button>
-        </> : <button type="button" className="pp-small" disabled={busy} onClick={jumpToUnscored}>
-          미평가로 이동<AppIcon name="arrow-right" size={16} />
-        </button>}
+      {evaluate && complete && <footer ref={footer} className="pp-reader-footer">
+        <label className="pp-reader-comment">
+          <span>전체 의견 <small>(선택)</small></span>
+          <textarea aria-label="전체 의견 (선택)" rows={2} maxLength={6000} disabled={busy} value={comment}
+            onChange={e => { setComment(e.target.value); edit(); }} />
+        </label>
+        <button type="button" className="pp-primary" disabled={busy || (saved && !changed)} onClick={save}>
+          <span className="pp-tick" aria-hidden="true" />{saved && changed ? '수정 저장' : '평가 완료'}
+        </button>
       </footer>}
     </section>
     {panel === 'downloads' && <ReaderDialog title="보고서 다운로드" close={close}>
@@ -390,7 +383,9 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
           return <button type="button" key={job.resultId} aria-pressed={active === job.resultId}
             disabled={busy} onClick={() => switchModel(job.resultId)}>
             {modelText(job.model)}
-            {state === 'draft' ? <small data-state="draft">평가 중</small> : (state === 'saved' || job.evaluated) && <small>평가 완료</small>}
+            {state === 'draft'
+              ? active !== job.resultId && <small data-state="draft">저장 전</small>
+              : (state === 'saved' || job.evaluated) && <small>평가 완료</small>}
           </button>;
         })}
       </nav>}

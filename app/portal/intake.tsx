@@ -61,14 +61,11 @@ function LimitEditor({ target, policy, used, save, close }: IntakeProps & {
     <label>심사국 전체 의뢰 한도 (건)
       <input disabled={busy} type="number" min={1} max={maxBureauLimit} value={total}
         placeholder="제한 없음" onChange={e => setTotal(e.target.value)} />
-      <small>비워 두면 심사국 전체 한도를 적용하지 않습니다.</small>
     </label>
     {bureauLimit !== null && used !== undefined && bureauLimit <= used &&
       <p className="pp-admin-warning" role="status">이미 {count(used)}을 접수해 이 한도에서는 새 의뢰를 받을 수 없습니다.</p>}
   </AdminDialog>;
 }
-
-const intakeNote = '취소한 의뢰는 한도에서 제외합니다. 접수를 중지해도 기존 의뢰는 계속 처리할 수 있습니다.';
 
 export function Limits({ target, policy, used }: IntakeProps) {
   return <section className="pp-admin-panel pp-admin-limits">
@@ -87,7 +84,6 @@ export function Limits({ target, policy, used }: IntakeProps) {
           <small> · {count(Math.max(0, policy.bureauLimit - used))} 남음</small>}
       </dd></div>
     </dl>
-    <p>{intakeNote}</p>
   </section>;
 }
 
@@ -118,7 +114,6 @@ export function IntakeOverview() {
           })}</tbody>
         </table>
       </div>
-      <p>{intakeNote}</p>
     </section>
   }</Data>;
 }

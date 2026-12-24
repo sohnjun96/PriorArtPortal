@@ -41,8 +41,11 @@ async function verifyPageStyles() {
     'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog', 'pp-notice',
     'pp-stat-metrics', 'pp-performance-chart', 'pp-notice-overview', 'pp-notice-table',
     'pp-api', 'pp-reader-stage', 'pp-import', 'pp-work-dialog',
-    'pp-rail-toggle', 'pp-login-steps', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search', 'pp-reader-progress', 'pp-reader-cite', 'pp-reader-facts']) {
+    'pp-rail-toggle', 'pp-login-org', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search', 'pp-reader-actions', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
+  }
+  for (const name of ['pp-login-steps', 'pp-verified-code', 'pp-stat-ring', 'pp-reader-progress']) {
+    assert.ok(!css.some(text => text.includes('.' + name)), 'Unexpected progress decoration .' + name);
   }
   assert.ok(css.some(text => text.includes('Noto Sans KR Variable') && text.includes('noto-sans-kr-')),
     'Missing bundled portal font');

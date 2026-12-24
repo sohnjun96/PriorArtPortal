@@ -7,7 +7,7 @@ import { call, modelText, problem, timeText, useData, usePortal } from './common
 type Item = { requestId:string; bureau:string; demo?:boolean };
 type ResponseData = { assessment:Assessment | null; stale:boolean };
 const grades = {full:'전부활용', partial:'일부활용', none:'미활용', review:'확인 필요', pending:'발송 대기', awaiting:'원문 대기'};
-const modes = {after:'의뢰 후 첫 통지', latest:'마지막 결정'};
+const modes = {after:'의뢰 후 첫 통지', latest:'최근 통지'};
 const methods = {rules:'규칙 분석', openai:'ChatGPT 분석', unavailable:'분석 보류'};
 
 export function UtilizationSummary({items}:{items?:AssessmentSummary[]}) {
@@ -117,9 +117,6 @@ function AssessmentForm({bureau,path,mode,sample,change}:{
       {(['after','latest'] as const).map(key => <button type="button" key={key} disabled={loading}
         aria-pressed={mode === key} onClick={() => change(key)}>{modes[key]}</button>)}
     </div>
-    <p>{mode === 'after' ? '의뢰일 다음 날부터 처음 발송된 의견제출통지서로 평가합니다.'
-      : '의뢰일과 관계없이 가장 최근 의견제출통지서로 평가합니다.'}
-      {' '}통지 없이 바로 등록되거나 기재불비만 통지된 경우는 전부활용입니다.</p>
     {sample && <label className="pp-util-sample">가상 심사이력
       <select aria-label="가상 심사이력" value={scenario} disabled={loading}
         onChange={e => {setExample(e.target.value); setError('');}}>
@@ -127,13 +124,11 @@ function AssessmentForm({bureau,path,mode,sample,change}:{
       </select>
     </label>}
     <div className="pp-util-run">
-      <small>{sample ? '연습용 자료로만 평가합니다.' : '필요한 경우 통지서의 거절이유·조문·첨부 목록을 OpenAI로 보냅니다.'}
-        {' '}심사관이 입력한 평가는 유지됩니다.</small>
-      <button type="button" className="pp-primary pp-small" onClick={run} disabled={loading || (!current && !saved.error)}>
+      {!sample && <small>필요 시 통지서의 거절이유·조문·첨부 목록을 OpenAI로 전송합니다.</small>}
+      <button type="button" className="pp-primary pp-small" aria-live="polite" onClick={run} disabled={loading || (!current && !saved.error)}>
         {loading ? '분석 중…' : visible ? data.grade==='awaiting' ? '원문 다시 조회' : '다시 평가' : '자동평가 실행'}
       </button>
     </div>
-    {loading && <p role="status">심사이력과 모델별 납품 문헌을 대조하고 있습니다.</p>}
     {current?.stale && <p role="status">납품본이 변경됐습니다. 최신 문헌으로 다시 평가해 주세요.</p>}
     {(error || (!response && !!saved.error)) && <p className="pp-alert pp-hint" role="alert">
       {error || problem(saved.error)}
@@ -152,7 +147,7 @@ export function Utilization({item}:{item:Item}) {
   const path = (item.demo ? '/admin/deliveries' : '') + '/requests/' + item.requestId + '/utilization?mode=' + mode;
   return <section className="pp-util" aria-label="AI 활용 자동평가">
     <button className="pp-util-toggle" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-      <AppIcon name="receipt-search" size={20} />심사이력으로 AI 활용 평가
+      <AppIcon name="receipt-search" size={20} />AI 활용 자동평가
       <span className="pp-chevron" aria-hidden="true" />
     </button>
     <div id={id} hidden={!open}>

@@ -25,15 +25,9 @@
 .pp .pp-stat-metrics dt { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; color: var(--krds-gray-70); }
 .pp .pp-stat-metrics svg { color: var(--pp-blue); }
 .pp .pp-stat-metrics dd { font-variant-numeric: tabular-nums; font-size: 29px; line-height: 1.3; font-weight: 700; margin-top: 7px; }
-.pp .pp-stat-metrics > div:last-child { background: var(--pp-light); border-color: var(--krds-primary-20); padding-right: 84px; }
+.pp .pp-stat-metrics > div:last-child { background: var(--pp-light); border-color: var(--krds-primary-20); }
 .pp .pp-stat-metrics > div:last-child :is(dt,dd,small) { color: var(--pp-blue); }
 .pp .pp-stat-metrics small { margin-left: 4px; font-size: 16px; font-weight: 500; white-space: nowrap; }
-.pp .pp-stat-ring {
-  position: absolute; right: 18px; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
-  width: 62px; aspect-ratio: 1; font-size: 13px; border-radius: 50%;
-  background: conic-gradient(var(--pp-primary) var(--rate), #dce7ff 0);
-}
-.pp .pp-stat-ring > span { display: grid; place-items: center; width: 52px; aspect-ratio: 1; border-radius: 50%; background: var(--pp-light); }
 .pp .pp-operation > .pp-head { margin-bottom: 12px; }
 .pp .pp-operation h2 { font-size: 21px; }
 .pp .pp-operation h2 small { margin-left: 6px; }
@@ -57,7 +51,6 @@
 .pp .pp-stat-notices > header { flex-wrap: nowrap; align-items: center; gap: 8px; }
 .pp .pp-stat-notices > header button { gap: 4px; }
 .pp .pp-stat-notices > header > button { flex: none; white-space: nowrap; }
-.pp .pp-stat-performance h2 small { margin-left: 8px; font-size: 16px; font-weight: 700; color: var(--pp-blue); }
 .pp .pp-stat-switch { display: inline-flex; padding: 4px; border-radius: 10px; background: #eef2f8; }
 .pp .pp-stat-switch button {
   padding: 5px 14px; min-width: 64px; min-height: 36px; border: 0; border-radius: 7px;
@@ -70,11 +63,8 @@
 .pp .pp-stat-panel :is(.pp-performance-chart,.pp-notice-overview) tr > :first-child { width: 17%; padding-left: 24px; }
 .pp .pp-stat-panel :is(.pp-performance-chart,.pp-notice-overview) tr > :last-child { padding-right: 24px; }
 .pp .pp-stat-performance .pp-performance-chart tr > :is(:nth-child(2),:nth-child(3)) { width: 30%; text-align: left; }
-.pp .pp-performance-chart thead small { margin-left: 6px; font-size: 12px; }
 .pp .pp-performance-chart :is(tbody,tfoot) tr { height: 58px; }
-.pp .pp-stat-bar { display: grid; grid-template-columns: minmax(48px,1fr) 60px minmax(50px, auto); gap: 10px; align-items: center; text-align: right; }
-.pp .pp-stat-bar small { font-size: 13px; }
-.pp .pp-stat-bar:has(> strong:last-child) strong { color: var(--pp-muted); }
+.pp .pp-stat-bar { display: grid; grid-template-columns: minmax(48px,1fr) 60px; gap: 10px; align-items: center; text-align: right; }
 .pp .pp-stat-track { background: #e4ebf7; height: 8px; border-radius: 4px; overflow: hidden; }
 .pp .pp-stat-track > span { display: block; height: 100%; border-radius: 4px; background: var(--pp-primary); }
 .pp .pp-performance-chart td:nth-child(3) .pp-stat-track > span { background: #099787; }
@@ -100,11 +90,6 @@
   word-break: keep-all; font-variant-numeric: tabular-nums;
 }
 .pp .pp-stat-notice-summary { display: flex; align-items: center; gap: 6px 20px; flex-wrap: wrap; }
-.pp .pp-stat-notice-summary strong { color: var(--pp-blue); font-size: 15px; }
-.pp .pp-stat-notice-summary details { margin-left: auto; }
-.pp .pp-stat-notice-summary details[open] { flex-basis: 100%; }
-.pp .pp-stat-notice-summary summary { color: var(--pp-blue); width: fit-content; font-weight: 600; }
-.pp .pp-stat-notice-summary p { margin-top: 6px; font-size: 14px; }
 .pp .pp-notice-batch label { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 14px; }
 .pp .pp-notice-batch select { min-height: 36px; width: auto; min-width: 0; font-size: 14px; padding: 5px 8px; }
 .pp .pp-notice-table thead { position: sticky; top: 0; z-index: 2; }
@@ -131,10 +116,7 @@
 }
 .pp .pp-notice-cases li :is(small,b) { display: block; }
 .pp .pp-notice-cases p { color: var(--pp-text); font-size: 15px; }
-.pp .pp-batch-progress { margin-top: 8px; }
-.pp .pp-batch-progress progress { display: block; width: 100%; height: 10px; margin-bottom: 6px; accent-color: var(--pp-blue); }
-.pp .pp-batch-progress progress::-webkit-progress-bar { border-radius: 5px; background: var(--krds-primary-10); }
-.pp .pp-batch-progress progress::-webkit-progress-value { border-radius: 5px; background: var(--pp-primary); }
+.pp .pp-stat-notice-summary + .pp-batch-progress { margin-top: 8px; }
 .pp .pp-batch-progress :is(details,summary) { color: var(--krds-danger-60, #b12028); overflow-wrap: anywhere; }
 .pp .pp-stat-panel .pp-table tbody tr:hover > * { background: var(--pp-light); }
 .pp .pp-stat-panel .pp-pager { padding: 12px; }
@@ -162,7 +144,6 @@
   .pp .pp-notice-overview td small { display: block; margin: 0; }
   .pp .pp-stat-metrics { gap: 12px; }
   .pp .pp-stat-metrics > div { padding: 16px; }
-  .pp .pp-stat-ring { right: 12px; }
   .pp .pp-stat-metrics dd { font-size: 25px; }
   .pp .pp-stat-panel .pp-table :is(td, th) { padding-inline: 10px; }
   .pp .pp-stat-notices .pp-notice-table :is(td, th) { padding-inline: 4px; }
@@ -171,9 +152,6 @@
   .pp .pp-stat-detail > header { padding-inline: 8px; }
 }
 @container (max-width: 890px) {
-  .pp .pp-stat-metrics > div:last-child { padding-right: 12px; }
-  .pp .pp-stat-ring, .pp .pp-stat-ring > span { display: inline; position: static; background: none; }
-  .pp .pp-stat-ring { margin-left: 8px; font-size: 15px; }
   .pp .pp-stat-bar { gap: 6px; }
   .pp .pp-stat-panel :is(.pp-performance-chart,.pp-notice-overview) tr > :first-child { padding-left: 12px; }
   .pp .pp-stat-panel :is(.pp-performance-chart,.pp-notice-overview) tr > :last-child { padding-right: 12px; }
@@ -265,8 +243,6 @@
   .pp .pp-stat .pp-notice-overview, .pp .pp-stat-switch, .pp .pp-stat-track { display: none; }
   .pp .pp-notice-print { display: block; }
   .pp .pp-stat-bar { display: flex; gap: 6px; }
-  .pp .pp-stat-bar small { font-size: 10px; }
-  .pp .pp-stat-ring, .pp .pp-stat-ring > span { display: inline; position: static; background: none; font-size: 10px; margin-left: 3px; }
   .pp .pp-stat-print { display: block; margin-block: 8px; font-size: 13px; }
   .pp .pp-stat-panel, .pp .pp-stat-panel .pp-table { max-height: none; overflow: visible; }
   .pp .pp-stat .pp-table table { white-space: normal; font-size: 10px; overflow-wrap: anywhere; }

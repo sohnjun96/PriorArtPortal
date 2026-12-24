@@ -63,15 +63,13 @@ export function ResultImport({ existing, limit, overall, append, source, setSour
           {example ? '예시 닫기' : '예시 보기'}
         </button>
         <button type="button" className="pp-small" onClick={copyPrompt}>프롬프트 복사</button>
-      </div> : <small role="status">{pending ? '반영하지 않은 JSON이 있습니다.' :
-        '문헌 ' + existing.length + '건' + (overall ? ' · 종합 보고서 1건' : '')}</small>}
+      </div> : pending && <small role="status">미반영 JSON</small>}
     </div>
     <div id={id} hidden={!open}>
       {example && <pre tabIndex={0}>{resultImportExample(remaining)}</pre>}
       <textarea aria-label="JSON 붙여넣기" rows={3} value={source} spellCheck={false} autoComplete="off"
         disabled={busy} aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined}
-        placeholder={remaining ? '문헌과 종합 보고서가 담긴 JSON을 붙여 넣으면 아래에 바로 추가됩니다.' :
-          '문헌 수가 상한에 도달했습니다. 종합 보고서만 JSON으로 추가할 수 있습니다.'}
+        placeholder={remaining ? '선행기술·보고서 JSON 붙여넣기' : '문헌 한도 도달 · 종합 보고서 JSON만 추가 가능'}
         onChange={e => apply(e.target.value)} />
       {error && <p id={id + '-error'} role="alert" className="pp-result-error">{error}</p>}
       {(notice || pending) && <div className="pp-row">
