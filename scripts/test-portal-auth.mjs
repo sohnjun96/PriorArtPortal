@@ -111,7 +111,7 @@ try {
   assert.ok(alternate.division && alternate.division !== profile.division);
   await assert.rejects(() => api(examiner, 'GET', '/admin/users'), bad(403));
   await assert.rejects(() => api(examiner, 'POST', '/me/api-keys'), bad(403));
-  await assert.rejects(() => api(examiner, 'PUT', '/me/profile', {...profile, division: '미지정'}), bad(400));
+  for (const viewer of [examiner, frontier, admin]) assert.equal(await api(viewer, 'PUT', '/me/profile', alternate), null);
   await assert.rejects(() => api(admin, 'DELETE', '/admin/users/sample-frontier'), bad(403));
   await assert.rejects(() => api(examiner, 'POST', '/admin/users', profile), bad(403));
   await assert.rejects(() => api(admin, 'POST', '/admin/users', profile), bad(405));
@@ -179,6 +179,18 @@ try {
   const returning = await login({...profile, sharedCode: 'sample', loginId: 'legacy01'});
   assert.deepEqual(await api(returning, 'GET', '/me'), migrated);
 
+  const profileUrl = '/admin/users/' + user.id + '/profile';
+  assert.equal(await api(member, 'PUT', '/me/profile', alternate), null);
+  await assert.rejects(() => api(member, 'PUT', profileUrl, alternate), bad(403));
+  await assert.rejects(() => api(frontier, 'PUT', profileUrl, { ...alternate, bureau: '가상국' }), bad(403));
+  await assert.rejects(() => api(frontier, 'PUT', profileUrl, { ...alternate, division: '미지정' }), bad(400));
+  await assert.rejects(() => api(admin, 'PUT', '/admin/users/sample-examiner/profile', alternate), bad(403));
+  const reassigned = await api(frontier, 'PUT', profileUrl, { ...alternate, role: 'admin', loginId: 'changed' });
+  assert.deepEqual({ ...reassigned, via: 'session' }, { ...user, ...alternate });
+  assert.deepEqual(await api(member, 'GET', '/me'), { ...user, ...alternate });
+  assert.deepEqual(await db.prepare("SELECT actor_id,target_id FROM portal_auth_events WHERE action='user.profile'").first(),
+    { actor_id: 'sample-frontier', target_id: user.id });
+  await api(frontier, 'PUT', profileUrl, profile);
   const grantUrl = '/admin/users/' + user.id + '/frontier';
   await assert.rejects(() => api(member, 'PUT', grantUrl, {bureaus:[scope]}), bad(403));
   await assert.rejects(() => api(admin, 'PUT', grantUrl, {bureaus:['가상국']}), bad(400));
@@ -188,7 +200,9 @@ try {
   const otherDivision = await signInResponse(movedCredentials);
   assert.equal(otherDivision.headers.has('set-cookie'), false);
   assert.deepEqual(await otherDivision.json(), pending);
-  const changed = await api(member, 'PUT', '/me/profile', {...alternate, role:'admin'});
+  await assert.rejects(() => api(member, 'PUT', profileUrl, alternate), bad(403));
+  await assert.rejects(() => api(frontier, 'PUT', profileUrl, alternate), bad(403));
+  const changed = { ...await api(admin, 'PUT', profileUrl, {...alternate, role:'admin'}), via: 'session' };
   assert.equal(changed.id, user.id);
   assert.equal(changed.division, alternate.division);
   assert.equal(changed.role, 'frontier');
@@ -206,7 +220,7 @@ try {
   assert.equal(secondUser.role, 'examiner');
   assert.deepEqual(secondUser.frontierBureaus, []);
   await assert.rejects(() => api(namesake, 'POST', '/me/api-keys'), bad(403));
-  await assert.rejects(() => api(member, 'PUT', '/me/profile', profile), bad(409));
+  await assert.rejects(() => api(admin, 'PUT', profileUrl, profile), bad(409));
   assert.deepEqual(await api(member, 'GET', '/me'), changed);
   assert.deepEqual(await api(await login(movedCredentials), 'GET', '/me'), changed);
   assert.deepEqual(await api(await login(normalized), 'GET', '/me'), secondUser);
@@ -258,7 +272,8 @@ try {
   await assert.rejects(() => authenticateKey(third.key), bad(401));
   await assert.rejects(() => signInResponse(movedCredentials), bad(401));
   await assert.rejects(() => register(movedCredentials), bad(409));
-  await assert.rejects(() => api(namesake, 'PUT', '/me/profile', alternate), bad(409));
+  await assert.rejects(() => api(admin, 'PUT', profileUrl, profile), bad(404));
+  await assert.rejects(() => api(frontier, 'PUT', '/admin/users/' + secondUser.id + '/profile', alternate), bad(409));
   assert.deepEqual(await api(await login(credentials), 'GET', '/me'), secondUser);
   assert.equal(await api(member, 'GET', '/me'), null);
 
@@ -299,6 +314,7 @@ try {
   assert.equal(await api(adminKey, 'GET', allUsers), null);
   assert.equal(await api(adminKey, 'POST', restore, stamp), null);
   assert.equal(await api(adminKey, 'DELETE', secondPath), null);
+  assert.equal(await api(adminKey, 'PUT', secondPath + '/profile', alternate), null);
   await assert.rejects(() => api(admin, 'POST', restore), bad(400));
   await assert.rejects(() => api(admin, 'POST', restore, { disabledAt: '2000-01-01T00:00:00.000Z' }), bad(409));
   await assert.rejects(() => login(movedCredentials), bad(401));
@@ -379,8 +395,10 @@ try {
   assert.equal(existing.id, previousUser);
   assert.equal(existing.role, 'frontier');
   assert.deepEqual(existing.frontierBureaus, [scope]);
-  const profileReq = request('PUT', '/me/profile', {cookie: upgraded.headers.get('set-cookie').split(';')[0]});
-  await authEndpoint(profileReq, prior, scope, '/me/profile', await authenticate(profileReq, prior, scope), alternate);
+  const managerLogin = await authEndpoint(loginReq, prior, scope, '/auth/login', null, { sampleRole: 'admin' });
+  const movePath = '/admin/users/' + previousUser + '/profile';
+  const profileReq = request('PUT', movePath, {cookie: managerLogin.headers.get('set-cookie').split(';')[0]});
+  await authEndpoint(profileReq, prior, scope, movePath, await authenticate(profileReq, prior, scope), alternate);
   const replacement = await authEndpoint(request('POST','/auth/register'), prior, scope, '/auth/register', null, credentials);
   assert.notEqual((await replacement.json()).id, previousUser);
   await prior.batch(ORG_LOGIN_SCHEMA.map(sql => prior.prepare(sql)));

@@ -395,18 +395,13 @@ async function apiKeys(db: D1Database, bureau: string, actor: Actor, path: strin
   return null;
 }
 
-async function changeAccountStatus(db: D1Database, bureau: string, actor: Actor, row: UserRow, restore: boolean, disabledAt: unknown) {
-  const stale = () => conflict('계정 상태가 변경되었습니다. 목록을 새로고침해 주세요.');
-  if (restore) {
-    if (!row.login_id) throw forbidden();
-    required(typeof disabledAt === 'string' && disabledAt.length > 0, '계정 중지 일시를 확인해 주세요.');
-    if (row.disabled_at !== disabledAt) throw stale();
-  }
+const stale = () => conflict('계정 상태가 변경되었습니다. 목록을 새로고침해 주세요.');
 
-  // Recheck both accounts in the batch before touching sessions, keys or grants.
-  let eligible = `SELECT u.id FROM portal_users u WHERE u.id=? AND u.bureau=? AND u.disabled_at IS ? AND u.is_admin=0`;
-  const match = [row.id, row.bureau, row.disabled_at];
-  if (restore || actor.role !== 'admin') {
+// Recheck the target and the manager's authority in the write batch.
+function accountTarget(bureau: string, actor: Actor, row: UserRow, requireLogin: boolean) {
+  let eligible = `SELECT u.id FROM portal_users u WHERE u.id=? AND u.bureau=? AND u.division=? AND u.disabled_at IS ? AND u.is_admin=0`;
+  const match = [row.id, row.bureau, row.division, row.disabled_at];
+  if (requireLogin || actor.role !== 'admin') {
     eligible += ` AND EXISTS (SELECT 1 FROM portal_org_logins l WHERE l.user_id=u.id
       AND l.scope=? AND l.bureau=u.bureau AND l.division=u.division)`;
     match.push(sample(bureau) ? 'sample' : 'live');
@@ -416,6 +411,38 @@ async function changeAccountStatus(db: D1Database, bureau: string, actor: Actor,
       AND EXISTS (SELECT 1 FROM portal_grants WHERE user_id=? AND bureau=u.bureau)`;
     match.push(actor.id);
   }
+  return { eligible, match };
+}
+
+async function changeOrganization(db: D1Database, bureau: string, actor: Actor, row: UserRow, body: Record<string, unknown>) {
+  if (!row.login_id || (actor.role !== 'admin' && body.bureau !== bureau)) throw forbidden();
+  const org = profile(bureau, body);
+  const { eligible, match } = accountTarget(bureau, actor, row, true);
+  try {
+    const [changed] = await db.batch([
+      db.prepare(`UPDATE portal_users SET bureau=?,division=? WHERE id IN (${eligible})`)
+        .bind(org.bureau, org.division, ...match),
+      db.prepare('UPDATE portal_org_logins SET bureau=?,division=? WHERE user_id=? AND changes()=1')
+        .bind(org.bureau, org.division, row.id),
+      db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
+        SELECT ?,?,'user.profile',?,?,? WHERE changes()=1`).bind(id(), actor.id, row.id, org.bureau, iso()),
+    ]);
+    if (!changed.meta.changes) throw stale();
+  } catch (error) {
+    if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message))
+      throw conflict('해당 심사과에 같은 아이디가 있어 소속을 변경할 수 없습니다.');
+    throw error;
+  }
+  return Response.json(actorOf({ ...row, ...org }));
+}
+
+async function changeAccountStatus(db: D1Database, bureau: string, actor: Actor, row: UserRow, restore: boolean, disabledAt: unknown) {
+  if (restore) {
+    if (!row.login_id) throw forbidden();
+    required(typeof disabledAt === 'string' && disabledAt.length > 0, '계정 중지 일시를 확인해 주세요.');
+    if (row.disabled_at !== disabledAt) throw stale();
+  }
+  const { eligible, match } = accountTarget(bureau, actor, row, restore);
   const [, , , changed] = await db.batch([
     db.prepare(`DELETE FROM portal_grants WHERE user_id IN (${eligible})`).bind(...match),
     db.prepare(`DELETE FROM portal_sessions WHERE user_id IN (${eligible})`).bind(...match),
@@ -447,7 +474,7 @@ async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: s
   if (path === '/admin/users' && method === 'POST')
     throw new PortalError(405, '새 사용자는 로그인 화면에서 직접 등록하세요.', 'METHOD_NOT_ALLOWED');
 
-  const target = /^\/admin\/users\/([^/]+)(?:\/(frontier|restore))?$/.exec(path);
+  const target = /^\/admin\/users\/([^/]+)(?:\/(frontier|restore|profile))?$/.exec(path);
   if (!target) return null;
   const [, userId, action] = target;
   if (action === 'frontier' && !admin) throw forbidden();
@@ -456,6 +483,8 @@ async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: s
   if (!user || (!restore && user.disabled_at)) throw notFound();
   if (user.is_admin || userId === ADMIN_ID || userId.startsWith('sample-') || userId === actor.id ||
     (!admin && (user.scopes || !user.login_id))) throw forbidden();
+  if (action === 'profile' && method === 'PUT')
+    return changeOrganization(db, bureau, actor, user, body);
   if (restore || (!action && method === 'DELETE'))
     return changeAccountStatus(db, bureau, actor, user, restore, body.disabledAt);
   if (action === 'frontier' && (method === 'PUT' || method === 'DELETE')) {
@@ -492,25 +521,6 @@ export async function authEndpoint(
   if (!actor) return null;
   if (method === 'GET' && path === '/organizations') return Response.json({ items: organizations(bureau) });
   if (method === 'GET' && path === '/me') return Response.json(actor);
-  if (method === 'PUT' && path === '/me/profile') {
-    const org = profile(bureau, body);
-    if (actor.id.startsWith('sample-') && org.bureau !== SAMPLE_BUREAU) throw forbidden();
-    try {
-      await db.batch([
-        db.prepare('UPDATE portal_users SET bureau=?,division=? WHERE id=? AND disabled_at IS NULL')
-          .bind(org.bureau, org.division, actor.id),
-        db.prepare(`UPDATE portal_org_logins SET bureau=?,division=? WHERE user_id=?
-          AND EXISTS(SELECT 1 FROM portal_users WHERE id=? AND disabled_at IS NULL)`)
-          .bind(org.bureau, org.division, actor.id, actor.id),
-        audit(db, actor, 'user.profile', actor.id, org.bureau),
-      ]);
-    } catch (error) {
-      if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message))
-        throw conflict('해당 심사과에 같은 아이디가 있어 소속을 변경할 수 없습니다.');
-      throw error;
-    }
-    return Response.json({ ...actor, ...org });
-  }
   if (path === '/me/api-keys' || path.startsWith('/me/api-keys/')) return apiKeys(db, bureau, actor, path, method, body);
   if (path === '/admin/users' || path.startsWith('/admin/users/')) return manageUsers(db, bureau, actor, path, request, body);
   return null;

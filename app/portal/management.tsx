@@ -2,9 +2,8 @@ import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { BureauPicker, call, Data, Heading, timeText, usePortal } from './common';
 import { ApiGuide } from './api-guide';
-import type { Actor, Organization } from './types';
+import type { Actor } from './types';
 
-type Orgs = { items: Organization[] };
 type Key = { id: string; label: string; createdAt: string };
 type Issued = Pick<Key, 'id' | 'label'> & { key: string };
 
@@ -53,50 +52,23 @@ export function Accounts() {
   </>;
 }
 
-function OrganizationForm({ orgs, actor, save }: {
-  orgs: Organization[]; actor: Actor; save: (org: {bureau: string; division: string}) => void;
-}) {
-  const { busy } = usePortal();
-  const [name, setName] = useState(actor.bureau);
-  const divisions = orgs.find(org => org.bureau === name)?.divisions || [];
-  return <form className="pp-tools" onSubmit={e => {
-    e.preventDefault();
-    save({ bureau: name, division: String(new FormData(e.currentTarget).get('division')) });
-  }}>
-    <label>심사국<select value={name} onChange={e => setName(e.target.value)}>
-      {orgs.map(org => <option key={org.bureau}>{org.bureau}</option>)}
-    </select></label>
-    <label>심사과<select required name="division" key={name} defaultValue={divisions.includes(actor.division) ? actor.division : ''}>
-      <option value="">심사과 선택</option>
-      {divisions.map(division => <option key={division}>{division}</option>)}
-    </select></label>
-    <button disabled={busy} className="pp-primary">소속 저장</button>
-  </form>;
-}
-
-export function Profile({ actor, reload }: { actor: Actor; reload: () => void }) {
-  const { run, bureau } = usePortal();
+export function Profile({ actor }: { actor: Actor }) {
+  const { bureau, bureaus } = usePortal();
+  const others = [...new Set([actor.bureau, ...bureaus])].filter(name => name !== bureau);
   return <>
     <Heading title="내 정보" info={actor.loginId ? '아이디 · ' + actor.loginId : '사용자 번호 · ' + actor.id} />
-    <Data<Orgs> path="/organizations">{({ items }) => {
-      const others = items.filter(o => o.bureau !== bureau &&
-        (actor.role === 'admin' || actor.frontierBureaus.includes(o.bureau) || o.bureau === actor.bureau));
-      return <section className="pp-card pp-stack">
-        <h2>소속 변경</h2>
-        {actor.role === 'frontier' && <small>소속을 변경해도 담당 심사국은 유지됩니다.</small>}
-        <OrganizationForm orgs={items} actor={actor} save={org => run(async () => {
-          await call(bureau, '/me/profile', 'PUT', org);
-          if (org.bureau !== bureau) window.location.assign('/' + encodeURIComponent(org.bureau) + '/portal');
-          else reload();
-        }, '소속을 변경했습니다.')} />
-        {others.length > 0 && <>
-          <h3>다른 심사국으로 이동</h3>
-          <div className="pp-row">
-            {others.map(org => <a key={org.bureau} className="pp-text"
-              href={'/' + encodeURIComponent(org.bureau) + '/portal'}>{org.bureau}</a>)}
-          </div>
-        </>}
-      </section>;
-    }}</Data>
+    <section className="pp-card pp-stack">
+      <h2>소속</h2>
+      <p>{actor.bureau} · {actor.division}</p>
+      {actor.role === 'examiner' && <small>소속 변경은 담당 AI 프론티어 또는 총괄 관리자에게 요청하세요.</small>}
+      {actor.role === 'frontier' && <small>소속 변경은 총괄 관리자에게 요청하세요.</small>}
+      {others.length > 0 && <>
+        <h3>다른 심사국으로 이동</h3>
+        <div className="pp-row">
+          {others.map(name => <a key={name} className="pp-text"
+            href={'/' + encodeURIComponent(name) + '/portal'}>{name}</a>)}
+        </div>
+      </>}
+    </section>
   </>;
 }
