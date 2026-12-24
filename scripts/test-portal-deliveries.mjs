@@ -69,6 +69,23 @@ async function checkNoticeStats(admin, items) {
   }
   const stats = await admin(path);
   const {total,models} = stats.noticeStats;
+  const targets = path+'?detail=notice-targets';
+  const {items:candidates} = await admin(targets);
+  assert.equal(stats.noticeStats.waiting,2);
+  assert.equal(candidates.length,3);
+  assert.equal(candidates.filter(item=>!item.lastChecked).length,1);
+  assert.ok(candidates.every(item=>item.bureau==='샘플' && item.demo));
+  assert.deepEqual((await admin('/stats/monthly?detail=notice-targets&includeDemo=1')).items,candidates);
+  assert.equal((await admin('/stats/monthly?detail=notice-targets')).items.length,0);
+  assert.equal((await admin(targets+'&model=chatgpt')).items.length,1);
+  assert.equal((await admin(targets+'&model=claude')).items.length,2);
+  for (const item of items.filter(row=>!candidates.some(c=>c.requestId===row.requestId))) {
+    const url=rootPath+'/requests/'+item.requestId+'/utilization?mode=after';
+    const old=await admin(url);
+    assert.deepEqual(await admin(url+'&batch=1','POST',{lastChecked:old.assessment?.checked || '',example:'pending'}),
+      {outcome:'skipped'});
+    assert.deepEqual(await admin(url),old);
+  }
   assert.deepEqual(total,{model:null,delivered:10,checked:9,started:7,full:2,partial:1,none:1,unresolved:3});
   assert.deepEqual(models,[
     {model:'chatgpt',delivered:5,checked:5,started:4,full:1,partial:1,none:1,unresolved:1},
@@ -316,6 +333,7 @@ async function checkCatalog(admin, worker) {
   assert.deepEqual(await frontier(utilize),{stale:true,assessment:null});
   const stale = (await frontier('/stats/monthly')).noticeStats.total;
   assert.deepEqual([stale.started,stale.unresolved,stale.none,stale.partial],[1,1,0,0]);
+  assert.deepEqual(await frontier(utilize+'&batch=1','POST',{lastChecked:assessed.checked,example:'defect'}),{outcome:'skipped'});
   assert.equal((await admin('/requests')).items[0].assessments[0].stale,true);
   assert.equal((await admin(utilize,'POST',{example:'defect'})).assessment.grade,'full');
   assert.equal((await admin('/results/' + receipt.resultId + '/evaluation')).evaluation,null);

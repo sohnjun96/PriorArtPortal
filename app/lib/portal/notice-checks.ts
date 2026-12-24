@@ -1,0 +1,88 @@
+import { conflict, id, iso, PortalError, required, value } from './common';
+import type { Ctx } from './store';
+
+// r is the request. Reuse these predicates for the counts, the work list and the final atomic claim.
+export const historyJoins = `LEFT JOIN portal_utilization a ON a.request_id=r.id AND a.mode='after'
+  LEFT JOIN portal_utilization l ON l.request_id=r.id AND l.mode='latest'`;
+export const lastChecked = "max(coalesce(a.checked,''),coalesce(l.checked,''))";
+export const started = `EXISTS (SELECT 1 FROM json_each(CASE WHEN a.request_id IS NULL OR l.checked>a.checked
+  THEN l.assessment ELSE a.assessment END,'$.history') h
+  WHERE json_extract(h.value,'$.kind') IN ('notice','refusal','grant')
+    AND json_extract(h.value,'$.date')>date(r.created,'+9 hours'))`;
+// A delivery revision invalidates the displayed grade but never authorizes a second automatic lookup.
+export const decided = `(coalesce(json_extract(a.assessment,'$.grade'),'') IN ('full','partial','none')
+  OR coalesce(json_extract(l.assessment,'$.grade'),'') IN ('full','partial','none'))`;
+
+export type NoticeTarget = {
+  requestId:string; applicationNumber:string; bureau:string; demo:boolean; lastChecked:string;
+};
+export type NoticePage = { items:NoticeTarget[]; cursor:string };
+export type NoticeOutcome = 'full' | 'partial' | 'none' | 'review' | 'waiting' | 'skipped';
+
+export async function noticeTargets(c:Ctx, base:string, args:string[]):Promise<NoticePage> {
+  c.allow(c.actor.via==='session' && (c.manager || c.demo));
+  const cursor = value(c.query.get('cursor'),150,true);
+  const limit = 100;
+  // A keyset cursor stays valid as completed requests leave the result set.
+  const rows = await c.all<Omit<NoticeTarget,'demo'>>(base + `, candidates AS (
+    SELECT DISTINCT request_id AS id,created,bureau,number FROM jobs WHERE result_id IS NOT NULL AND request_id>?
+  ) SELECT r.id AS requestId,r.number AS applicationNumber,r.bureau,${lastChecked} AS lastChecked
+    FROM candidates r ${historyJoins}
+    WHERE NOT ${started} AND NOT ${decided} ORDER BY r.id LIMIT ?`,...args,cursor,limit+1);
+  const items = rows.slice(0,limit).map(row => {
+    const demo = row.bureau===c.demoBureau;
+    return {...row,demo,bureau:demo ? c.workspace : row.bureau};
+  });
+  return {items,cursor:rows.length>limit ? items[limit-1].requestId : ''};
+}
+
+// Both manual and batch evaluations use the same expiring claim. The batch must still match
+// the saved history it saw in the list. Never rely on the browser to protect confirmed grades.
+export async function claimCheck(c:Ctx, requestId:string, batch:boolean) {
+  const token = id();
+  const args = [token,iso(300_000),requestId,c.bureau];
+  if (batch) {
+    c.allow(c.actor.via==='session' && (c.manager || c.demo));
+    required(typeof c.body.lastChecked==='string','심사이력 확인 시각이 필요합니다.');
+    args.push(value(c.body.lastChecked,40,true));
+  }
+  const claim = await c.first<{token:string}>(`INSERT INTO portal_notice_checks(request_id,token,expires)
+    SELECT r.id,?,? FROM portal_requests r ${batch ? historyJoins : ''}
+    WHERE r.id=? AND r.bureau=? AND r.cancelled IS NULL
+    ${batch ? `AND ${lastChecked}=? AND NOT ${started} AND NOT ${decided}` : ''}
+    ON CONFLICT(request_id) DO UPDATE SET token=excluded.token,expires=excluded.expires
+    WHERE portal_notice_checks.expires<=? RETURNING token`,...args,iso());
+  if (!claim && !batch) throw conflict('이 의뢰의 심사이력을 이미 조회 중입니다. 잠시 후 다시 시도해 주세요.');
+  return claim?.token;
+}
+
+// Shared by all sessions and Workers. Space reservations by 20 ms, but also hold each of the
+// 50 slots until a full second AFTER response headers. Delayed timers cannot free slots early.
+const clockMs = "CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER)";
+const pause = (ms:number) => new Promise(resolve=>setTimeout(resolve,ms));
+export async function paceNoticeCall(db:D1Database, send:()=>Promise<Response>) {
+  // The fail-safe expiry outlasts both the scheduling delay and the provider's 20 s timeout.
+  const reserve = db.prepare(`UPDATE portal_kipris_slots
+    SET scheduled_ms=max(${clockMs},(SELECT max(scheduled_ms) FROM portal_kipris_slots)+20),
+        available_ms=${clockMs}+60000
+    WHERE id=(SELECT id FROM portal_kipris_slots WHERE available_ms<=${clockMs} ORDER BY available_ms LIMIT 1)
+    RETURNING id, scheduled_ms AS scheduled, scheduled_ms-${clockMs} AS delay`);
+  const busy = () => new PortalError(429,'키프리스플러스 조회가 몰려 있습니다. 잠시 후 다시 시도해 주세요.','KIPRIS_BUSY');
+  const start = Date.now();
+  for (let attempt=0; attempt<25; attempt++) {
+    const slot = await reserve.first<{id:number; scheduled:number; delay:number}>();
+    if (!slot) {
+      await pause(Math.min(400,50*(attempt+1)));
+      continue;
+    }
+    try {
+      if (slot.delay>0) await pause(slot.delay);
+      if (Date.now()-start>15_000) throw busy();
+      return await send();
+    } finally {
+      await db.prepare(`UPDATE portal_kipris_slots SET available_ms=${clockMs}+1001
+        WHERE id=? AND scheduled_ms=?`).bind(slot.id,slot.scheduled).run();
+    }
+  }
+  throw busy();
+}

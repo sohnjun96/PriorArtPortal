@@ -61,12 +61,13 @@ function asDate(value: unknown) {
   return Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date ? date : '';
 }
 
-function connection(input: string) {
+type Dispatch = (send:()=>Promise<Response>)=>Promise<Response>;
+function connection(input: string, dispatch?:Dispatch) {
   const number = normalizeApplicationNumber(input);
   if (!number || !number.startsWith('10')) throw new PortalError(400, '국내 특허 출원번호를 확인해 주세요.');
   const accessKey = envValue('KIPRIS_API_KEY');
   if (!accessKey || /^your_/i.test(accessKey)) throw new PortalError(503, '관리자에게 KIPRIS Plus 연결을 요청해 주세요.', 'KIPRIS_UNCONFIGURED');
-  return { number, accessKey, serviceKey: envValue('KIPRIS_SERVICE_KEY') || accessKey };
+  return { number, accessKey, serviceKey: envValue('KIPRIS_SERVICE_KEY') || accessKey, dispatch };
 }
 
 async function onCall(operation: string) {
@@ -77,9 +78,14 @@ async function onCall(operation: string) {
 
 // The XML file uses EUC-KR on some applications. Reject undecodable or truncated
 // content rather than manufacturing an apparently valid claim set.
-async function xml(url: URL, maxBytes: number) {
-  const response = await fetch(url, { cache: 'no-store', redirect: 'manual',
-    signal: AbortSignal.timeout(20_000), headers: { Accept: 'application/xml, text/xml;q=0.9' } });
+async function xml(url: URL, maxBytes: number, operation?:string, dispatch?:Dispatch) {
+  const send = async () => {
+    if (operation) await onCall(operation);
+    return fetch(url, { cache: 'no-store', redirect: 'manual',
+      signal: AbortSignal.timeout(20_000), headers: { Accept: 'application/xml, text/xml;q=0.9' } });
+  };
+  const response = await (dispatch ? dispatch(send) : send());
+  if (response.status===429) throw new PortalError(429,'키프리스플러스 요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.','KIPRIS_RATE_LIMIT');
   if (!response.ok || !response.body || Number(response.headers.get('content-length')) > maxBytes) throw fail();
   const reader = response.body.getReader();
   const parts: Uint8Array[] = [];
@@ -108,8 +114,7 @@ async function metadata(conn: ReturnType<typeof connection>, endpoint: keyof typ
   url.searchParams.set('applicationNumber', conn.number);
   if (endpoint === 'bibliography') url.searchParams.set('ServiceKey', conn.serviceKey);
   else url.searchParams.set('accessKey', conn.accessKey);
-  await onCall(labels[endpoint]);
-  const source = await xml(url, 2 * 1024 * 1024);
+  const source = await xml(url, 2 * 1024 * 1024, labels[endpoint], conn.dispatch);
   const decoder = paths[endpoint].startsWith(notices) ? noticeParser : parser;
   const root = row(decoder.parse(endpoint === 'changes' ? source.replace(/<br\s*\/\s*>|<br>\s*<\/br>/gi, '\n') : source).response);
   const header = row(root.header);
@@ -249,14 +254,15 @@ async function noticeRows(conn: ReturnType<typeof connection>, op: NoticeOperati
     if (!rows.length && Object.keys(data).some(key => key !== 'totalCount' && key !== 'totalSearchCount')) throw fail();
     if (rows.some(r => compact(r.applicationNumber) !== conn.number || !/^\d{10,20}$/.test(compact(r.sendNumber)))) throw fail();
     return rows;
-  } catch {
+  } catch (error) {
+    if (error instanceof PortalError) throw error;
     throw new PortalError(502,'KIPRIS Plus ' + labels[op] + ' 조회에 실패했습니다. 이용 권한과 연결 상태를 확인해 주세요.','NOTICE_UNAVAILABLE');
   }
 }
 
 /** Read current history, never the snapshot taken when the search was requested. */
-export async function examinationHistory(applicationNumber: string): Promise<ExamEvent[]> {
-  const conn = connection(applicationNumber);
+export async function examinationHistory(applicationNumber: string, dispatch?:Dispatch): Promise<ExamEvent[]> {
+  const conn = connection(applicationNumber,dispatch);
   try {
     const data = await metadata(conn,'bibliography');
     const item = row(list(data.item ?? data)[0]);
@@ -300,8 +306,8 @@ export async function examinationHistory(applicationNumber: string): Promise<Exa
   }
 }
 
-export async function examinationNotices(applicationNumber: string, selected: ExamEvent[]): Promise<NoticeSource[]> {
-  const conn = connection(applicationNumber);
+export async function examinationNotices(applicationNumber: string, selected: ExamEvent[], dispatch?:Dispatch): Promise<NoticeSource[]> {
+  const conn = connection(applicationNumber,dispatch);
   const [main, extra, laws] = await Promise.all([
     noticeRows(conn,'rejectDecisionInfo'), noticeRows(conn,'additionRejectInfo'), noticeRows(conn,'examineResultInfo'),
   ]);

@@ -36,3 +36,5 @@ verify('migrations/0010_bureau_notices.sql', 'Keep one versioned portal notice p
   statements('BUREAU_NOTICES', 'app/lib/portal/schema.ts'));
 verify('migrations/0011_utilization.sql', 'Keep automated assessments separate from manual ratings.',
   statements('UTILIZATION_SCHEMA', 'app/lib/portal/schema.ts'));
+verify('migrations/0012_notice_checks.sql', 'Coordinate notice assessments and pace KIPRIS Plus requests.',
+  statements('NOTICE_CHECKS', 'app/lib/portal/schema.ts'));

@@ -14,7 +14,7 @@ type NoticeCounts = {
 };
 export type Stats = Progress & {
   asOf: string;
-  noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[] };
+  noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; waiting:number };
   divisions?: Division[];
   accounts?: (Division & { examiner: string })[];
   versions: (Count & { model: string; modelVersion: string; methodVersion: string; requests: number; utilized: number })[];

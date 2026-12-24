@@ -1,6 +1,7 @@
 import { integer, iso, required, value } from './common';
 import { PUBLIC_BUREAUS } from '@/app/lib/bureaus';
 import { deliveryRevisionSql, versionSql, type Ctx } from './store';
+import { decided, historyJoins, noticeTargets, started } from './notice-checks';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
 
@@ -8,32 +9,28 @@ export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
 // the first post-request assessment can supply a grade. No notice text leaves the database.
 function noticeStatsSql(singleModel:boolean) {
   return `, delivered_requests AS (
-    SELECT request_id AS id,date(created,'+9 hours') AS requested FROM jobs
+    SELECT request_id AS id,created FROM jobs
     WHERE result_id IS NOT NULL GROUP BY request_id
   ), evidence AS MATERIALIZED (
     SELECT r.id, (a.request_id IS NOT NULL OR l.request_id IS NOT NULL) AS checked,
-      EXISTS (SELECT 1 FROM json_each(CASE WHEN a.request_id IS NULL OR l.checked>a.checked
-          THEN l.assessment ELSE a.assessment END,'$.history') h
-        WHERE json_extract(h.value,'$.kind') IN ('notice','refusal','grant')
-          AND json_extract(h.value,'$.date')>r.requested) AS started,
+      ${started} AS started, ${decided} AS decided,
       CASE WHEN a.request_id IS NOT NULL THEN a.delivery_revision=${deliveryRevisionSql} END AS current_delivery,
       json_extract(a.assessment,'$.grade') AS combined_grade,
       json_extract(a.assessment,'$.models') AS model_grades
-    FROM delivered_requests r
-    LEFT JOIN portal_utilization a ON a.request_id=r.id AND a.mode='after'
-    LEFT JOIN portal_utilization l ON l.request_id=r.id AND l.mode='latest'
+    FROM delivered_requests r ${historyJoins}
   ), by_model AS (
-    SELECT j.model,e.checked,e.started,CASE WHEN e.current_delivery THEN
+    SELECT j.model,e.checked,e.started,e.decided,CASE WHEN e.current_delivery THEN
       (SELECT json_extract(m.value,'$.grade') FROM json_each(e.model_grades) m
        WHERE json_extract(m.value,'$.model')=j.model LIMIT 1) END AS grade
     FROM jobs j JOIN evidence e ON e.id=j.request_id WHERE j.result_id IS NOT NULL
   ), grades AS (
     SELECT * FROM by_model
     UNION ALL
-    ${singleModel ? 'SELECT NULL,checked,started,grade FROM by_model'
-      : 'SELECT NULL,checked,started,CASE WHEN current_delivery THEN combined_grade END FROM evidence'}
+    ${singleModel ? 'SELECT NULL,checked,started,decided,grade FROM by_model'
+      : 'SELECT NULL,checked,started,decided,CASE WHEN current_delivery THEN combined_grade END FROM evidence'}
   )
   SELECT model,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
+    COUNT(*) FILTER (WHERE checked AND NOT started AND NOT decided) AS waiting,
     COUNT(*) FILTER (WHERE started AND grade='full') AS full,
     COUNT(*) FILTER (WHERE started AND grade='partial') AS partial,
     COUNT(*) FILTER (WHERE started AND grade='none') AS none,
@@ -118,6 +115,7 @@ export async function monthlyStats(c:Ctx) {
     LEFT JOIN portal_results s ON s.id=j.result_id LEFT JOIN portal_evaluations e ON e.result_id=j.result_id
     WHERE ${filters.join(' AND ')}
   ) `;
+  if (c.query.get('detail') === 'notice-targets') return noticeTargets(c,base,args);
   const counts = `COUNT(t.score) AS ratings,COUNT(t.cited) AS confirmed,coalesce(SUM(t.cited),0) AS cited,ROUND(AVG(t.score),2) AS avgScore`;
   const utilization = (alias: 'j' | 'p') => `COUNT(DISTINCT CASE WHEN t.cited=1 THEN ${alias}.request_id END) AS utilized`;
   if (c.query.get('detail') === 'applications') {
@@ -191,11 +189,19 @@ export async function monthlyStats(c:Ctx) {
     ] : []),
   ]);
   const noticeStats = {
-    models:notices.results.filter(row=>row.model!==null),
-    total:notices.results.find(row=>row.model===null) ?? {
+    waiting:0,
+    models:[] as Record<string,unknown>[],
+    total:{
       model:null,delivered:0,checked:0,started:0,full:0,partial:0,none:0,unresolved:0,
-    },
+    } as Record<string,unknown>,
   };
+  for (const {waiting,...row} of notices.results) {
+    if (row.model!==null) noticeStats.models.push(row);
+    else {
+      noticeStats.total=row;
+      noticeStats.waiting=Number(waiting);
+    }
+  }
   return {...summary.results[0],month:month||null,asOf,models:models.results,ranks:ranks.results,versions:versions.results,paired:paired.results,
     noticeStats,
     ...(c.admin ? { divisions:divisions.results, accounts:accounts.results } : {})};

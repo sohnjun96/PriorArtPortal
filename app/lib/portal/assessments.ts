@@ -2,7 +2,8 @@ import { iso, required } from './common';
 import { deliveryRevisionSql as revision, notFound, type Ctx } from './store';
 import { koreaDate } from './prompts';
 import { examinationHistory, examinationNotices } from './kipris';
-import { evaluate, selectHistory, type Assessment, type AssessmentSummary, type Delivered } from './utilization';
+import { evaluate, selectHistory, type Assessment, type AssessmentMode, type AssessmentSummary, type Delivered } from './utilization';
+import { claimCheck, paceNoticeCall, type NoticeOutcome } from './notice-checks';
 import { analyzeNotice } from './notice-analysis';
 import { noticeInterpreter } from './notice-openai';
 import { examples, sampleHistory, isPracticeAssessment } from './assessment-sample';
@@ -55,7 +56,22 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
     const stale = !!saved && saved.delivery_revision !== row.revision;
     return {stale,assessment:saved && !stale ? JSON.parse(saved.assessment) as Assessment : null};
   }
+  const batch = c.query.get('batch')==='1';
+  if (batch) required(mode==='after','일괄 조회는 의뢰 후 첫 통지 기준으로만 가능합니다.');
+  const token = await claimCheck(c,requestId,batch);
+  if (!token) return {outcome:'skipped'};
+  try {
+    const assessment = await assess(c,requestId,row,mode,token);
+    if (!batch) return {assessment,stale:false};
+    const outcome:NoticeOutcome = assessment.grade==='pending' || !assessment.history.some(e=>e.date>assessment.requested)
+      ? 'waiting' : assessment.grade;
+    return {outcome};
+  } finally {
+    await c.sql('DELETE FROM portal_notice_checks WHERE request_id=? AND token=?',requestId,token).run();
+  }
+}
 
+async function assess(c:Ctx, requestId:string, row:RequestInfo, mode:AssessmentMode, token:string) {
   const checked = iso();
   const deliveries = await loadDeliveries(c,requestId);
   required(deliveries.length,'AI 검색 결과가 납품되면 평가할 수 있습니다.');
@@ -66,11 +82,12 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
     Object.hasOwn(examples,example),'연습 이력을 확인해 주세요.');
   const fixture = sample ? sampleHistory(example as keyof typeof examples,requested,
     deliveries.find(d => d.citations.length)?.citations[0]) : null;
-  const history = fixture ? fixture.history : await examinationHistory(row.number);
+  const pace = (send:()=>Promise<Response>) => paceNoticeCall(c.db,send);
+  const history = fixture ? fixture.history : await examinationHistory(row.number,pace);
   const plan = selectHistory(history,mode,requested);
   const selected = plan.selected.filter(e => e.kind === 'notice');
   const sources = fixture ? selected.map(e => fixture.texts.find(t => t.event === e)!)
-    : selected.length ? await examinationNotices(row.number,selected) : [];
+    : selected.length ? await examinationNotices(row.number,selected,pace) : [];
   const interpret = sample || !sources.length ? undefined : noticeInterpreter();
   const analyses = await Promise.all(sources.map(source => analyzeNotice(source,interpret)));
   const assessment:Assessment = {
@@ -82,10 +99,11 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
   await c.commit([
     c.sql(`INSERT INTO portal_utilization(request_id,mode,delivery_revision,checked,assessment)
       SELECT r.id,?,?,?,? FROM portal_requests r WHERE r.id=? AND r.bureau=? AND r.cancelled IS NULL AND ${revision}=?
+      AND EXISTS (SELECT 1 FROM portal_notice_checks WHERE request_id=r.id AND token=?)
       ON CONFLICT(request_id,mode) DO UPDATE SET delivery_revision=excluded.delivery_revision,
       checked=excluded.checked,assessment=excluded.assessment WHERE excluded.checked>=portal_utilization.checked`,
-      mode,row.revision,checked,json,requestId,c.bureau,row.revision),
+      mode,row.revision,checked,json,requestId,c.bureau,row.revision,token),
     c.guard(), c.event(requestId,mode + '/' + assessment.grade),
   ],'납품본이나 평가 결과가 변경됐습니다. 다시 평가해 주세요.');
-  return {assessment,stale:false};
+  return assessment;
 }

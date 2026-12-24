@@ -126,6 +126,9 @@ async function vendor(op,url,body) {
   return {bytes,status,headers:{'Content-Type':model ? 'application/json' : 'application/xml'}};
 }
 
+const callTimes=[];
+let rejectNext=false;
+let pendingHistory=false;
 async function outbound(req) {
   try {
     const url = new URL(req.url);
@@ -143,6 +146,15 @@ async function outbound(req) {
     } else {
       assert(req.method==='GET' && url.origin==='https://plus.kipris.or.kr' && books.includes(op));
       assert.equal(url.searchParams.get('applicationNumber'),number);
+      if (!live) {
+        callTimes.push(performance.now());
+        if (pendingHistory && op==='bibliographicInfo')
+          return new Response('<response><header><resultCode>00</resultCode></header><body><items/></body></response>');
+        if (rejectNext) {
+          rejectNext=false;
+          return new Response(null,{status:429});
+        }
+      }
     }
     if (!cache.has(key)) cache.set(key,vendor(op,url,body));
     const {bytes,status,headers} = await cache.get(key);
@@ -190,7 +202,7 @@ async function start() {
 
 function client(sandbox) {
   let cookie;
-  return async (path,method='GET',body) => {
+  return async (path,method='GET',body,expected=200) => {
     const url = new URL('/api/v1' + path,'http://localhost');
     url.searchParams.set('bureau',bureau);
     const headers = {'Content-Type':'application/json'};
@@ -198,10 +210,84 @@ function client(sandbox) {
     if (cookie) headers.Cookie=cookie;
     const res = await sandbox.dispatchFetch(url,{method,body:JSON.stringify(body),headers});
     if (res.headers.has('set-cookie')) cookie=res.headers.get('set-cookie').split(';')[0];
-    if (!res.ok) log('sample API',path.split('/').pop(),res.status);
-    assert.equal(res.status,200);
+    if (res.status!==expected) log('sample API',path.split('/').pop(),res.status);
+    assert.equal(res.status,expected);
     return res.json();
   };
+}
+
+// Run only with the offline adapter. No vendor traffic or persisted portal data.
+async function checkBatch(db,worker,examiner,req,setDay) {
+  const list='/stats/monthly?detail=notice-targets';
+  const stats=async()=> (await worker('/stats/monthly')).noticeStats;
+  const path='/requests/'+req.requestId+'/utilization?mode=after';
+  const post=(item,expected)=>worker('/requests/'+item.requestId+'/utilization?mode=after&batch=1',
+    'POST',{lastChecked:item.lastChecked},expected);
+  const initial={requestId:req.requestId,lastChecked:''};
+  await examiner(list,'GET',undefined,403);
+  await examiner(path+'&batch=1','POST',{lastChecked:''},403);
+  await worker(path+'&batch=1','POST',{},400);
+  await setDay(dates[0]);
+  pendingHistory=true;
+  const before=callTimes.length;
+  assert.deepEqual((await worker(list)).items,[{...initial,bureau,demo:false,applicationNumber:req.applicationNumber}]);
+  assert.deepEqual(await post(initial),{outcome:'waiting'});
+  assert.equal(callTimes.length-before,2);
+  assert.equal((await stats()).waiting,1);
+  assert.deepEqual(await post(initial),{outcome:'skipped'});
+  const pending=(await worker(list)).items[0];
+  assert.ok(pending.lastChecked);
+  pendingHistory=false;
+  const pair=await Promise.all([post(pending),post(pending)]);
+  assert.deepEqual(pair.map(x=>x.outcome).sort(),['full','skipped']);
+  assert.equal(callTimes.length-before,7);
+  assert.equal((await stats()).total.full,1);
+  assert.equal((await stats()).waiting,0);
+  assert.equal((await worker(list)).items.length,0);
+  const fixed=(await examiner(path)).assessment;
+  assert.deepEqual(await post({...initial,lastChecked:fixed.checked}),{outcome:'skipped'});
+  assert.deepEqual((await examiner(path)).assessment,fixed);
+  assert.equal(callTimes.length-before,7);
+
+  // A manually confirmed last decision must remain protected even with no post-request event.
+  await setDay(dates[2]);
+  await examiner(path,'POST',{});
+  const manual=(await examiner(path.replace('after','latest'),'POST',{})).assessment;
+  assert.equal(manual.grade,'full');
+  assert.equal((await stats()).total.started,0);
+  assert.equal((await stats()).waiting,0);
+  assert.deepEqual(await post({...initial,lastChecked:manual.checked}),{outcome:'skipped'});
+  assert.equal(callTimes.length-before,14);
+
+  // Different requests sharing the sample application exercise keyset pagination and shared pacing.
+  await db.batch([
+    db.prepare(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<103)
+      INSERT INTO portal_requests SELECT printf('batch-%03d',i),owner,bureau,division,number,title,cpc,claim_id||i,
+      claims,reference_date,notes,targets,policy,'2025-07-01T01:00:00Z',NULL FROM portal_requests,seq WHERE id=? AND bureau=?`)
+      .bind(req.requestId,bureau),
+    db.prepare(`INSERT INTO portal_jobs(id,request_id,model,state,result_id,version)
+      SELECT id,id,'chatgpt','delivered',id,1 FROM portal_requests WHERE id LIKE 'batch-%' AND bureau=?`).bind(bureau),
+    db.prepare(`INSERT INTO portal_results
+      SELECT id,id,1,owner,created,created,'','','','' FROM portal_requests WHERE id LIKE 'batch-%' AND bureau=?`).bind(bureau),
+  ]);
+  const a=await worker(list);
+  assert.equal(a.items.length,100);
+  assert.equal((await worker(list+'&month=2020-05')).items.length,0);
+  assert.equal((await worker(list+'&model=claude')).items.length,0);
+  rejectNext=true;
+  assert.equal((await post(a.items[0],429)).code,'KIPRIS_RATE_LIMIT');
+  assert.equal((await worker(list)).items[0].lastChecked,'');
+  callTimes.length=0;
+  await Promise.all(a.items.slice(0,18).map(async item=>assert.deepEqual(await post(item),{outcome:'none'})));
+  const b=await worker(list+'&cursor='+a.cursor);
+  assert.equal(b.items.length,3);
+  assert.equal(b.cursor,'');
+  assert.equal((await stats()).total.none,18);
+  assert.equal(callTimes.length,90);
+  const peak=Math.max(...callTimes.map(t=>callTimes.filter(x=>x>=t && x<t+1000).length));
+  assert(peak<=50,'KIPRIS calls per rolling second: '+peak);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM portal_notice_checks').first()).n,0);
+  log('PASS concurrent batch, paging, confirmed grades, 429 recovery, 90 simulated KIPRIS calls, peak/s',peak);
 }
 
 async function run(sandbox) {
@@ -241,6 +327,7 @@ async function run(sandbox) {
     await db.prepare('UPDATE portal_results SET delivered=?, searched=? WHERE job_id IN (SELECT id FROM portal_jobs WHERE request_id=?)')
       .bind(requested+'T03:00:00Z',requested+'T02:00:00Z',req.requestId).run();
   };
+  if (!live) await checkBatch(db,worker,examiner,req,setDay);
   const checks=[];
   for (const requested of dates) {
     await setDay(requested);
