@@ -15,12 +15,12 @@ function focusField(field?: HTMLInputElement | null) {
   field?.select();
 }
 
-export default function ApplicationNumberForm({ onEdit, onLookup }: {
-  onEdit: () => void; onLookup: (number: string) => void;
+export default function ApplicationNumberForm({ initialNumber, onEdit, onLookup }: {
+  initialNumber?: string; onEdit: () => void; onLookup: (number: string) => void;
 }) {
   const { bureau, busy } = usePortal();
   const sample = bureau === SAMPLE_BUREAU;
-  const [parts, setParts] = useState(sample ? ['10', '2024', '0000001'] : ['10', '', '']);
+  const [parts, setParts] = useState(() => initialNumber?.split('-') ?? (sample ? ['10', '2024', '0000001'] : ['10', '', '']));
   const [error, setError] = useState<{ index: number; message: string }>();
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
   const [prefix, year, serial] = parts;
@@ -81,7 +81,7 @@ export default function ApplicationNumberForm({ onEdit, onLookup }: {
     target.setSelectionRange(offset, offset);
   }
 
-  return <section className="pp-card pp-stack">
+  return <section className="pp-stack">
     <form className="pp-number-form" onSubmit={event => {
       event.preventDefault();
       if (busy || !complete || error) return;
@@ -115,7 +115,7 @@ export default function ApplicationNumberForm({ onEdit, onLookup }: {
         </div>
       </fieldset>
       <div className="pp-number-actions">
-        <button type="submit" disabled={busy || !complete || !!error} className="pp-primary"><AppIcon name="search" />조회</button>
+        <button type="submit" disabled={busy || !complete || !!error} className="pp-primary"><AppIcon name="search" />{busy ? '조회 중' : '조회'}</button>
         {sample && <button type="button" disabled={busy} onClick={() =>
           edit(['10', '2024', String(Math.floor(Math.random() * 9999999) + 1).padStart(7, '0')])
         }>다른 연습 번호</button>}

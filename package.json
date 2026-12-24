@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-kr": "5.3.2",
+    "diff": "8.0.3",
     "fast-xml-parser": "^5.11.0",
     "jszip": "^3.10.1",
     "krds-uiux": "1.1.0",

@@ -1,9 +1,6 @@
 .pp .pp-work-filters { display: grid; grid-template-columns: minmax(144px, 1fr) 128px auto; gap: 8px; }
 .pp .pp-work-filters select { width: 100%; max-width: 260px; text-overflow: ellipsis; }
 .pp .pp-work-filters button { width: 48px; padding: 8px; }
-.pp .pp-request-fields { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(200px, 28%); gap: 16px; }
-.pp .pp-fixed-version { padding: 11px 14px; border-radius: 8px; background: var(--krds-gray-5); font-weight: 500; }
-.pp .pp-expiry { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .pp .pp-request-tools { gap: 10px; }
 .pp .pp-request-tools .pp-primary { min-width: 126px; }
 .pp .pp-request-tools .pp-request-refresh { width: 42px; min-height: 42px; padding: 0; color: var(--pp-muted); border: none; background: transparent; }
@@ -78,7 +75,6 @@
 .pp .pp-demo-label { display: inline-block; margin-right: 7px; padding: 1px 6px; font-size: 13px; font-weight: 600; border-radius: 4px; background: #eeedff; color: #504498; }
 .pp .pp-job-prompt { display: grid; gap: 4px; margin-top: 12px; overflow-wrap: anywhere; }
 .pp .pp-job-prompt p { white-space: pre-wrap; }
-.pp .pp-claims .pp-check span { min-width: 0; white-space: pre-line; }
 .pp .pp-work-action > div, .pp .pp-work-options, .pp .pp-work-model {
   display: flex;
   align-items: center;
@@ -182,14 +178,12 @@
   .pp .pp-request-tools .pp-request-refresh { width: 32px; }
 }
 @container (max-width: 620px) {
-  .pp .pp-request-fields { grid-template-columns: minmax(0, 1fr); }
   .pp .pp-work-filters { width: 100%; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; }
   .pp .pp-work-filters select { max-width: none; font-size: 14px; padding-inline: 5px; }
   .pp .pp-work-dialog { padding: 16px; }
   .pp .pp-work-model button { width: 100%; }
 }
 @container (max-width: 340px) {
-  .pp label select.pp-claim-version { padding-inline: 6px; font-size: 14px; }
   .pp .pp-work-list[data-requests] .pp-work-row { padding-inline: 10px; column-gap: 4px; }
   .pp .pp-work-list .pp-work-number { font-size: 14px; gap: 4px; }
   .pp .pp-work-row .pp-status { font-size: 13px; padding-inline: 7px; }

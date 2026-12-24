@@ -1,98 +1,8 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import ApplicationNumberForm from './application-number';
+import NewRequest from './new-request';
 import { call, dateText, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
-import type { Actor, Go, Job, Lookup, RequestRow } from './types';
-
-export function NewRequest({ go }: { go: Go }) {
-  const { bureau, run, busy } = usePortal();
-  const [lookup, setLookup] = useState<Lookup>();
-  const historyDialog = useRef<HTMLDialogElement>(null);
-  const [index, setIndex] = useState(0);
-  const [selected, setSelected] = useState<number[]>([]);
-  const set = lookup?.claimSets[index];
-  const [token, resetToken] = useState('');
-  return <>
-    <Heading title="새 의뢰">
-      <button aria-label="내 의뢰로 돌아가기" disabled={busy} onClick={() => go({ page: 'requests' })}><AppIcon name="arrow-left" />내 의뢰</button>
-    </Heading>
-    <ApplicationNumberForm onEdit={() => setLookup(undefined)} onLookup={applicationNumber => run(async () => {
-      const data = await call<Lookup>(bureau, '/applications/lookup', 'POST', { applicationNumber });
-      setLookup(data); setIndex(0); setSelected([]); resetToken(crypto.randomUUID());
-    })} />
-    {lookup && <form className="pp-card pp-stack" onSubmit={e => {
-      e.preventDefault();
-      const fields = new FormData(e.currentTarget);
-      if (!set) return;
-      run(async () => {
-        await call(bureau, '/requests', 'POST', {
-          lookupId: lookup.lookupId, claimSetId: set.claimSetId, targetClaimNumbers: selected,
-          searchNotes: fields.get('notes'), searchReferenceDate: fields.get('date') || undefined,
-        }, token);
-        go({ page: 'requests' });
-      }, '조사 의뢰를 접수했습니다.');
-    }}>
-      <div className="pp-head">
-        <h2>{lookup.title}</h2>
-        {lookup.history.length > 0 && <button type="button" className="pp-small" aria-haspopup="dialog"
-          onClick={() => historyDialog.current?.showModal()}>행정처리 이력 ({lookup.history.length})</button>}
-      </div>
-      <dl className="pp-meta">
-        <div><dt>출원일</dt><dd>{lookup.applicationDate}</dd></div>
-        <div><dt>공개번호</dt><dd>{numberText(lookup.publicationNumber)}</dd></div>
-        <div><dt>공개일</dt><dd>{lookup.publicationDate}</dd></div>
-        <div><dt>CPC</dt><dd>{lookup.cpc.join(', ') || '미확인'}</dd></div>
-      </dl>
-      {!!lookup.priorities?.length && <div className="pp-hint"><b>우선권 주장</b>
-        {lookup.priorities.map((priority, i) => <p key={i}>{[priority.country, priority.number, priority.date].filter(Boolean).join(' · ')}</p>)}
-      </div>}
-      {lookup.history.length > 0 && <dialog className="pp-work-dialog pp-work-request" aria-label="행정처리 이력" ref={historyDialog}>
-          <div className="pp-head">
-            <h2>행정처리 이력</h2>
-            <button type="button" aria-label="닫기" onClick={() => historyDialog.current?.close()}><AppIcon name="x" size={20} /></button>
-          </div>
-          <dl>{lookup.history.map((event, i) =>
-            <Fragment key={i}><dt>{event.date}</dt><dd>{event.title}</dd></Fragment>)}</dl>
-      </dialog>}
-      {bureau !== '샘플' && lookup.warnings.map((text, i) => <div className="pp-hint" key={i}>{text}</div>)}
-      {set ? <>
-        <div className="pp-request-fields">
-          <label>
-            <span>청구범위 {lookup.claimSets.length > 1 && <small>({lookup.claimSets.length}개 버전)</small>}</span>
-            {lookup.claimSets.length > 1
-              ? <select className="pp-claim-version" value={index} disabled={busy} onChange={e => {
-                setIndex(Number(e.target.value));
-                setSelected([]);
-                resetToken(crypto.randomUUID());
-              }}>
-                {lookup.claimSets.map((s, i) => <option key={s.claimSetId} value={i}>{versionText(s)}</option>)}
-              </select>
-              : <output className="pp-fixed-version">{versionText(set)}</output>}
-          </label>
-          <label>검색 기준일<input type="date" name="date" required defaultValue={lookup.applicationDate} />
-            {!!lookup.priorities?.length && <small>우선일을 확인하세요.</small>}
-          </label>
-        </div>
-        <fieldset key={set.claimSetId} disabled={busy}>
-          <legend>중점 청구항 <small aria-live="polite">{selected.length ? selected.length + '개 선택' : '전체 조사'}</small></legend>
-          <div className="pp-claims">{set.claims.map(c => <label key={c.number} className="pp-check">
-            <input type="checkbox" checked={selected.includes(c.number)} onChange={e => setSelected(e.target.checked ? [...selected, c.number] : selected.filter(n => n !== c.number))} />
-            <span><strong>제{c.number}항</strong> {c.text}</span>
-          </label>)}</div>
-        </fieldset>
-        <label>요청사항 (선택)<textarea name="notes" rows={2} maxLength={2000} placeholder="중점 조사할 기술, 참고 문헌 등" /></label>
-        <div className="pp-head"><small className="pp-expiry" title={timeText(lookup.expiresAt)}><AppIcon name="clock-circle" size={16} />
-          조회 만료 {new Date(lookup.expiresAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Seoul' })}</small>
-          <button disabled={busy} className="pp-primary">의뢰하기</button></div>
-      </> : <p>원문을 확인한 청구범위가 없어 의뢰할 수 없습니다.</p>}
-    </form>}
-  </>;
-}
-
-function versionText(set: Lookup['claimSets'][number]) {
-  return [set.versionLabel, !set.versionLabel.includes(set.sourceDate) && set.sourceDate, '총 ' + set.claims.length + '항']
-    .filter(Boolean).join(' · ');
-}
+import type { Actor, Go, Job, RequestRow } from './types';
 
 function Pager({ stack, update, next }: { stack: string[]; update: (value: string[]) => void; next?: string }) {
   return (next || stack.length > 0) && <div className="pp-row pp-pager">
@@ -190,7 +100,7 @@ function RequestDetails({ item, go, close }: { item: RequestRow; go: Go; close: 
       {!!item.cpc?.length && <><dt>CPC</dt><dd>{item.cpc.join(', ')}</dd></>}
       <dt>검색 기준일</dt><dd>{item.searchReferenceDate}</dd>
       {item.versionLabel && <><dt>청구범위</dt><dd>{item.versionLabel}</dd></>}
-      <dt>중점 청구항</dt><dd>{item.targetClaimNumbers?.length ? item.targetClaimNumbers.map(n => '제' + n + '항').join(', ') : '전체'}</dd>
+      {!!item.targetClaimNumbers?.length && <><dt>중점 청구항</dt><dd>{item.targetClaimNumbers.map(n => '제' + n + '항').join(', ')}</dd></>}
       {item.searchNotes && <><dt>요청사항</dt><dd>{item.searchNotes}</dd></>}
       {item.state !== 'cancelled' && item.jobs.length > 1 && <>
         <dt>납품</dt><dd>{item.jobs.filter(job => job.resultId).length} / {item.jobs.length}건</dd>
@@ -221,8 +131,9 @@ type Overview = {
 export function Requests({ go, actor, filters, setFilters }: {
   go: Go; actor: Actor; filters: Filters; setFilters: (value: Filters) => void;
 }) {
-  const { busy, refresh, revision, bureau, scope, dataPrefix } = usePortal();
+  const { busy, refresh, revision, bureau, scope, setScope, dataPrefix } = usePortal();
   const canRequest = actor.bureau === bureau || actor.role === 'admin';
+  const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<RequestRow>();
   const { q, tab, month, stack } = filters;
   const [search, setSearch] = useState(q);
@@ -250,7 +161,7 @@ export function Requests({ go, actor, filters, setFilters }: {
         </button>
         {canRequest && summary?.limit !== undefined && summary.used !== undefined &&
           <span className="pp-work-limit" title={'총 ' + summary.limit + '건'}>남은 의뢰 <strong>{Math.max(0, summary.limit - summary.used)}건</strong></span>}
-        {canRequest ? <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
+        {canRequest ? <button disabled={busy} className="pp-primary" aria-haspopup="dialog" onClick={() => setCreating(true)}>
           <AppIcon name="plus" size={20} />새 의뢰
         </button> : <a className="pp-text" href={'/' + encodeURIComponent(actor.bureau) + '/portal'}>소속 심사국으로 이동</a>}
       </div>
@@ -286,6 +197,13 @@ export function Requests({ go, actor, filters, setFilters }: {
       </div>
     </div>
     {data && <Pager stack={stack} update={stack => { setFilters({ ...filters, stack }); window.scrollTo(0, 0); }} next={data.nextCursor} />}
+    {creating && <NewRequest close={() => setCreating(false)} onCreated={() => {
+      setCreating(false);
+      if (scope === 'demo') setScope('combined');
+      setFilters(initialFilters);
+      setSearch('');
+      refresh();
+    }} />}
     {selected && <RequestDetails item={selected} go={go} close={() => setSelected(undefined)} />}
   </>;
 }
