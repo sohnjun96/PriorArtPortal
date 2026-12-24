@@ -163,6 +163,8 @@ async function checkModelPolicy(policy, previous, pc) {
     { inactiveModels: null }, { inactiveModels: 'Demo' }, { inactiveModels: [false] },
     { inactiveModels: [' AI'] }, { inactiveModels: ['AI/1'] }, { inactiveModels: ['a'.repeat(41)] },
     { inactiveModels: ['Demo', 'demo'] }, { models: ['Demo'], inactiveModels: ['demo'] },
+    { bureauLimit: 0 }, { bureauLimit: 1.5 }, { bureauLimit: 1_000_001 }, { bureauLimit: '5' },
+    { requestsPaused: 'false' }, { requestsPaused: 1 }, { requestsPaused: null },
   ]) await admin(policyPath, 'PUT', { ...policy, ...invalid }, 400);
 
   // Deactivate the originals. The eight-model limit applies only to new jobs.
@@ -173,6 +175,7 @@ async function checkModelPolicy(policy, previous, pc) {
     await admin(policyPath, 'PUT', policy, 409);
     const maxCitations = policy.maxCitations === 1 ? 2 : 1;
     current = await frontier(policyPath, 'PUT', { models, maxCitations, limit: policy.limit, version: current.version });
+    assert.equal(current.maxCitations, policy.maxCitations, 'Older clients cannot change the citation limit');
     assert.deepEqual(await admin(policyPath), current);
     assert.deepEqual(current.inactiveModels, policy.models, 'Saving limits dropped the inactive catalog');
     const originalJobs = (await examiner('/requests/' + previous.requestId)).jobs;
@@ -181,7 +184,7 @@ async function checkModelPolicy(policy, previous, pc) {
     assert.ok(originalJobs.every(job => job.maxCitations === policy.maxCitations));
     const next = await examiner('/requests', 'POST', await lookup());
     assert.deepEqual(next.jobs.map(job => job.model), models);
-    assert.ok(next.jobs.every(job => job.maxCitations === maxCitations));
+    assert.ok(next.jobs.every(job => job.maxCitations === policy.maxCitations));
     await examiner('/requests/' + next.requestId + '/cancel', 'POST', {});
   } finally {
     const restored = await admin(policyPath, 'PUT', {
@@ -210,6 +213,77 @@ async function checkLastSlot(limit) {
   for (const row of pending) await examiner('/requests/' + row.requestId + '/cancel', 'POST', {});
   assert.equal((await examiner('/requests')).used, 1);
   console.log('Passed simultaneous requests for the final quota slot.');
+}
+
+async function checkIntake(request, inputs, requestToken, initialUsed) {
+  const peer = client();
+  await createUser(peer, undefined, '예시심사과');
+  const original = await admin(policyPath);
+  let policy = original;
+  async function save(api, patch) {
+    const next = { ...policy, ...patch, version: policy.version };
+    policy = await api(policyPath, 'PUT', next);
+    assert.deepEqual(policy, { ...next, version: next.version + 1 });
+  }
+  async function usage(api, used, bureauUsed, path = '/requests') {
+    // Neither the visible tab nor pagination should affect the two quotas.
+    const data = await api(path);
+    assert.equal(data.used, used);
+    assert.equal(data.limit, policy.limit);
+    assert.equal(data.bureauUsed, bureauUsed);
+    assert.equal(data.bureauLimit, policy.bureauLimit);
+    assert.equal(data.requestsPaused, policy.requestsPaused);
+  }
+  const capacity = initialUsed + 1;
+  const cancel = (api, row) => api('/requests/' + row.requestId + '/cancel', 'POST', {});
+  const replay = () => examiner('/requests', 'POST', inputs, success, requestToken);
+  try {
+    await usage(examiner, 1, initialUsed);
+    await save(admin, { limit: 1, bureauLimit: 1_000_000 });
+    await examiner('/requests', 'POST', await lookup(), 409);
+    await usage(examiner, 1, initialUsed);
+
+    await save(frontier, { limit: original.limit, bureauLimit: capacity, requestsPaused: true });
+    // A catalog update from an older client must keep both intake settings.
+    const { models, limit, version } = policy;
+    const retained = { ...policy, version: version + 1 };
+    policy = await admin(policyPath, 'PUT', { models, limit, version });
+    assert.deepEqual(policy, retained);
+    assert.deepEqual(await frontier(policyPath), policy);
+    await usage(peer, 0, initialUsed);
+    const pending = await lookup(peer);
+    await peer('/requests', 'POST', pending, 409);
+    assert.deepEqual(await replay(), request);
+    const existing = await examiner('/requests/' + request.requestId);
+    assert.equal(existing.state, 'pending');
+    assert.deepEqual(existing.jobs.map(job => job.jobId), request.jobs.map(job => job.jobId));
+
+    await save(admin, { requestsPaused: false });
+    const accepted = await peer('/requests', 'POST', pending);
+    await usage(peer, 1, capacity);
+    await usage(examiner, 1, capacity, '/requests?overview=1&status=cancelled&limit=1');
+    await examiner('/requests', 'POST', await lookup(), 409);
+    assert.deepEqual(await replay(), request);
+    await cancel(peer, accepted);
+    await usage(peer, 0, initialUsed);
+
+    // Both examiners have personal quota left, but only one bureau slot remains.
+    const applicants = [examiner, peer];
+    const candidates = await Promise.all(applicants.map(api => lookup(api)));
+    const race = await Promise.all(applicants.map((api, i) =>
+      api('/requests', 'POST', candidates[i], [...success, 409])));
+    assert.equal(race.filter(row => row.requestId).length, 1);
+    assert.equal(race.filter(row => row.status === 409).length, 1);
+    const winner = race.findIndex(row => row.requestId);
+    await usage(examiner, winner === 0 ? 2 : 1, capacity);
+    await usage(peer, winner === 1 ? 1 : 0, capacity);
+    await cancel(applicants[winner], race[winner]);
+    await usage(examiner, 1, initialUsed);
+  } finally {
+    await save(admin, original);
+  }
+  await usage(peer, 0, initialUsed);
+  console.log('Passed intake pause, replay, old policy clients, shared quota, concurrent submissions and cancellation.');
 }
 
 async function checkStatisticsFilters(request, examinerLogin, cancelledDivision) {
@@ -372,6 +446,8 @@ try {
   await checkRegistration();
   const policy = await admin(policyPath);
   assert.ok(!('leaseMinutes' in policy));
+  assert.equal(policy.bureauLimit, null);
+  assert.equal(policy.requestsPaused, false);
   const saved = await admin(policyPath, 'PUT', policy);
   assert.deepEqual(saved, { ...policy, version: policy.version + 1 });
   await admin(policyPath, 'PUT', policy, 409);
@@ -470,6 +546,7 @@ try {
   assert.equal((await examiner('/requests')).used, 1);
   console.log('Passed immutable lookup binding, duplicate requests, cancellation and quota restoration.');
   await checkLastSlot(policy.limit);
+  await checkIntake(request, inputs, requestToken, before.requests + 1);
 
   const [a, b] = request.jobs;
   const job = '/jobs/' + a.jobId, second = '/jobs/' + b.jobId;

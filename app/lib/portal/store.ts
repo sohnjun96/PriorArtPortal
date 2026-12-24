@@ -2,14 +2,19 @@ import { managedBureaus } from '@/app/lib/bureaus';
 import type { Actor } from './auth';
 import { PortalError, conflict, digest, id, iso, required, value } from './common';
 import { activePrompt, koreaDate, type ModelPrompt } from './prompts';
+import type { IntakePolicy } from './quota';
 
-export type Policy = { models: string[]; inactiveModels?: string[]; prompts?: ModelPrompt[]; limit: number; maxCitations: number; version: number };
+export type Policy = IntakePolicy & {
+  models: string[]; inactiveModels?: string[]; prompts?: ModelPrompt[]; maxCitations: number; version: number;
+};
 export type Body = Record<string, unknown>;
 export type Ctx = ReturnType<typeof context>;
 
 export function context(db: D1Database, actor: Actor, bureau: string, request: Request, path: string, body: Body) {
   const admin = actor.role === 'admin';
   const manager = actor.via === 'session' && managedBureaus(actor).includes(bureau);
+  // The new-request button always uses the real workspace, even when browsing demo deliveries.
+  const workspace = bureau;
   // The reserved datasets are never valid login bureaus or automation-key scopes.
   const demo = path.startsWith('/admin/deliveries/');
   const demoBureau = bureau === '샘플' ? '샘플 납품 데모' : '납품 데모';
@@ -33,11 +38,12 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
   const event = (resource: string, detail = '') => sql('INSERT INTO portal_events VALUES(?,?,?,?,?,?,?)',
     id(), actor.id, bureau, operation, resource, iso(), detail);
   async function policy({ includeInactive = false, at = Date.now() } = {}): Promise<Policy> {
-    const row = await first<{policy:string}>('SELECT policy FROM portal_policies WHERE bureau=?', bureau);
-    if (!row) return { models:['chatgpt','claude'], limit:4, maxCitations:5, version:0 };
-    const catalog = JSON.parse(row.policy) as Policy;
+    const row = await first<{policy:string}>('SELECT policy FROM portal_policies WHERE bureau=?', workspace);
+    const defaults: Policy = { models:['chatgpt','claude'], limit:4, bureauLimit:null, requestsPaused:false, maxCitations:5, version:0 };
+    if (!row) return defaults;
+    const catalog: Policy = { ...defaults, ...JSON.parse(row.policy) };
     if (includeInactive) return catalog;
-    const { models, limit, maxCitations, version, prompts = [] } = catalog;
+    const { models, limit, bureauLimit, requestsPaused, maxCitations, version, prompts = [] } = catalog;
     const date = koreaDate(at);
     const selected = models.flatMap(model => {
       const prompt = activePrompt(prompts, model, date);
@@ -47,7 +53,7 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
       delete snapshot.selected;
       return [snapshot];
     });
-    return { models, limit, maxCitations, version, ...(selected.length && { prompts: selected }) };
+    return { models, limit, bureauLimit, requestsPaused, maxCitations, version, ...(selected.length && { prompts: selected }) };
   }
   async function commit(statements: D1PreparedStatement[]) {
     try { await db.batch(statements); }
@@ -81,7 +87,7 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
       throw error;
     }
   }
-  return { db, actor, bureau, admin, staff, manager, demo, includeDemo, demoBureau, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, once };
+  return { db, actor, bureau, workspace, admin, staff, manager, demo, includeDemo, demoBureau, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, once };
 }
 
 export type JobRow = {

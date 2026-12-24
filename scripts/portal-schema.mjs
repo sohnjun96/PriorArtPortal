@@ -30,3 +30,5 @@ verify('migrations/0007_indefinite_jobs.sql', 'Requeue expired claims and preser
   statements('INDEFINITE_JOBS', 'app/lib/portal/schema.ts'));
 verify('migrations/0008_org_logins.sql', 'Scope login names to a bureau and division, retaining existing user IDs.',
   statements('ORG_LOGIN_SCHEMA', 'app/lib/portal/auth.ts'));
+verify('migrations/0009_request_quotas.sql', 'Count non-cancelled requests per bureau and examiner.',
+  statements('REQUEST_QUOTAS', 'app/lib/portal/schema.ts'));

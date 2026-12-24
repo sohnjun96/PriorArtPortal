@@ -81,6 +81,8 @@
 .pp .pp-admin-badge:is([data-role=frontier],[data-role=active]) { background: #e3f6f0; border-color: transparent; color: #08775f; }
 
 .pp .pp-admin-limits { padding: var(--pad); margin-bottom: 28px; }
+.pp .pp-admin-limits .pp-meta dd { font-size: 20px; font-variant-numeric: tabular-nums; }
+.pp .pp-admin-limits > p { margin-top: 14px; font-size: 14px; word-break: keep-all; }
 .pp :is(.pp-admin-catalog,.pp-admin-limits) > .pp-head { margin-bottom: 18px; align-items: center; }
 .pp :is(.pp-admin-catalog,.pp-admin-limits) h2 { font-size: 21px; }
 .pp .pp-admin-catalog h2 small { margin-left: 8px; }

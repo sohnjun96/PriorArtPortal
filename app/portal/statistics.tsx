@@ -16,9 +16,8 @@ function Metrics({ stats: s }: { stats: Progress }) {
   </dl>;
 }
 
-export function OperationsSummary({ go }: { go: Go }) {
-  const { bureau, revision, discard, refresh, busy } = usePortal();
-  const { data, error } = useData<Progress>(bureau, '/stats/monthly?summary=1', revision);
+export function OperationsSummary({ go, data, error }: { go: Go; data?: Progress; error?: unknown }) {
+  const { bureau, discard, refresh, busy } = usePortal();
   if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)}
     <button onClick={() => { if (discard()) refresh(); }}>다시 시도</button></div>;
   if (!data) return <div role="status" className="pp-wait">운영 현황 불러오는 중</div>;

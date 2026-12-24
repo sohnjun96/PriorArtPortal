@@ -130,6 +130,9 @@ async function checkCatalog(admin, worker) {
   const frontier = client();
   await frontier('/auth/login','POST',{sampleRole:'frontier'});
   const policy = await admin(policyPath);
+  assert.equal(policy.bureauLimit, null);
+  assert.equal(policy.requestsPaused, false);
+  assert.equal(policy.maxCitations, 7);
   const [model, second] = policy.models;
   const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0,10);
   const current = {model,modelVersion:'GPT-test',version:'v2',description:'담당자용 설명',effectiveDate:today,content:'  샘플 검색 지시문\n두 번째 줄\n'};
@@ -141,9 +144,11 @@ async function checkCatalog(admin, worker) {
     [{...current,selected:true}, {...earlier,selected:true}], [{...current, selected:'false'}], [{...current, content:'a'.repeat(16001)}],
   ]) await admin(policyPath,'PUT',{...policy, prompts},400);
   const prompts = [scheduled, current, earlier, {...scheduled,model:second}, {...current,model:'Inactive'}];
-  const saved = await frontier(policyPath,'PUT',{...policy, prompts, inactiveModels:['Inactive']});
+  const saved = await frontier(policyPath,'PUT',{...policy, prompts, inactiveModels:['Inactive'], bureauLimit:2});
   assert.deepEqual(await admin(policyPath), saved);
-  const limits = await admin(policyPath,'PUT',{...policy, limit:8, version:saved.version});
+  const limits = await admin(policyPath,'PUT',{models:policy.models, limit:8, version:saved.version});
+  assert.equal(limits.bureauLimit, 2);
+  assert.equal(limits.maxCitations, 7);
   assert.deepEqual(await frontier(policyPath), limits);
   await frontier(policyPath,'PUT',saved,409);
   assert.deepEqual(limits.prompts, prompts);
@@ -155,7 +160,13 @@ async function checkCatalog(admin, worker) {
   const other = await submitRequest(examiner,'10-2024-8100002');
   assert.ok(other.jobs.every(j => !j.prompt));
   assert.deepEqual(mine.jobs.map(j => j.prompt),[current, undefined]);
-  await admin(policyPath,'PUT',{...limits,prompts:[]});
+  for (const path of ['/requests?includeDemo=1&overview=1', '/admin/deliveries/requests?overview=1']) {
+    const overview = await admin(path);
+    assert.deepEqual([overview.used, overview.bureauUsed, overview.bureauLimit], [1, 2, 2]);
+  }
+  const paused = await frontier(policyPath,'PUT',{...limits,requestsPaused:true,prompts:[]});
+  assert.equal((await admin('/admin/deliveries/requests?overview=1')).requestsPaused, true);
+  assert.equal((await admin('/requests?includeDemo=1')).requestsPaused, true);
   const all = await admin('/requests?includeDemo=1');
   assert.deepEqual([all.items.length,all.used,all.limit],[11,1,8]);
   assert.deepEqual(all.items.filter(r => !r.demo).map(r => r.requestId),[mine.requestId]);
@@ -235,6 +246,9 @@ async function checkCatalog(admin, worker) {
   assert.equal(latest.items[0].referenceTitle,'수정 문헌');
   assert.equal((await admin(references + '?q=' + encodeURIComponent('이전 문헌'))).total,0);
   assert.equal((await admin(cases + '?state=partial')).total,1);
+  // Claiming, delivering, revising and evaluating pre-existing jobs all work during a pause.
+  const open = await admin(policyPath,'PUT',{...paused,bureauLimit:null,requestsPaused:false});
+  assert.equal(open.bureauLimit, null);
   const withdrawn = await submitRequest(examiner,'10-2024-8100003');
   await examiner('/requests/' + withdrawn.requestId + '/cancel','POST',{});
   for (const path of ['/requests?limit=1', '/requests?overview=1&limit=1']) {
@@ -377,6 +391,10 @@ try {
   assert.equal((await admin('/stats/monthly?all=1')).requests, 0);
   assert.equal((await admin('/stats/monthly?detail=filters')).examiners.length, 0);
   console.log('Passed administrator-only deliveries, independent evaluation and report visibility, isolation and repeat import.');
+  // A policy saved before bureau quotas keeps its personal and delivery limits.
+  const legacy = { models:['chatgpt','claude'], limit:4, maxCitations:7, version:3 };
+  await db.prepare('INSERT INTO portal_policies(bureau,version,policy) VALUES(?,?,?)')
+    .bind('샘플', legacy.version, JSON.stringify(legacy)).run();
   await checkCatalog(admin,worker);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM portal_events WHERE detail LIKE '%샘플 검색 지시문%'").first()).n,0);
 } finally {

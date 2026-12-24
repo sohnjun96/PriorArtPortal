@@ -1,6 +1,7 @@
 import { validApplicationYear } from '@/app/lib/patent-number';
 import { conflict, day, id, integer, iso, object, PortalError, required, value } from './common';
 import { promptConflict, promptContentLimit } from './prompts';
+import { maxBureauLimit, maxExaminerLimit, pausedMessage, requestAvailability, type RequestQuota } from './quota';
 import { lookupApplication, lookupByteLimit } from './kipris';
 import { jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow, type Policy } from './store';
 
@@ -58,6 +59,15 @@ function withJobs(row: RequestRow, jobs: ReturnType<typeof jobView>[]) {
     evaluationState:evaluated === jobs.length ? 'complete' : evaluated ? 'partial' : delivered ? 'pending' : 'waiting' };
 }
 
+async function requestQuota(c:Ctx):Promise<RequestQuota> {
+  const [{ limit, bureauLimit, requestsPaused }, usage] = await Promise.all([
+    c.policy({ includeInactive:true }),
+    c.first<{used:number; bureauUsed:number}>(`SELECT count(*) FILTER (WHERE owner=?) AS used, count(*) AS bureauUsed
+      FROM portal_requests WHERE bureau=? AND cancelled IS NULL`, c.actor.id, c.workspace),
+  ]);
+  return { limit, bureauLimit, requestsPaused, used:usage?.used ?? 0, bureauUsed:usage?.bureauUsed ?? 0 };
+}
+
 export async function createRequest(c:Ctx) {
   c.allow(c.actor.bureau === c.bureau || c.admin);
   return c.once(async () => {
@@ -73,20 +83,24 @@ export async function createRequest(c:Ctx) {
       targets.every(number => selected.claims.some(claim => claim.number === number)), '조사 대상 청구항을 확인해 주세요.');
     const created = iso();
     const policy = await c.policy({ at: Date.parse(created) });
+    if (policy.requestsPaused) throw conflict(pausedMessage);
     const row = {id:id(),number:info.applicationNumber,title:info.title,created,claim_id:selected.claimSetId,
       cpc:JSON.stringify(info.cpc),version_label:selected.versionLabel,
       bureau:c.bureau,division:c.actor.division, reference_date:day(c.body.searchReferenceDate || info.applicationDate),
       notes:value(c.body.searchNotes,2000,true),targets:JSON.stringify(targets),cancelled:null};
+    // Check both quotas in the insert. The version guard also covers a pause during submission.
     const statements = [
       c.sql(`INSERT INTO portal_requests(id,owner,bureau,division,number,title,cpc,claim_id,claims,reference_date,notes,targets,policy,created)
         SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?
-        WHERE (SELECT COUNT(*) FROM portal_requests WHERE owner=? AND cancelled IS NULL) < ?
+        WHERE (SELECT COUNT(*) FROM portal_requests WHERE bureau=? AND owner=? AND cancelled IS NULL) < ?
+        AND (? IS NULL OR (SELECT COUNT(*) FROM portal_requests WHERE bureau=? AND cancelled IS NULL) < ?)
         AND coalesce((SELECT version FROM portal_policies WHERE bureau=?),0)=?
         AND EXISTS(SELECT 1 FROM portal_lookups WHERE id=? AND expires>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
         row.id,c.actor.id,c.bureau,row.division,row.number,row.title,row.cpc,row.claim_id,
         JSON.stringify({...selected,applicationNumber:info.applicationNumber,publicationNumber:info.publicationNumber,
           publicationDate:info.publicationDate,applicationDate:info.applicationDate}),row.reference_date,row.notes,row.targets,
-        JSON.stringify(policy),row.created,c.actor.id,policy.limit,c.bureau,policy.version,lookupId),
+        JSON.stringify(policy),row.created,c.bureau,c.actor.id,policy.limit,
+        policy.bureauLimit,c.bureau,policy.bureauLimit,c.bureau,policy.version,lookupId),
       c.guard(), c.event(row.id),
     ];
     const jobs = policy.models.map(model => {
@@ -99,9 +113,10 @@ export async function createRequest(c:Ctx) {
         leaseId:undefined,assignmentRevision:undefined,resultId:undefined,version:undefined,failureReason:undefined};
     });
     return {statements,response:withJobs(row,jobs)};
-  }).catch(error => {
+  }).catch(async error => {
     if (error instanceof PortalError && error.status === 409 && error.message.startsWith('작업 상태')) {
-      throw conflict('이미 의뢰한 청구범위이거나 신청 한도·운영 설정이 변경됐습니다. 목록과 잔여 건수를 확인해 주세요.');
+      const { reason } = requestAvailability(await requestQuota(c));
+      throw conflict(reason || '이미 의뢰한 청구범위이거나 운영 설정이 변경됐습니다. 의뢰 목록을 새로고침해 주세요.');
     }
     throw error;
   });
@@ -167,9 +182,8 @@ export async function requests(c:Ctx, requestId?:string) {
   if (requestId) return items[0];
   const nextCursor = rows.length>size ? page[size-1].created + page[size-1].id : undefined;
   const list = {items,nextCursor,...(overview && {counts:overview.counts,months:overview.months})};
-  if (c.demo) return list;
-  const total = await c.first<{used:number}>('SELECT COUNT(*) AS used FROM portal_requests WHERE owner=? AND cancelled IS NULL',c.actor.id);
-  return {...list,limit:(await c.policy()).limit,used:total?.used ?? 0};
+  if (c.demo && !overview) return list;
+  return {...list,...await requestQuota(c)};
 }
 
 export async function cancelRequest(c:Ctx, requestId:string) {
@@ -187,7 +201,8 @@ export async function policyEndpoint(c:Ctx) {
   const current = await c.policy({ includeInactive: true });
   if (c.method === 'GET') return current;
   // Older clients omit inactiveModels when saving limits. Only an explicit [] clears the list.
-  const {models, inactiveModels = current.inactiveModels ?? [], limit, maxCitations, version} = c.body;
+  const {models, inactiveModels = current.inactiveModels ?? [], limit, version,
+    bureauLimit = current.bureauLimit, requestsPaused = current.requestsPaused} = c.body;
   required(Array.isArray(models) && models.length>0 && models.length<=8, '활성 AI 종류는 1~8개로 지정해 주세요.');
   required(Array.isArray(inactiveModels), '비활성 AI 종류 목록을 확인해 주세요.');
   if (version !== current.version) throw conflict();
@@ -195,7 +210,10 @@ export async function policyEndpoint(c:Ctx) {
   required(names.every(m => typeof m==='string' && /^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,39}$/u.test(m) && m===m.trim()),
     'AI 종류 이름은 한글·영문·숫자 등으로 시작하는 40자 이내로 입력해 주세요.');
   required(new Set(names.map(m=>m.toLowerCase())).size===names.length, '이미 등록된 AI 종류 이름입니다.');
-  const next: Policy = {models,limit:integer(limit,1,10000),maxCitations:integer(maxCitations,1,10),version:current.version+1};
+  required(typeof requestsPaused === 'boolean', '의뢰 접수 상태를 확인해 주세요.');
+  const next: Policy = {models,limit:integer(limit,1,maxExaminerLimit),
+    bureauLimit:bureauLimit === null ? null : integer(bureauLimit,1,maxBureauLimit), requestsPaused,
+    maxCitations:current.maxCitations,version:current.version+1};
   if (inactiveModels.length) next.inactiveModels = inactiveModels;
   const entries = c.body.prompts === undefined ? (current.prompts ?? []).filter(p => names.includes(p.model)) : c.body.prompts;
   required(Array.isArray(entries), '프롬프트 목록을 확인해 주세요.');

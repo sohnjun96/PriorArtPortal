@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
 import { BureauPicker, call, dateText, Download, Empty, Heading, modelText, numberText, problem, ScopePicker, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
 
@@ -123,8 +124,8 @@ const tabs = [
 type Tab = typeof tabs[number][0];
 type Filters = { tab: Tab; q: string; month: string; stack: string[] };
 export const initialFilters: Filters = { tab: 'all', q: '', month: '', stack: [] };
-type Overview = {
-  items: RequestRow[]; used?: number; limit?: number; nextCursor?: string;
+type Overview = RequestQuota & {
+  items: RequestRow[]; nextCursor?: string;
   counts: Record<Tab, number>; months: string[];
 };
 
@@ -149,6 +150,7 @@ export function Requests({ go, actor, filters, setFilters }: {
   if (stack.length) query.set('cursor', stack.at(-1)!);
   const { data, previous, error } = useData<Overview>(bureau, dataPrefix + '/requests?' + query, revision);
   const summary = data ?? previous;
+  const availability = canRequest && summary ? requestAvailability(summary) : undefined;
   const months = new Set([...(summary?.months ?? []), ...(month ? [month] : [])]);
   const filter = (patch: Partial<Filters>) => setFilters({ ...filters, stack: [], q: search, ...patch });
   return <>
@@ -158,9 +160,12 @@ export function Requests({ go, actor, filters, setFilters }: {
         <button className="pp-request-refresh" onClick={refresh} aria-label="새로고침" title="새로고침" disabled={busy}>
           <AppIcon name="refresh" size={19} />
         </button>
-        {canRequest && summary?.limit !== undefined && summary.used !== undefined &&
-          <span className="pp-work-limit" title={'총 ' + summary.limit + '건'}>남은 의뢰 <strong>{Math.max(0, summary.limit - summary.used)}건</strong></span>}
-        {canRequest ? <button disabled={busy} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
+        {availability && summary && <span className="pp-work-limit" role="status"
+          title={'심사관별 한도 ' + summary.limit + '건 · 심사국 전체 ' + (summary.bureauLimit === null ? '제한 없음' : summary.bureauLimit + '건')}>
+          {availability.reason ? <span className="pp-admin-warning">{availability.reason}</span>
+            : <>남은 의뢰 <strong>{availability.remaining}건</strong></>}
+        </span>}
+        {canRequest ? <button disabled={busy || !data || !availability?.remaining} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
           <AppIcon name="plus" size={20} />새 의뢰
         </button> : <a className="pp-text" href={'/' + encodeURIComponent(actor.bureau) + '/portal'}>소속 심사국으로 이동</a>}
       </div>
