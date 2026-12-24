@@ -3,8 +3,6 @@
 .pp .pp-work-filters button { width: 48px; padding: 8px; }
 .pp .pp-request-tools { gap: 10px; }
 .pp .pp-request-tools .pp-primary { min-width: 126px; }
-.pp .pp-request-tools .pp-request-refresh { width: 42px; min-height: 42px; padding: 0; color: var(--pp-muted); border: none; background: transparent; }
-.pp .pp-request-tools .pp-request-refresh:hover:not(:disabled) { background: white; color: var(--pp-blue); }
 .pp .pp-work-limit { margin-right: 24px; color: var(--pp-muted); font-size: 15px; font-weight: 500; }
 .pp .pp-work-limit strong { margin-left: 6px; color: var(--pp-blue); font-variant-numeric: tabular-nums; font-size: 16px; }
 .pp .pp-requests, .pp .pp-work-list[data-requests=false] {
@@ -173,8 +171,6 @@
 @container (max-width: 680px) {
   .pp .pp-head:has(.pp-request-tools) { align-items: center; }
   .pp .pp-request-tools { gap: 6px; }
-  .pp .pp-request-tools:has(.pp-data-scope) { width: 100%; }
-  .pp .pp-request-tools .pp-data-scope { font-size: 14px; padding-inline: 8px; }
   .pp .pp-request-tools .pp-primary { min-width: 0; padding-inline: 12px; margin-left: auto; }
   .pp .pp-work-limit { margin-right: 4px; font-size: 14px; }
   .pp .pp-request-tabs { flex-wrap: wrap; }
@@ -189,8 +185,6 @@
   .pp .pp-request-search .app-icon { display: none; }
   .pp .pp-request-search .pp-chevron { right: 6px; }
   .pp .pp-request-tabs button, .pp .pp-request-tabs button:first-child { flex-direction: column; gap: 3px; font-size: 13px; padding-inline: 3px; }
-  .pp .pp-request-tools:has(.pp-data-scope) .pp-work-limit { order: 1; width: 100%; text-align: right; }
-  .pp .pp-request-tools .pp-request-refresh { width: 32px; }
 }
 @container (max-width: 620px) {
   .pp .pp-work-filters { width: 100%; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; }

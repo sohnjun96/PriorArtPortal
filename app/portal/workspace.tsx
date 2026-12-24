@@ -3,7 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import { NoticePanel } from './notice';
 import { Utilization, UtilizationSummary } from './utilization';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
-import { BureauPicker, call, dateText, Download, Empty, evaluationColumns, Heading, modelText, numberText, problem, RequestEvaluationCells, ScopePicker, Status, timeText, useData, usePortal } from './common';
+import { BureauPicker, call, dateText, Download, Empty, evaluationColumns, Heading, modelText, numberText, problem, RequestEvaluationCells, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
 
 function Pager({ stack, update, next }: { stack: string[]; update: (value: string[]) => void; next?: string }) {
@@ -19,7 +19,7 @@ type Action = (job: Job, op: 'claim' | 'release' | 'failure' | 'retry' | 'recall
 function CaseRow({ item, state, open, details, children }: {
   item: Case; state: string; open?: () => void; details?: () => void; children: ReactNode;
 }) {
-  const { busy, scope } = usePortal();
+  const { busy } = usePortal();
   const number = numberText(item.applicationNumber);
   const request = 'jobs' in item;
   return <tr className="pp-work-row" data-evaluated={request ? !!item.evaluation : undefined} data-clickable={!!open && !busy} onClick={event => {
@@ -31,9 +31,7 @@ function CaseRow({ item, state, open, details, children }: {
       ? <button className="pp-work-link" type="button" disabled={busy} onClick={details ?? open}
           aria-haspopup={details ? 'dialog' : undefined} title={details && '의뢰 상세'} aria-label={details && number + ' 상세 보기'}>{number}</button> : number}</th>
     <td className="pp-work-title">{request
-      ? <><span className="pp-request-title" title={item.title}>
-          {item.demo && scope !== 'demo' && <span className="pp-demo-label">데모</span>}{item.title}
-        </span><UtilizationSummary items={item.assessments} /></>
+      ? <><span className="pp-request-title" title={item.title}>{item.title}</span><UtilizationSummary items={item.assessments} /></>
       : <>{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}</>}</td>
     {request ? <td className="pp-work-date"><time dateTime={item.requestedAt} title={timeText(item.requestedAt)}>{dateText(item.requestedAt)}</time></td>
       : <td className="pp-work-summary">{modelText(item.model)}</td>}
@@ -95,7 +93,7 @@ function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go
   }
   return <dialog ref={dialog} aria-labelledby={label} className="pp-work-dialog pp-work-request" onCancel={close}>
     <div className="pp-head">
-      <h2 id={label}>{item.demo && <span className="pp-demo-label">데모</span>}{number}</h2>
+      <h2 id={label}>{number}</h2>
       <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
     </div>
     <h3>{item.title}</h3>
@@ -137,7 +135,7 @@ type Overview = RequestQuota & {
 export function Requests({ go, actor, filters, setFilters }: {
   go: Go; actor: Actor; filters: Filters; setFilters: (value: Filters) => void;
 }) {
-  const { busy, refresh, revision, bureau, scope, dataPrefix } = usePortal();
+  const { busy, refresh, revision, bureau } = usePortal();
   const canRequest = actor.bureau === bureau || actor.role === 'admin';
   const [selected, setSelected] = useState<RequestRow>();
   const { q, tab, month, stack } = filters;
@@ -148,12 +146,11 @@ export function Requests({ go, actor, filters, setFilters }: {
     return () => clearTimeout(timer);
   }, [search, q, filters, setFilters]);
   const query = new URLSearchParams({ overview: '1' });
-  if (scope === 'combined') query.set('includeDemo', '1');
   if (q.trim()) query.set('q', q.trim());
   if (month) query.set('month', month);
   if (tab !== 'all') query.set('status', tab);
   if (stack.length) query.set('cursor', stack.at(-1)!);
-  const { data, previous, error } = useData<Overview>(bureau, dataPrefix + '/requests?' + query, revision);
+  const { data, previous, error } = useData<Overview>(bureau, '/requests?' + query, revision);
   const summary = data ?? previous;
   const availability = canRequest && summary ? requestAvailability(summary) : undefined;
   const months = new Set([...(summary?.months ?? []), ...(month ? [month] : [])]);
@@ -162,10 +159,6 @@ export function Requests({ go, actor, filters, setFilters }: {
     <NoticePanel />
     <Heading title="내 의뢰">
       <div className="pp-row pp-request-tools">
-        {actor.role === 'admin' && <ScopePicker />}
-        <button className="pp-request-refresh" onClick={refresh} aria-label="새로고침" title="새로고침" disabled={busy}>
-          <AppIcon name="refresh" size={19} />
-        </button>
         {availability && summary && <span className="pp-work-limit" role="status"
           title={'심사관별 한도 ' + summary.limit + '건 · 심사국 전체 ' + (summary.bureauLimit === null ? '제한 없음' : summary.bureauLimit + '건')}>
           {availability.reason ? <span className="pp-admin-warning">{availability.reason}</span>

@@ -44,10 +44,9 @@ export default function Portal({ bureau }: { bureau: string }) {
     : view.page === 'deliver' ? view.job.bureau
     : view.page === 'requests' || view.page === 'lookup' || view.page === 'profile' ? bureau : target ?? bureau;
   const [filters, setFilters] = useState(initialFilters);
-  const [chosenScope, chooseScope] = useState<DataScope>('combined');
-  const setScope = (scope: DataScope) => { chooseScope(scope); setFilters(initialFilters); };
-  const scope = actor?.role === 'admin' ? chosenScope : 'real';
-  const demo = view.page === 'read' ? view.demo : ['requests','stats','cases','literature'].includes(view.page) && scope === 'demo';
+  const [chosenScope, setScope] = useState<DataScope>('combined');
+  const scope = actor?.role === 'admin' && ['stats', 'cases', 'literature'].includes(view.page) ? chosenScope : 'real';
+  const demo = view.page === 'read' ? view.demo : scope === 'demo';
   const dataPrefix = actor?.role === 'admin' && demo ? '/admin/deliveries' : '';
   useEffect(() => {
     if (destination) window.location.replace(destination);
@@ -118,6 +117,7 @@ export default function Portal({ bureau }: { bureau: string }) {
     if (next === null) throw new Error('소속 심사국을 확인해 주세요.');
     if (next) return window.location.replace(next);
     setScope('combined');
+    setFilters(initialFilters);
     setSelectedBureau(bureau);
     go(defaultView(me));
     reload();
@@ -137,7 +137,6 @@ export default function Portal({ bureau }: { bureau: string }) {
   } else {
     switch (view.page) {
       case 'lookup': page = <NewRequest close={() => go({ page: 'requests' })} onCreated={() => {
-        if (scope === 'demo') setScope('combined');
         setFilters(initialFilters);
         go({ page: 'requests' });
       }} />; break;
@@ -153,7 +152,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'literature': page = target && <AdminRecords key={view.page + scope} section={view.page} admin={actor.role === 'admin'} />; break;
       case 'keys': page = target && <Accounts key={target} />; break;
       case 'profile': page = <Profile actor={actor} />; break;
-      default: page = <Requests key={scope + actor.id} go={go} actor={actor} filters={filters} setFilters={setFilters} />;
+      default: page = <Requests key={actor.id} go={go} actor={actor} filters={filters} setFilters={setFilters} />;
     }
   }
   return <PortalContext.Provider value={{ bureau: activeBureau, bureaus, selectBureau,
