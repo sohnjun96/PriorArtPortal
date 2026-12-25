@@ -8,9 +8,9 @@ import { XMLParser } from 'fast-xml-parser';
 
 const live = process.argv.includes('--live');
 const historyOnly = process.argv.includes('--history-only');
-const recovery = process.argv.includes('--recovery=body') ? 'body' : process.argv.includes('--recovery=references') ? 'references' : '';
+const recovery = ['body','references','legacy'].find(name=>process.argv.includes('--recovery='+name)) || '';
 const bureau = '샘플', number = recovery==='body' ? '1020220029540' : recovery==='references' ? '1020250048312'
-  : historyOnly ? '1020240008919' : '1020200093844';
+  : historyOnly || recovery==='legacy' ? '1020240008919' : '1020200093844';
 const first = '952025071682793', last = '952026056648249';
 const sampleDocs = ['US20090178295','US20110203131','WO2018015214'];
 const dates = ['2025-07-01','2026-01-05','2026-11-01','2025-07-29'];
@@ -25,6 +25,24 @@ const cache = new Map(), models = new Map();
 let pdfFallback=false;
 let recoveredPdf;
 const env = process.env;
+
+// Retain the form of publication numbers for troubleshooting, never their values.
+// Only fixed publication descriptors and punctuation may appear in the build log.
+function numberShape(raw) {
+  const tokens=raw.normalize('NFKC').replace(/\s+/gu,'').match(/대한민국|한국|미국|일본|유럽|프랑스|중국|독일|영국|국제|특개|평성|소화|공고|공개|등록|실용신안|공보|명세서|특허|출원|문헌|인용|발명|고안|첨부|붙임|제|호|부|평|소|[A-Za-z]+|\d+|./gu) || [];
+  return tokens.map(token=>{
+    if (/^\d+$/.test(token)) return (token.length>1 && token[0]==='0' ? '0' : '')+'#'.repeat(token.length);
+    if (/^[A-Za-z]+$/.test(token)) return /^(?:KR|US|JP|WO|DE|FR|UK|GB|EP|CN|JPS|JPH|[ABCUSHTY])$/.test(token) ? token : '_';
+    return token.length>1 || /^[제호부평소().,:：/-]$/.test(token) ? token : '_';
+  }).join('').replace(/_+/g,'_').slice(0,480);
+}
+
+function legacyTrace(s) {
+  const years=[...s.attachments.matchAll(/((?:18|19|20)\d\d)\s*[.년/-]\s*\d{1,2}\s*[.월/-]/g)].map(m=>Number(m[1]));
+  const definitions=[...s.reasons.matchAll(/인용\s*(?:발명|문헌|고안|자료)\s*(?:제\s*)?\d+\s*[:：.-][^\n]{1,65}/gu)];
+  log('legacy notice',JSON.stringify({earliestDecade:years.length ? Math.floor(Math.min(...years)/10)*10 : null,
+    attachments:numberShape(s.attachments.slice(0,800)),definitions:definitions.slice(0,8).map(m=>numberShape(m[0]))}));
+}
 
 function printedNumbers(text) {
   const compact=text.toUpperCase().replace(/[\s,/.-]/g,'');
@@ -89,6 +107,17 @@ function offline(op, body) {
   if (op===books[0]) return xml('<item><biblioSummaryInfo>' + application +
     '<openNumber>1020220014141</openNumber><openDate>20220204</openDate></biblioSummaryInfo><legalStatusInfo><documentName>출원서</documentName></legalStatusInfo></item>');
   if (recovery==='body' && op!=='bibliographicInfo') return xml('');
+  if (recovery==='legacy') {
+    const old=['미국 특허공보 US 00123456','일본 공개특허공보 특개소58-123456호'];
+    const fields={
+      bibliographicInfo:'<sendDate>20260623</sendDate>',
+      rejectDecisionInfo:'<rejectionContentDetail>'+old.map((v,i)=>'인용발명 '+(i+1)+' : '+v).join('\n')+
+        '\n인용발명 1 및 2로부터 쉽게 발명할 수 있습니다.</rejectionContentDetail><attachmentfileContent>'+
+        old.map((v,i)=>'첨부 '+(i+1)+' '+v+' 1부.').join('\n')+'</attachmentfileContent>',
+      examineResultInfo:'<refusalLawTabularstatement>제29조 제2항</refusalLawTabularstatement>',additionRejectInfo:'',
+    };
+    return xml('<'+op+'>'+application+'<sendNumber>'+last+'</sendNumber>'+fields[op]+'</'+op+'>');
+  }
   if (recovery==='references') {
     const paper='Park, J., Sample Journal 5(2): p. 1-9 (2020.03.01.)';
     const fields={
@@ -445,6 +474,10 @@ async function run(sandbox) {
   if (recovery) {
     assert.ok(sources.length);
     const s=sources.at(-1);
+    if (recovery==='legacy') {
+      log('history and dispatch lookup succeeded',sources.length);
+      sources.forEach(legacyTrace);
+    }
     log('source lengths',s.laws.length,s.reasons.length,s.attachments.length);
     if (live) await checkPdf(s.event.sendNumber);
   } else for (const s of sources) {
@@ -470,7 +503,8 @@ async function run(sandbox) {
   for (const [i,job] of req.jobs.entries()) {
     const base='/jobs/'+job.jobId;
     const {leaseId}=await worker(base+'/claim','POST',{});
-    const delivery=payload(job,i || recovery==='references' ? [] : delivered);
+    const delivery=payload(job,i || recovery==='references' ? [] :
+      recovery==='legacy' ? live ? [] : ['US123456A','JPS58123456A'] : delivered);
     await worker(base+'/results','POST',{leaseId,payload:delivery});
   }
   const setDay=async requested=>{
@@ -482,7 +516,8 @@ async function run(sandbox) {
   };
   if (recovery) {
     const latest=sources.at(-1);
-    const day=new Date(Date.parse(latest.event.date)-86400000).toISOString().slice(0,10);
+    const start=recovery==='legacy' ? sources[0] : latest;
+    const day=new Date(Date.parse(start.event.date)-86400000).toISOString().slice(0,10);
     await setDay(day);
     let references;
     for (const mode of ['after','latest']) {
@@ -490,7 +525,12 @@ async function run(sandbox) {
       const n=a.notices[0];
       log('recovery',recovery,mode,a.grade,n.method,n.findings.map(f=>f.kind).join(','),n.inventiveStep);
       if (a.grade==='review') log('reason category',reviewCategory(a.reason));
-      assert.equal(n.event.sendNumber,latest.event.sendNumber);
+      assert.equal(n.event.sendNumber,(mode==='after' ? start : latest).event.sendNumber);
+      if (recovery==='legacy') {
+        log('legacy analysis',mode,n.findings.map(f=>numberShape(f.key)).join(','),a.total);
+        assert.deepEqual(await examiner(path+mode),{assessment:a,stale:false});
+        if (!live) assert.deepEqual([a.grade,a.total,a.matched],['full',2,2]);
+      }
       if (recovery==='body' && !latest.reasons && !recoveredPdf) {
         assert.equal(a.grade,'awaiting');
         assert.equal(a.novelty,null);
