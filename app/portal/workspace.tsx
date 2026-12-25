@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { NoticePanel } from './notice';
-import { Utilization, UtilizationSummary } from './utilization';
+import { UtilizationSummary } from './utilization';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
 import { BureauPicker, call, dateText, Download, Empty, evaluationColumns, Heading, modelText, numberText, problem, RequestEvaluationCells, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
@@ -111,7 +111,6 @@ function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go
         <dt>납품</dt><dd>{item.jobs.filter(job => job.resultId).length} / {item.jobs.length}건</dd>
       </>}
     </dl>
-    {item.jobs.some(job => job.resultId) && <Utilization item={item} />}
     {item.jobs.map(job => <div className="pp-work-model" key={job.jobId}>
       <strong>{modelText(job.model)}</strong><Status state={job.evaluated ? 'evaluated' : job.state} />
       {job.resultId && <button className={job.evaluated ? 'pp-small' : 'pp-primary pp-small'} disabled={busy}

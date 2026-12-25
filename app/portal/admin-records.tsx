@@ -1,13 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { AdminCase, AdminReference, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
-import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalContext, problem, RequestEvaluationCells, ScopePicker, Status, timeText, useData, usePortal } from './common';
+import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalContext, problem, RequestEvaluationCells, ScopePicker, Status, useData, usePortal } from './common';
 import { ReportDocument } from './report-reader';
 import { Utilization, UtilizationSummary } from './utilization';
 import type { Evaluation, Result } from './types';
 
 type Section = 'cases' | 'literature';
-type Report = RecordOwner & Pick<RecordJob, 'jobId' | 'version' | 'model' | 'author' | 'modelVersion' | 'promptVersion'> & { rank?: number };
+type Report = RecordOwner & Pick<RecordJob, 'jobId' | 'version' | 'model'> & { rank?: number };
 type Open = (report: Report) => void;
 
 const names = { cases: '의뢰 목록', literature: 'AI 선행기술 목록' };
@@ -26,8 +26,6 @@ const states = {
   literature: { waiting:'평가 대기', evaluated:'평가 완료', cited:'인용', uncited:'미인용', undecided:'인용 미확정' },
 };
 const citedText = (cited: number | boolean | null) => cited == null ? '미확정' : cited ? '인용' : '미인용';
-const versions = (job: Pick<RecordJob, 'modelVersion' | 'promptVersion'>) =>
-  [job.modelVersion, job.promptVersion && '프롬프트 ' + job.promptVersion].filter(Boolean).join(' · ');
 const owner = (item: RecordOwner) => [!item.demo && item.bureau, item.division, item.examiner].filter(Boolean).join(' · ');
 const dateText = (item: RecordOwner) => requestDate.format(new Date(item.requestedAt)).replace(/\. /g, '.').replace(/\.$/, '');
 
@@ -80,11 +78,7 @@ function ReportDetails({ report }: { report: Report }) {
             {selected && <strong>{rating ? citedText(rating.cited) + ' · ' + rating.score + '점' : '평가 대기'}</strong>}
           </div>
           <div className="pp-record-scroll" key={rank}>
-            <div className="pp-record-source">
-              <strong>{report.title}</strong>
-              <span>의뢰일 {dateText(report)} · 심사관 {owner(report)}</span>
-              {(report.author || versions(report)) && <span>{[report.author && 'AI 담당자 ' + report.author, versions(report)].filter(Boolean).join(' · ')}</span>}
-            </div>
+            <h3 className="pp-record-source">{report.title}</h3>
             <ReportDocument result={result.data} citation={selected} />
             {!payload.citations.length && <p className="pp-record-note">선행기술 0건{payload.shortfallReason && ' · ' + payload.shortfallReason}</p>}
             {review?.comment && <p className="pp-record-note"><b>평가 의견</b> {review.comment}</p>}
@@ -98,31 +92,33 @@ function CaseDetails({ item, open }: { item: AdminCase; open: Open }) {
     <h3>{item.title}</h3>
     <dl>
       <dt>심사관</dt><dd>{owner(item)}</dd>
-      <dt>의뢰 일시</dt><dd>{timeText(item.requestedAt)}</dd>
+      <dt>의뢰일</dt><dd>{dateText(item)}</dd>
       {!!item.cpc.length && <><dt>CPC</dt><dd>{item.cpc.join(', ')}</dd></>}
       <dt>검색 기준일</dt><dd>{item.referenceDate}</dd>
       <dt>청구범위</dt><dd>{[item.versionLabel, item.targets.length ? '제' + item.targets.join(', ') + '항' : '전체 청구항'].filter(Boolean).join(' · ')}</dd>
       {!!item.notes && <><dt>요청사항</dt><dd>{item.notes}</dd></>}
     </dl>
+    <h3>AI 검색 결과</h3>
+    <table className="pp-case-jobs" aria-label="AI 검색 결과">
+      <thead><tr>
+        <th scope="col">AI 모델</th>
+        {evaluationColumns.map(column => <th key={column} scope="col">{column}</th>)}
+        <th scope="col"><span className="ui-sr-only">보기</span></th>
+      </tr></thead>
+      <tbody>{item.jobs.map(job => {
+        const show = job.deliveredAt ? () => open({ ...item, ...job }) : undefined;
+        const model = modelText(job.model);
+        return <tr key={job.jobId} onClick={show}>
+          <th scope="row">{show
+            ? <button type="button">{model}<span className="ui-sr-only"> 결과 보기</span></button>
+            : model}</th>
+          {job.evaluated ? <RequestEvaluationCells evaluation={job} />
+            : <td colSpan={2}>{show ? '평가 대기' : <Status state={job.state} />}</td>}
+          <td>{show && <span className="pp-chevron pp-chevron-right" aria-hidden="true" />}</td>
+        </tr>;
+      })}</tbody>
+    </table>
     {!!item.delivered && <Utilization item={item} />}
-    <div className="pp-head">
-      <h3>AI 검색 결과</h3>
-      {item.jobs.length > 1 && <small>납품 {item.delivered} / {item.jobs.length} · 평가 {item.evaluated} / {item.jobs.length}</small>}
-    </div>
-    {item.jobs.map(job => <div className="pp-case-job" key={job.jobId}>
-      <div>
-        <div className="pp-row"><strong>{modelText(job.model)}</strong>
-          <Status state={job.evaluated ? 'evaluated' : job.state === 'delivered' ? 'waiting' : job.state} />
-        </div>
-        {versions(job) && <small>{versions(job)}</small>}
-        {(job.author || job.deliveredAt) && <small>{[job.author && 'AI 담당자 ' + job.author,
-          job.deliveredAt && timeText(job.deliveredAt)].filter(Boolean).join(' · ')}</small>}
-        {job.deliveredAt && <span>문헌 {job.documents}건
-          {!!job.evaluated && <> · 인용 {job.cited}건{job.avgScore != null && ' · 평균 ' + job.avgScore.toFixed(2) + '점'}</>}
-        </span>}
-      </div>
-      {job.deliveredAt && <button className="pp-small" onClick={() => open({ ...item, ...job })}>결과 보기</button>}
-    </div>)}
   </div>;
 }
 
@@ -299,7 +295,8 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
         </footer>
       </form>
     </RecordDialog>}
-    {detail && <RecordDialog size={report ? 'report' : 'case'} close={closeDetails}
+    {/* A non-cancelable native dismissal must not close the case dialog when returning from a report. */}
+    {detail && <RecordDialog key={report ? 'report' : 'case'} size={report ? 'report' : 'case'} close={closeDetails}
       back={report && selected ? () => open(undefined) : undefined}
       title={<>{detail.demo && <span className="pp-demo-label">데모</span>}{numberText(detail.applicationNumber)}
         {report ? ' · ' + modelText(report.model) : selected && <Status state={selected.state} />}</>}>

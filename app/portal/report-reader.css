@@ -18,7 +18,6 @@
 .pp .pp-reader-session > :is(section,.pp-wait,.pp-alert) { grid-column: 1/-1; min-width: 0; margin-top: 26px; }
 .pp .pp-reader-tools { grid-area: 1 / 2; gap: 8px; justify-content: end; }
 .pp .pp-reader-tools:empty { display: none; }
-.pp .pp-reader-tools .pp-download { padding-inline: 16px; }
 .pp .pp-reader-tools :is(select,.pp-small) { min-height: 46px; }
 .pp .pp-reader-tabs { grid-column: 1/-1; gap: 0 23px; min-width: 0; margin: 12px 0 -4px; border-bottom: 1px solid var(--pp-line); }
 .pp .pp-reader-tabs button {
@@ -149,15 +148,9 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
 .pp .pp-reader-dialog footer .pp-row { gap: 8px; }
 .pp .pp-reader-dialog footer .pp-row:last-child { margin-left: auto; }
 .pp .pp-reader-dialog footer .pp-primary { min-width: 92px; }
-.pp .pp-work-dialog.pp-reader-dialog:has(.pp-reader-files) { width: min(640px, 100vw - 48px); }
-.pp .pp-reader-files { padding: 6px 26px; }
-.pp .pp-reader-files > div { display: flex; justify-content: space-between; align-items: center; padding-block: 14px; gap: 12px; }
-.pp .pp-reader-files .pp-row { justify-content: flex-start; }
-.pp .pp-reader-files > div + div { border-top: 1px solid var(--pp-soft); }
-.pp .pp-reader-files button { flex-shrink: 0; }
 .pp .pp-reader-paper { min-width: 0; padding: 20px 31px 0; }
-.pp .pp-reader-paper > .pp-head:not(:has(button,a)) { display: none; }
-.pp .pp-reader-paper > header + .pp-head { margin-top: 10px; }
+.pp .pp-reader-paper > .pp-text { margin-top: 10px; }
+.pp .pp-reader-paper > .notice-markdown:first-child { margin-top: 0; }
 .pp .pp-reader-paper > header h2.pp-reader-reference { font-size: 17px; font-weight: 400; line-height: 1.75; letter-spacing: -.01em; }
 .pp .pp-reader-paper > header p { margin-top: 8px; font-size: 15px; }
 .pp .pp-reader-paper > :is(.notice-markdown,.pp-reader-facts) { margin-top: 18px; padding: 20px 24px; background: var(--pp-light); border-radius: 12px; }
@@ -197,7 +190,7 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-tabs { gap: 0 14px; margin-top: 6px; }
   .pp .pp-reader-tabs button { min-height: 46px; font-size: 15px; }
   .pp .pp-reader-tools { margin-top: 16px; justify-content: flex-start; gap: 6px; }
-  .pp .pp-reader-tools :is(button.pp-small,button.pp-download,select) { font-size: 14px; min-height: 42px; padding: 8px 12px; }
+  .pp .pp-reader-tools :is(button.pp-small,select) { font-size: 14px; min-height: 42px; padding: 8px 12px; }
   .pp .pp-reader-overall { padding-block: 16px; }
   .pp .pp-reader-session > section, .pp .pp-reader-session .pp-reader-overall + .pp-reader-references { margin-top: 16px; }
   .pp .pp-reader-session > section > .pp-head { gap: 8px; }
@@ -211,7 +204,6 @@ body:has(.pp-reader-dialog[open]) { overflow: hidden; }
   .pp .pp-reader-footer .pp-reader-comment textarea { font-size: 16px; }
   .pp dialog.pp-work-dialog.pp-reader-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 32px); }
   .pp .pp-reader-dialog > header, .pp .pp-reader-dialog footer { padding: 12px 14px; }
-  .pp .pp-reader-files { padding-inline: 14px; }
   .pp .pp-reader-paper { padding: 16px 14px 4px; }
   .pp .pp-reader-paper > :is(.notice-markdown,.pp-reader-facts) { padding: 16px; }
 }
