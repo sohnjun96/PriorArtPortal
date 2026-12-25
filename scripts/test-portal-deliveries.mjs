@@ -434,6 +434,20 @@ async function checkCatalog(admin, worker) {
     citations:[{rank:1,kind:'npl',title:'이전 문헌'}]};
   const receipt = await worker(path + '/results','POST',{leaseId,payload});
   assert.equal((await admin(references)).items[0].referenceTitle,'이전 문헌');
+  // Keep the work visible even when the requester or the PC key owner is the administrator.
+  for (const list of [cases, references]) {
+    const visible = await frontier(list);
+    const full = await admin(list);
+    assert.equal(visible.total, full.total);
+    assert.ok(full.items.some(row => row.examiner === 'sample-admin'));
+    assert.equal(visible.items.find(row => row.requestId === mine.requestId).examiner, '');
+    assert.ok(!JSON.stringify(visible).includes('sample-admin'));
+    assert.deepEqual((await frontier(list + '?detail=filters')).examiners, list === cases ? ['sample-examiner'] : []);
+    assert.equal((await frontier(list + '?examiner=sample-admin')).total, 0);
+    assert.equal((await frontier(list + '?q=sample-admin')).total, 0);
+  }
+  assert.equal((await frontier(references)).items[0].author, '');
+  assert.equal((await admin(references)).items[0].author, 'sample-admin');
   const assessed = (await frontier(utilize,'POST',{example:'sequence'})).assessment;
   assert.equal(assessed.grade,'partial');
   assert.equal(assessed.outstanding,1);

@@ -27,10 +27,13 @@ export type AdminReference = RecordOwner & {
 export type RecordOptions = { months:string[]; divisions:string[]; examiners:string[]; models:string[] };
 export type RecordPage<T> = { items:T[]; page:number; total:number; pages:number };
 
-const owner = 'coalesce(l.login_id,r.owner)';
-const author = "coalesce(u.login_id,j.assignee,'')";
-const common = `r.id AS requestId,r.number AS applicationNumber,r.title,r.bureau,r.division,
-  ${owner} AS examiner,r.created AS requestedAt`;
+// Mask the identity before searching or filtering so the underlying work stays accessible.
+function accountNameSql(c:Ctx, id:'r.owner' | 'j.assignee') {
+  const login = id === 'r.owner' ? 'l.login_id' : 'u.login_id';
+  const name = `coalesce(${login},${id},'')`;
+  return c.admin ? name : `CASE WHEN EXISTS(SELECT 1 FROM portal_users p WHERE p.id=${id} AND p.is_admin=1)
+    THEN '' ELSE ${name} END`;
+}
 const size = 25;
 const caseStates = ['pending','in_progress','failed','partial','waiting','rating','evaluated','cancelled'];
 const caseStatus = `CASE
@@ -42,6 +45,7 @@ const caseStatus = `CASE
   WHEN sum(j.state='failed')>0 THEN 'failed' ELSE 'pending' END`;
 
 async function choices(c:Ctx, scope:string, args:string[], month:string, division:string, literature:boolean):Promise<RecordOptions> {
+  const owner = accountNameSql(c,'r.owner');
   const base = ' FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id' +
     (literature ? ' JOIN portal_citations a ON a.result_id=j.result_id' : '') +
     ' LEFT JOIN portal_org_logins l ON l.user_id=r.owner WHERE ' + scope;
@@ -56,7 +60,7 @@ async function choices(c:Ctx, scope:string, args:string[], month:string, divisio
     c.sql('SELECT DISTINCT j.model AS item' + byDivision + ' ORDER BY item COLLATE NOCASE', ...selectedArgs),
   ]);
   const [months, divisions, examiners, models] = lists.map(list => list.results.map(row => row.item));
-  return { months, divisions, examiners, models };
+  return { months, divisions, examiners:examiners.filter(Boolean), models };
 }
 
 export async function adminRecords(c:Ctx, literature:boolean) {
@@ -64,6 +68,10 @@ export async function adminRecords(c:Ctx, literature:boolean) {
   const { filters, args, month, division } = reportScope(c);
   if (literature) filters.push('r.cancelled IS NULL');
   if (c.query.get('detail') === 'filters') return choices(c, filters.join(' AND '), args, month, division, literature);
+  const owner = accountNameSql(c,'r.owner');
+  const author = accountNameSql(c,'j.assignee');
+  const common = `r.id AS requestId,r.number AS applicationNumber,r.title,r.bureau,r.division,
+    ${owner} AS examiner,r.created AS requestedAt`;
   const page = integer(Number(c.query.get('page') || 1),1,1_000_000);
   const offset = (page-1)*size;
   const model = value(c.query.get('model'),40,true);

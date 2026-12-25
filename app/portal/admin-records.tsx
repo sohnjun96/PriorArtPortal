@@ -158,7 +158,7 @@ function RecordTable({ section, items, select, open }: {
                 : <small>비특허</small>}
             </th>
           </>}
-          <td className="pp-record-owner"><span title={owner(item)}>{item.examiner}</span></td>
+          <td className="pp-record-owner"><span title={owner(item)}>{item.examiner || '—'}</span></td>
           <td className="pp-record-meta">{isCase ? dateText(item) : modelText(item.model)}</td>
           {isCase ? <>
             <RequestEvaluationCells evaluation={evaluation} />

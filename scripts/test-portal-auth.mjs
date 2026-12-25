@@ -158,6 +158,9 @@ try {
   const roster = (await api(admin, 'GET', '/admin/users')).items;
   assert.equal(roster.length, demoUsers + 1);
   assert.equal(roster.find(row => row.id === user.id).loginId, normalized.loginId);
+  assert.ok(roster.some(row => row.id === 'sample-admin'));
+  assert.deepEqual((await api(frontier, 'GET', '/admin/users')).items, roster.filter(row => row.role !== 'admin'));
+  await assert.rejects(() => api(frontier, 'PUT', '/admin/users/sample-admin/profile', alternate), bad(404));
 
   // An existing personal code may link one legacy account exactly once.
   const oldId = crypto.randomUUID();
@@ -187,6 +190,8 @@ try {
   await assert.rejects(() => api(admin, 'PUT', '/admin/users/sample-examiner/profile', alternate), bad(403));
   const reassigned = await api(frontier, 'PUT', profileUrl, { ...alternate, role: 'admin', loginId: 'changed' });
   assert.deepEqual({ ...reassigned, via: 'session' }, { ...user, ...alternate });
+  assert.deepEqual((await api(frontier, 'GET', '/admin/users?includeDisabled=1')).items.find(row => row.id === user.id), reassigned);
+  assert.deepEqual(await api(await login({ ...normalized, ...alternate }), 'GET', '/me'), { ...user, ...alternate });
   assert.deepEqual(await api(member, 'GET', '/me'), { ...user, ...alternate });
   assert.deepEqual(await db.prepare("SELECT actor_id,target_id FROM portal_auth_events WHERE action='user.profile'").first(),
     { actor_id: 'sample-frontier', target_id: user.id });
@@ -304,7 +309,8 @@ try {
   assert.deepEqual(outside.frontierBureaus, []);
   await assert.rejects(() => api(frontier, 'DELETE', secondPath), bad(403));
   await api(admin, 'DELETE', secondPath + '/frontier');
-  for (const target of ['sample-admin', 'sample-examiner', 'sample-frontier', migrated.id]) {
+  await assert.rejects(() => api(frontier, 'DELETE', '/admin/users/sample-admin'), bad(404));
+  for (const target of ['sample-examiner', 'sample-frontier', migrated.id]) {
     await assert.rejects(() => api(frontier, 'DELETE', '/admin/users/' + target), bad(403));
   }
   await assert.rejects(() => api(linked, 'DELETE', '/admin/users/' + migrated.id), bad(403));
@@ -325,10 +331,14 @@ try {
     await db.prepare('INSERT INTO portal_users (id,bureau,division,is_admin,disabled_at,created_at) VALUES (?,?,?,?,?,?)')
       .bind(target, bureau, profile.division, isAdmin, stopped.disabledAt, common.iso()).run();
     await assert.rejects(() => api(admin, 'POST', '/admin/users/' + target + '/restore', stamp), bad(status));
-    await assert.rejects(() => api(frontier, 'POST', '/admin/users/' + target + '/restore', stamp), bad(status));
+    await assert.rejects(() => api(frontier, 'POST', '/admin/users/' + target + '/restore', stamp), bad(isAdmin ? 404 : status));
   }
-  assert(!(await api(admin, 'GET', allUsers)).items.some(row => row.id === 'out-of-scope'));
-  assert(!(await api(frontier, 'GET', allUsers)).items.some(row => row.id === 'out-of-scope'));
+  const adminDirectory = (await api(admin, 'GET', allUsers)).items;
+  assert(!adminDirectory.some(row => row.id === 'out-of-scope'));
+  assert.ok(adminDirectory.some(row => row.id === 'protected' && row.disabledAt));
+  for (const viewer of [frontier, linked]) {
+    assert.deepEqual((await api(viewer, 'GET', allUsers)).items, adminDirectory.filter(row => row.role !== 'admin'));
+  }
   await db.prepare("UPDATE portal_users SET disabled_at=NULL WHERE id='out-of-scope'").run();
   await assert.rejects(() => api(frontier, 'DELETE', '/admin/users/out-of-scope'), bad(404));
   await assert.rejects(() => api(admin, 'POST', '/admin/users/sample-examiner/restore', stamp), bad(403));

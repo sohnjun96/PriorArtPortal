@@ -459,7 +459,8 @@ async function changeAccountStatus(db: D1Database, bureau: string, actor: Actor,
 async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: string, request: Request, body: Record<string, unknown>) {
   const admin = actor.role === 'admin';
   if (actor.via !== 'session' || !managedBureaus(actor).includes(bureau)) throw forbidden();
-  const scope = admin && !sample(bureau) ? 'u.bureau<>?' : 'u.bureau=?';
+  // Apply the same visibility rule to the directory and individual account lookups.
+  const scope = admin ? (sample(bureau) ? 'u.bureau=?' : 'u.bureau<>?') : 'u.bureau=? AND u.is_admin=0';
   const home = admin ? SAMPLE_BUREAU : bureau;
   const method = request.method;
   if (path === '/admin/users' && method === 'GET') {

@@ -21,8 +21,8 @@ function OrganizationDialog({ user, orgs, admin, close }: AccountDialogProps) {
   return <AdminDialog title="소속 수정" changed={changed} close={close} action={{
     label: '소속 저장', disabled: !changed || !divisions.includes(division),
     submit: () => call(bureau, '/admin/users/' + encodeURIComponent(user.id) + '/profile', 'PUT', { bureau: home, division }),
-    success: '소속을 변경했습니다.',
-    confirm: home !== user.bureau ? accountLabel(user) + '의 소속을 ' + home + ' · ' + division + '로 변경할까요?' : undefined,
+    success: accountName(user) + '의 새 소속은 ' + home + ' ' + division + '입니다.',
+    confirm: home !== user.bureau ? accountLabel(user) + '의 소속을 변경할까요?\n새 소속 · ' + home + ' · ' + division : undefined,
   }}>
     <div className="pp-admin-identity"><strong>{accountName(user)}</strong><span>현재 소속 · {user.bureau} · {user.division}</span></div>
     {admin && <label>심사국<select data-initial="" disabled={busy} value={home} onChange={e => {
@@ -40,8 +40,8 @@ function OrganizationDialog({ user, orgs, admin, close }: AccountDialogProps) {
   </AdminDialog>;
 }
 
-function Permissions({ user, orgs, admin, close }: AccountDialogProps) {
-  const { bureau, busy } = usePortal();
+function Permissions({ user, orgs, admin, close, editOrganization }: AccountDialogProps & { editOrganization: () => void }) {
+  const { bureau, busy, discard } = usePortal();
   const path = '/admin/users/' + encodeURIComponent(user.id);
   const account = accountLabel(user);
   const [frontier, setFrontier] = useState(user.role === 'frontier');
@@ -58,8 +58,13 @@ function Permissions({ user, orgs, admin, close }: AccountDialogProps) {
   const suspend = {
     label: '계정 중지', danger: true, submit: () => call(bureau, path, 'DELETE'), success: '계정을 중지했습니다.',
   };
+  const identity = <div className="pp-admin-identity">
+    <strong>{accountName(user)}</strong><span>{user.bureau} · {user.division}</span>
+    {user.loginId && <button type="button" className="pp-small" disabled={busy} aria-haspopup="dialog"
+      onClick={() => { if (discard()) editOrganization(); }}>소속 수정</button>}
+  </div>;
   if (!admin) return <AdminDialog title="심사관 계정 관리" changed={false} close={close} action={suspend}>
-    <div className="pp-admin-identity"><strong>{account}</strong></div>
+    {identity}
     <p>이 심사관의 계정을 중지할까요? 모든 기기에서 로그아웃되며 다시 활성화할 때까지 로그인할 수 없습니다.</p>
   </AdminDialog>;
   const warning = removed.length ? removed.join(', ') + ' 담당 권한이 회수되고 해당 심사국의 API 키가 폐기됩니다.' : '';
@@ -74,9 +79,7 @@ function Permissions({ user, orgs, admin, close }: AccountDialogProps) {
       ...suspend,
       confirm: account + '\n모든 기기에서 로그아웃되고 담당 권한과 API 키가 모두 폐기됩니다. 계정을 중지할까요?',
     }}>
-    <div className="pp-admin-identity">
-      <strong>{accountName(user)}</strong><span>{user.bureau} · {user.division}</span>
-    </div>
+    {identity}
     <fieldset disabled={busy}>
       <legend>권한</legend>
       <div className="pp-admin-roles">
@@ -125,8 +128,9 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
   return <>
     <div className="pp-admin-count" aria-live="polite">{filtered.length === accounts.length ? '전체 ' : ''}
       <b>{filtered.length}</b>{filtered.length !== accounts.length && ' / ' + accounts.length}명
-      {' · 아이디를 선택하면 계정을 관리하고, 심사과를 선택하면 소속을 수정할 수 있습니다.'}
-      {!admin && accounts.some(user => user.id.startsWith('sample-')) && ' 기본 샘플 계정은 변경할 수 없습니다.'}
+      {' · 아이디를 선택하면 계정을 관리할 수 있습니다.'}
+      {!admin && ' 담당 심사국 내 심사관의 심사과를 변경할 수 있습니다.'}
+      {accounts.some(user => user.id.startsWith('sample-')) && ' 기본 샘플 계정은 변경할 수 없습니다.'}
     </div>
     {filtered.length > 0 ? <div ref={list} className="pp-admin-directory">
       <table aria-label="심사관 목록">
@@ -144,9 +148,10 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
                 onClick={() => edit({ user, organization: false })}>{accountName(user)}</button>}</th>
             <td>{user.bureau}</td>
             <td>{locked || user.disabledAt || !user.loginId ? user.division :
-              <button className="pp-text" aria-haspopup="dialog" disabled={busy} data-account={'org:' + user.id}
-                aria-label={accountLabel(user) + ' 소속 수정'} title="소속 수정"
-                onClick={() => edit({ user, organization: true })}>{user.division}</button>}</td>
+              <button type="button" className="pp-admin-org" aria-haspopup="dialog" disabled={busy} data-account={'org:' + user.id}
+                aria-label={accountLabel(user) + ' 소속 수정'} onClick={() => edit({ user, organization: true })}>
+                <span>{user.division}</span><span className="pp-admin-org-action">소속 수정</span>
+              </button>}</td>
             <td><span className="pp-admin-badge" data-role={user.role}>{roles[user.role].label}</span></td>
             <td>{user.role === 'admin' ? '전체 심사국' : user.frontierBureaus.length
               ? <span><span className="pp-admin-mobile">담당 </span>{user.frontierBureaus.join(', ')}</span>
@@ -158,7 +163,8 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
         })}</tbody>
       </table>
     </div> : <p className="pp-admin-none">조건에 맞는 계정이 없습니다.</p>}
-    {editing && <Dialog user={editing.user} orgs={orgs} admin={admin} close={saved => {
+    {editing && <Dialog user={editing.user} orgs={orgs} admin={admin}
+      editOrganization={() => edit({ user: editing.user, organization: true })} close={saved => {
       if (saved) remember({ id: (editing.organization ? 'org:' : '') + editing.user.id, scrollTop: list.current?.scrollTop ?? 0 });
       edit(undefined);
     }} />}
@@ -184,6 +190,7 @@ export function Examiners({ actor }: { actor: Actor }) {
   if (!data) return <div className="pp-wait" role="status">불러오는 중</div>;
   const orgs = data.items;
   const homes = admin ? orgs.map(org => org.bureau) : orgs.find(org => org.bureau === bureau)?.divisions ?? [];
+  const visibleRole = (value: string) => admin || value !== 'admin';
   return <section className="pp-admin-panel" aria-label="심사관 관리">
     <div className="pp-admin-filters">
       <input type="search" aria-label="심사관 검색" placeholder="아이디·심사국·심사과 검색" value={keyword}
@@ -194,14 +201,15 @@ export function Examiners({ actor }: { actor: Actor }) {
       </select>
       <select aria-label="권한 필터" value={role} onChange={e => setRole(e.target.value)}>
         <option value="">전체 권한</option>
-        {Object.entries(roles).map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}
+        {Object.entries(roles).filter(([value]) => visibleRole(value))
+          .map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}
       </select>
       <select aria-label="계정 상태" value={status} onChange={e => setStatus(e.target.value)}>
         <option value="">전체 상태</option><option value="active">활성</option><option value="disabled">중지</option>
       </select>
     </div>
     <Data<{ items: Account[] }> path="/admin/users?includeDisabled=1">{({ items }) =>
-      <Directory accounts={items} orgs={orgs} actor={actor} filter={{ keyword, home, role, status }}
+      <Directory accounts={items.filter(user => visibleRole(user.role))} orgs={orgs} actor={actor} filter={{ keyword, home, role, status }}
         remember={value => { position.current = value; }} takePosition={takePosition} />}</Data>
   </section>;
 }
