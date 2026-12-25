@@ -87,8 +87,12 @@ export function useNoticeBatch(filter:string) {
 }
 
 type BatchProps = {stats:Stats['noticeStats']; batch:ReturnType<typeof useNoticeBatch>};
+export function pendingNotices(stats:Stats['noticeStats']) {
+  return stats.total.delivered - stats.total.checked + stats.waiting;
+}
+
 function batchInfo({stats,batch}:BatchProps) {
-  const count=stats.total.delivered-stats.total.checked+stats.waiting;
+  const count=pendingNotices(stats);
   const p=batch.progress;
   const running=p?.phase==='running' || p?.phase==='loading';
   return {count,p,running};

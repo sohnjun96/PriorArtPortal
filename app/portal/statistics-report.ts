@@ -69,15 +69,55 @@ function noticeTable(stats: Stats['noticeStats'], compact: boolean): Table {
   };
 }
 
-export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export' = 'export') {
-  const compact = display === 'screen';
-  const groupCounts = (r: Progress) => compact ? progress(r) : [r.participants, r.requests, r.partial, r.fullyDelivered, r.complete, done(r)];
-  const accountCounts = (r: Progress) => compact ? progress(r) : [r.requests, r.jobs, r.delivered, r.evaluated, r.complete, done(r)];
-  const totals = s.models.reduce((total, m) => ({
+export function scoreTotals(models: Stats['models']) {
+  return models.reduce((total, m) => ({
     higher: total.higher + m.higher, equal: total.equal + m.equal, lower: total.lower + m.lower,
     points: total.points + m.points, ratings: total.ratings + m.ratings,
     cited: total.cited + m.cited, confirmed: total.confirmed + m.confirmed,
   }), { higher: 0, equal: 0, lower: 0, points: 0, ratings: 0, cited: 0, confirmed: 0 });
+}
+
+export const metricNames = {
+  usage: '의뢰 활용률', citation: '확정분 인용률', score: '평균 점수', delivery: '납품률',
+};
+export type Metric = keyof typeof metricNames;
+
+// Chart and table share the same denominators. Keep unassessed work distinct from zero.
+export function modelComparison(models: Stats['models'], metric: Metric) {
+  return models.map(m => {
+    const [part, total] = metric === 'usage' ? [m.utilized, m.evaluated]
+      : metric === 'citation' ? [m.cited, m.confirmed] : [m.delivered, m.jobs];
+    const value = metric === 'score' ? m.avgScore : total ? part / total : null;
+    return {
+      model: m.model, value,
+      label: metric === 'score' ? decimal(m.avgScore, '점') : percent(part, total),
+      sample: metric === 'score' ? m.ratings ? m.ratings.toLocaleString('ko-KR') + '건' : '' : total ? ratio(part, total) : '',
+    };
+  }).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
+}
+
+export type Sort = { index: number; direction: 'ascending' | 'descending' };
+const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
+
+export function sortRows(rows: Row[], { index, direction }: Sort) {
+  // Numeric columns can include display units. Never parse model or version names as decimals.
+  const numeric = (cell: string | number) => typeof cell === 'number' || /^\d+(?:\.\d+)?(?:%|점|시간|위)$/.test(cell);
+  return [...rows].sort((left, right) => {
+    const a = left[index], b = right[index];
+    if (a === b) return 0;
+    if (a === '—' || b === '—') return a === '—' ? 1 : -1;
+    const order = numeric(a) && numeric(b)
+      ? parseFloat(String(a)) - parseFloat(String(b))
+      : collator.compare(String(a), String(b));
+    return direction === 'ascending' ? order : -order;
+  });
+}
+
+export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export' = 'export') {
+  const compact = display === 'screen';
+  const groupCounts = (r: Progress) => compact ? progress(r) : [r.participants, r.requests, r.partial, r.fullyDelivered, r.complete, done(r)];
+  const accountCounts = (r: Progress) => compact ? progress(r) : [r.requests, r.jobs, r.delivered, r.evaluated, r.complete, done(r)];
+  const totals = scoreTotals(s.models);
   return {
     groups: {
       name: '심사과별 진행',

@@ -4,10 +4,11 @@ import { currentOperationMonth } from '@/app/lib/evaluation';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { BureauPicker, call, Data, Empty, Heading, modelText, problem, ScopePicker, timeText, useData, usePortal } from './common';
-import { applicationTable, percent, reportTables, tableRows, type Applications, type Progress, type Row, type Stats, type Table } from './statistics-report';
+import { applicationTable, percent, reportTables, sortRows, tableRows, type Applications, type Progress, type Sort, type Stats, type Table } from './statistics-report';
 import type { Actor, Go } from './types';
-import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
+import { NoticeBatch, NoticeBatchButton, pendingNotices, useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
+import { Charts, type ChartView } from './statistics-charts';
 
 function Metrics({ stats: s }: { stats: Progress }) {
   const completion = percent(s.complete, s.requests);
@@ -47,71 +48,36 @@ export function OperationsSummary({ go, data, error }: { go: Go; data?: Progress
   </section>;
 }
 
-function Grid({ table }: { table: Table }) {
+function Grid({ table, sortable = true }: { table: Table; sortable?: boolean }) {
+  const [sort, setSort] = useState<Sort>();
   if (!table.rows.length) return <Empty>집계 자료가 없습니다.</Empty>;
   const styles = table.columns.map(name =>
     ['심사과', '심사관 ID', 'AI 모델', '비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(name) ? 'pp-stat-label'
       : ['의뢰 활용률', '확정분 인용률', '완료율'].includes(name) ? 'pp-stat-rate' : undefined);
   const cells = (row: (string | number)[]) => row.map((value,i) =>
     i === 0 ? <th key={i} scope="row">{value}</th> : <td key={i} className={value === '—' ? 'pp-stat-none' : styles[i]}>{value}</td>);
-  return <div className="pp-table" role="region" aria-label={table.name} tabIndex={0}>
+  const canSort = sortable && table.rows.length > 1;
+  const rows = canSort && sort ? sortRows(table.rows, sort) : table.rows;
+
+  function order(index: number) {
+    const ascending = sort?.index === index ? sort.direction === 'descending' : index === 0 || styles[index] === 'pp-stat-label';
+    setSort({ index, direction: ascending ? 'ascending' : 'descending' });
+  }
+
+  return <div className="pp-table pp-stat-grid" role="region" aria-label={table.name} tabIndex={0}>
     <table>
-      <thead><tr>{table.columns.map((col, i) => <th key={col} className={styles[i]} scope="col">{col}</th>)}</tr></thead>
-      <tbody>{table.rows.map((row,i) => <tr key={i}>{cells(row)}</tr>)}</tbody>
-      {table.total && table.rows.length > 1 && <tfoot><tr>{cells(table.total)}</tr></tfoot>}
+      <thead><tr>{table.columns.map((col, i) => <th key={col} className={styles[i]} scope="col"
+        aria-sort={canSort && sort?.index === i ? sort.direction : undefined}>
+        {canSort ? <button type="button" onClick={() => order(i)}>{col}
+          <svg viewBox="0 0 12 16" width="12" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M1.5 6.5 6 1.5l4.5 5Z" /><path d="M1.5 9.5 6 14.5l4.5-5Z" />
+          </svg>
+        </button> : col}
+      </th>)}</tr></thead>
+      <tbody>{rows.map((row,i) => <tr key={i}>{cells(row)}</tr>)}</tbody>
+      {table.total && rows.length > 1 && <tfoot><tr>{cells(table.total)}</tr></tfoot>}
     </table>
   </div>;
-}
-
-type ViewChoice = readonly [boolean, (value: boolean) => void];
-
-function ViewSwitch({ label, choices, view: [second, select] }: {
-  label: string; choices: [string, string]; view: ViewChoice;
-}) {
-  return <div className="pp-stat-switch" role="group" aria-label={label}>
-    <button type="button" aria-pressed={!second} onClick={() => select(false)}>{choices[0]}</button>
-    <button type="button" aria-pressed={second} onClick={() => select(true)}>{choices[1]}</button>
-  </div>;
-}
-
-function Performance({ table, view }: { table: Table; view: ViewChoice }) {
-  const [showTable] = view;
-  const rate = (value: string | number, counts: string | number, label: string) =>
-    <td data-label={label}>
-      <div className="pp-stat-bar" title={counts === '—' ? undefined : String(counts)}>
-        <span className="pp-stat-track" aria-hidden="true">
-          {value !== '—' && <span style={{ width: String(value) }} />}
-        </span>
-        <strong className={value === '—' ? 'pp-stat-none' : undefined}>{value}</strong>
-      </div>
-    </td>;
-  const row = ([model, usage, citation, score, used, cited, rated]: Row) => <tr key={model}>
-    <th scope="row">{model}</th>
-    {rate(usage, used, '의뢰 활용률')}
-    {rate(citation, cited, '확정분 인용률')}
-    <td data-label="평균 점수">{score}</td>
-    <td data-label="평가 문헌">{rated}건</td>
-  </tr>;
-  return <section className="pp-stat-panel pp-stat-performance">
-    <header className="pp-head">
-      <h2>{table.name}</h2>
-      {!!table.rows.length && <ViewSwitch label="성과 표시 방식" choices={['그래프', '표']} view={view} />}
-    </header>
-    {showTable || !table.rows.length ? <Grid table={table} /> :
-      <div className="pp-table pp-performance-chart" role="region" aria-label={table.name} tabIndex={0}>
-        <table>
-          <thead><tr>
-            <th scope="col">AI 모델</th>
-            <th scope="col">의뢰 활용률</th>
-            <th scope="col">확정분 인용률</th>
-            <th scope="col">평균 점수</th>
-            <th scope="col">평가 문헌</th>
-          </tr></thead>
-          <tbody>{table.rows.map(row)}</tbody>
-          {table.total && table.rows.length > 1 && <tfoot>{row(table.total)}</tfoot>}
-        </table>
-      </div>}
-  </section>;
 }
 
 const applicationPath = (filter: string, page: number) =>
@@ -121,7 +87,7 @@ function ApplicationDetails({ filter, all }: { filter: string; all: boolean }) {
   const { dataPrefix } = usePortal();
   const [page, setPage] = useState(1);
   return <Data<Applications> path={dataPrefix + applicationPath(filter, page)}>{result => <>
-    <Grid table={applicationTable(result.items, { all })} />
+    <Grid table={applicationTable(result.items, { all })} sortable={page === 1 && !result.hasMore} />
     {(result.hasMore || page > 1) && <div className="pp-row pp-pager">
       <button disabled={page === 1} onClick={() => setPage(page - 1)}>이전</button>{page}
       <button disabled={!result.hasMore} onClick={() => setPage(page + 1)}>다음</button>
@@ -153,51 +119,78 @@ async function download(bureau: string, filter: string, s: Stats, scope: string,
   await writeChosenFile(destination, await createWorkbookBlob(sheets));
 }
 
-const detailLabels = {
-  versions: '프롬프트 버전별', paired: '동일 의뢰 비교', groups: '심사과별', accounts: '심사관별',
-  applications: '출원별', models: 'AI 작업 현황', distribution: '점수 분포', ranks: '문헌 순위별',
+const qualityViews = {
+  performance: 'AI 모델별', versions: '프롬프트 버전별', paired: '동일 의뢰 비교', distribution: '점수 분포', ranks: '문헌 순위별',
 };
-type Detail = keyof typeof detailLabels;
+const workViews = { models: 'AI 작업 현황', groups: '심사과별', accounts: '심사관별' };
+const sections = { quality: '모델 성과', notices: '통지서 분석', work: '업무 현황', applications: '출원별' };
+type Section = keyof typeof sections;
+type Detail = keyof typeof qualityViews | keyof typeof workViews;
+const labels = { ...qualityViews, ...workViews };
+type Choices = { section: Section; quality: Detail; work: Detail; noticeDetails: boolean };
+const initialChoices: Choices = { section: 'quality', quality: 'performance', work: 'models', noticeDetails: false };
 
-function Report({ stats: s, filter, all, detail, onSelect, batch, performanceView, noticeView }: {
-  performanceView: ViewChoice; noticeView: ViewChoice;
-  batch: ReturnType<typeof useNoticeBatch>;
-  stats: Stats; filter: string; all: boolean; detail: Detail; onSelect: (value: Detail) => void;
+function Report({ stats: s, filter, all, choices, changeView, batch, chart, changeChart }: {
+  stats: Stats; filter: string; all: boolean; choices: Choices; changeView: (next: Choices) => void;
+  batch: ReturnType<typeof useNoticeBatch>; chart: ChartView; changeChart: (next: ChartView) => void;
 }) {
-  const [details] = noticeView;
-  if (!s.requests) return <Empty>조건에 맞는 의뢰가 없습니다.</Empty>;
   const tables = reportTables(s, all, 'screen');
-  const tabs = (Object.keys(detailLabels) as Detail[]).filter(key => {
-    if (key === 'applications') return !!s.accounts;
+  const assessed = s.models.some(m => m.evaluated || m.ratings);
+  const available = { quality: assessed, notices: s.noticeStats.total.delivered > 0, work: true, applications: !!s.accounts };
+  const tabs = (Object.keys(sections) as Section[]).filter(key => available[key]);
+  const active = available[choices.section] ? choices.section : 'work';
+  const group = active === 'quality' || active === 'work' ? active : undefined;
+  const views = (Object.keys(group === 'quality' ? qualityViews : workViews) as Detail[]).filter(key => {
     if (key === 'versions') return s.versions.some(v => v.modelVersion || v.methodVersion);
     if (key === 'distribution') return s.models.some(m => m.ratings);
     return tables[key].rows.length > 0;
   });
-  const active = tabs.includes(detail) ? detail : tabs[0];
-  const notice = s.noticeStats.total;
+  const view = group && views.includes(choices[group]) ? choices[group] : views[0];
+  const pending = pendingNotices(s.noticeStats);
   return <div className="pp-stat-report">
-    <Metrics stats={s} />
-    {s.models.some(model => model.evaluated || model.ratings) && <Performance table={tables.performance} view={performanceView} />}
-    {notice.delivered > 0 && <section className="pp-stat-panel pp-stat-notices">
-      <header className="pp-head">
-        <div className="pp-row">
-          <h2>통지서 분석</h2>
-          <ViewSwitch label="통지서 분석 보기" choices={['활용 현황', '세부 지표']} view={noticeView} />
-        </div>
-        <NoticeBatchButton stats={s.noticeStats} batch={batch} />
-      </header>
-      <NoticeBatch stats={s.noticeStats} batch={batch} />
-      <NoticeTable key={filter} details={details} table={tables.notices} stats={s.noticeStats} filter={filter} />
-    </section>}
-    {active && <section className="pp-stat-panel pp-stat-detail" aria-label="상세 통계">
-      <header className="pp-head">
-        <h2 className="pp-stat-print">{active === 'applications' ? '출원별 AI 문헌 평가' : tables[active].name}</h2>
+    <Charts stats={s} view={chart} changeView={changeChart} />
+    <section className="pp-stat-panel pp-stat-detail" aria-label="상세 통계">
+      <header>
         <div className="pp-stat-tabs" role="group" aria-label="상세 통계 보기">
-          {tabs.map(key => <button key={key} aria-pressed={active === key} onClick={() => onSelect(key)}>{detailLabels[key]}</button>)}
+          {tabs.map(key => <button key={key} type="button" disabled={batch.busy} aria-pressed={active === key}
+            onClick={() => changeView({ ...choices, section: key })}>
+            {sections[key]}
+            {key === 'notices' && pending > 0 && <span title="심사이력 조회 대상"><span className="ui-sr-only">조회 대상 </span>{pending}</span>}
+          </button>)}
         </div>
+        {group && views.length > 1 && <span className="pp-stat-picker">
+          <select aria-label={sections[group] + ' 상세 기준'} value={view} onChange={e => changeView({...choices, [group]: e.target.value})}>
+            {views.map(key => <option key={key} value={key}>{labels[key]}</option>)}
+          </select>
+          <span className="pp-chevron" aria-hidden="true" />
+        </span>}
+        {active === 'notices' && <div className="pp-row pp-stat-notice-actions">
+          <div className="pp-stat-switch" role="group" aria-label="통지서 분석 보기">
+            {['활용 현황', '세부 지표'].map((name, i) => <button type="button" key={name}
+              aria-pressed={choices.noticeDetails === !!i} onClick={() => changeView({ ...choices, noticeDetails: !!i })}>{name}</button>)}
+          </div>
+          <NoticeBatchButton stats={s.noticeStats} batch={batch} />
+        </div>}
       </header>
-      {active === 'applications' ? <ApplicationDetails key={filter} filter={filter} all={all} /> : <Grid key={active} table={tables[active]} />}
-    </section>}
+      {group && view && <>
+        <h2 className="pp-stat-print">{tables[view].name}</h2>
+        <Grid key={view} table={tables[view]} />
+      </>}
+      {active === 'applications' && <>
+        <h2 className="pp-stat-print">출원별 AI 문헌 평가</h2>
+        <ApplicationDetails key={filter} filter={filter} all={all} />
+      </>}
+      {assessed && (active !== 'quality' || view !== 'performance') && <div className="pp-stat-print">
+        <h2>{tables.performance.name}</h2>
+        <Grid table={tables.performance} sortable={false} />
+      </div>}
+      {available.notices && <div className={active === 'notices' ? 'pp-stat-notices' : 'pp-stat-notices pp-stat-print'}>
+        <h2 className="pp-stat-print">통지서 분석</h2>
+        {active === 'notices' && <NoticeBatch stats={s.noticeStats} batch={batch} />}
+        <NoticeTable key={filter + ':' + active} details={active !== 'notices' || choices.noticeDetails}
+          table={tables.notices} stats={s.noticeStats} filter={filter} />
+      </div>}
+    </section>
   </div>;
 }
 
@@ -227,9 +220,8 @@ export function Statistics({ actor }: { actor: Actor }) {
   const { bureau, bureaus, busy, revision, refresh, run, dataPrefix, scope: selection } = usePortal();
   const combined = selection === 'combined';
   const [filters, setFilters] = useState(() => initialFilters(!!dataPrefix));
-  const [detail, setDetail] = useState<Detail>('versions');
-  const performanceView = useState(false);
-  const noticeView = useState(false);
+  const [views, setViews] = useState(initialChoices);
+  const [chart, setChart] = useState<ChartView>({});
   const filter = statsQuery(filters, combined);
   const batch = useNoticeBatch(filter);
   const { all, month, division, model, modelVersion, examiner, cpc } = filters;
@@ -249,6 +241,11 @@ export function Statistics({ actor }: { actor: Actor }) {
   const scope = [!dataPrefix && (all ? '전체 심사국' : bureau), label, month || '전체 기간', division, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
   const months = Array.from(new Set([currentOperationMonth(), ...(lists?.months ?? [])])).sort().reverse();
+  const index = months.indexOf(month);
+  const earlier = index >= 0 ? months[index + 1] : undefined;
+  const later = index > 0 ? months[index - 1] : undefined;
+  const chooseBureau = bureaus.length > 1 && !dataPrefix;
+  const reset = () => setFilters(initialFilters(!!dataPrefix));
 
   function change(name: keyof Filters, value: string) {
     if (name === 'all' || name === 'month' || name === 'division') {
@@ -265,7 +262,6 @@ export function Statistics({ actor }: { actor: Actor }) {
     const noVersions = (name === 'modelVersion' || name === 'promptVersion') && !values.length;
     return <label>{label}
       <span className="pp-stat-picker">
-        {name === 'month' && <AppIcon name="calendar" size={18} />}
         <select name={name} value={selected} disabled={busy || noVersions || (!lists && name !== 'month')}
           onChange={e => change(name, e.target.value)}>
           <option value="">{name === 'month' ? '전체 기간' : noVersions ? versions.data ? '버전 없음' : '조회 중' : '전체'}</option>
@@ -281,7 +277,11 @@ export function Statistics({ actor }: { actor: Actor }) {
     <Heading title="조사 통계">
       <div className="pp-row pp-stat-actions">
         {admin && <span className="pp-stat-picker"><ScopePicker /><span aria-hidden="true" className="pp-chevron" /></span>}
-        <button className="pp-small" aria-label="조회 결과 인쇄" disabled={!data?.jobs || busy} onClick={() => window.print()}>인쇄</button>
+        <button className="pp-small" aria-label="조회 결과 인쇄" disabled={!data?.jobs || busy} onClick={() => window.print()}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+            <path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM16 11h2"/>
+          </svg>인쇄
+        </button>
         <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" disabled={!data?.jobs || busy}
           onClick={() => data && run(() => download(bureau, filter, data, scope, Object.values(reportTables(data, !!all)), dataPrefix))}>
           <AppIcon name="document-download" size={18} />엑셀 저장
@@ -289,27 +289,41 @@ export function Statistics({ actor }: { actor: Actor }) {
       </div>
     </Heading>
     <strong className="pp-stat-print">{scope}</strong>
-    <div className="pp-tools" role="group" aria-label="통계 조회 조건">
-      {bureaus.length > 1 && !dataPrefix && <label>심사국
+    <div className="pp-stat-filters" role="group" aria-label="통계 조회 조건" data-wide={chooseBureau && admin}>
+      <div className="pp-stat-period">
+        {picker('month', '의뢰월', months, monthText)}
+        {months.length > 1 && <>
+          <button type="button" aria-label="이전 의뢰월" title={earlier && monthText(earlier)} disabled={busy || !earlier}
+            onClick={() => earlier && change('month', earlier)}><AppIcon name="arrow-left" size={17} /></button>
+          <button type="button" aria-label="다음 의뢰월" title={later && monthText(later)} disabled={busy || !later}
+            onClick={() => later && change('month', later)}><AppIcon name="arrow-right" size={17} /></button>
+        </>}
+      </div>
+      {chooseBureau && <label>심사국
         <span className="pp-stat-picker">
           <BureauPicker all={admin ? !!all : undefined} onChange={value => change('all', value ? '1' : '')} />
           <span aria-hidden="true" className="pp-chevron" />
         </span>
       </label>}
-      {picker('month', '의뢰월', months, monthText)}
       {picker('division', '심사과', lists?.divisions)}
       {admin && picker('examiner', '심사관 ID', lists?.examiners)}
       {picker('model', 'AI 모델', lists?.models, modelText)}
-      {model && picker('modelVersion', '모델 버전', modelVersions)}
-      {model && picker('promptVersion', '프롬프트 버전', promptVersions)}
       {picker('cpc', 'CPC', lists?.cpcs)}
-      <button disabled={busy} onClick={() => setFilters(initialFilters(!!dataPrefix))}>
+      <button type="button" className="pp-stat-reset" onClick={reset} disabled={busy}>
         <AppIcon name="refresh" size={17} />초기화
       </button>
+      {model && <div className="pp-stat-versions">
+        {picker('modelVersion', '모델 버전', modelVersions)}
+        {picker('promptVersion', '프롬프트 버전', promptVersions)}
+      </div>}
     </div>
     {(error || options.error || versions.error) ? <div role="alert" className="pp-hint pp-alert">{problem(error || options.error || versions.error)} <button onClick={refresh}>다시 시도</button></div>
-      : data ? <Report filter={filter} all={!!all} stats={data} detail={detail} onSelect={setDetail}
-        performanceView={performanceView} noticeView={noticeView} batch={batch} />
-      : <div role="status" className="pp-wait">통계 집계 중</div>}
+      : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
+      : !data.requests ? <div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
+        {month ? <button type="button" className="pp-small" onClick={() => change('month', '')}>전체 기간 보기</button>
+          : (division || examiner || model || cpc) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
+      </Empty></div>
+      : <Report filter={filter} all={!!all} stats={data} choices={views} changeView={setViews}
+          chart={chart} changeChart={setChart} batch={batch} />}
   </div>;
 }

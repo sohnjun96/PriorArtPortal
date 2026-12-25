@@ -21,6 +21,26 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   return { modelText: String, numberText: String, timeText: String };
 });
 
+// Check the dashboard with tied, missing and zero values as well as different sample sizes.
+{
+  const rows = [['V2','—'],['V10','9.8%'],['V1','90.0%'],['V3','10.2%'],['V4','0.0%']];
+  const sort = (index, direction) => report.sortRows(rows, {index,direction}).map(row=>row[0]);
+  assert.deepEqual(sort(1,'descending'), ['V1','V3','V10','V4','V2']);
+  assert.deepEqual(sort(1,'ascending'), ['V4','V10','V3','V1','V2']);
+  assert.deepEqual(sort(0,'ascending'), ['V1','V2','V3','V4','V10']);
+  assert.equal(rows[0][0], 'V2');
+  const models = [
+    {model:'A',evaluated:0,utilized:0,cited:0,confirmed:0,avgScore:null,ratings:0,delivered:1,jobs:2},
+    {model:'B',evaluated:3,utilized:0,cited:0,confirmed:2,avgScore:2,ratings:4,delivered:3,jobs:3},
+    {model:'C',evaluated:3,utilized:2,cited:3,confirmed:4,avgScore:4,ratings:5,delivered:3,jobs:5},
+  ];
+  const values = key => report.modelComparison(models,key).map(m => [m.model, m.label]);
+  assert.deepEqual(values('usage'), [['C','66.7%'],['B','0.0%'],['A','—']]);
+  assert.deepEqual(values('citation'), [['C','75.0%'],['B','0.0%'],['A','—']]);
+  assert.deepEqual(values('score'), [['C','4.00점'],['B','2.00점'],['A','—']]);
+  assert.deepEqual(values('delivery'), [['B','100.0%'],['C','60.0%'],['A','50.0%']]);
+}
+
 function checkReport(stats, items) {
   const screen = report.reportTables(stats, false, 'screen');
   const full = report.reportTables(stats, false);
