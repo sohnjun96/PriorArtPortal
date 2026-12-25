@@ -72,7 +72,7 @@ export async function claimCheck(c:Ctx, requestId:string, batch:boolean) {
 const clockMs = "CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER)";
 const pause = (ms:number) => new Promise(resolve=>setTimeout(resolve,ms));
 export async function paceNoticeCall(db:D1Database, send:()=>Promise<Response>) {
-  // The fail-safe expiry outlasts both the scheduling delay and the provider's 20 s timeout.
+  // The 60 s fail-safe outlasts the 15 s scheduling limit and the longest provider timeout (40 s).
   const reserve = db.prepare(`UPDATE portal_kipris_slots
     SET scheduled_ms=max(${clockMs},(SELECT max(scheduled_ms) FROM portal_kipris_slots)+20),
         available_ms=${clockMs}+60000

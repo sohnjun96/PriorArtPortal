@@ -111,6 +111,7 @@
 .pp .pp-performance-chart .pp-notice-legend { font-size: 14px; color: var(--stat-text); }
 .pp .pp-performance-chart > p { padding: 11px var(--stat-pad); margin: 0; font-size: 14px; line-height: 1.55; color: var(--stat-text); word-break: keep-all; }
 .pp .pp-stat-history:not(:empty) { display: flex; gap: 12px; align-items: center; padding: 0 var(--stat-pad) 14px; flex-wrap: wrap; }
+.pp .pp-stat-history:has(.pp-batch-progress details) { align-items: flex-start; }
 .pp .pp-stat-history .pp-notice-batch { padding: 0; }
 .pp .pp-stat-history button.pp-small { gap: 4px; min-height: 44px; }
 .pp button.pp-stat-expand { justify-self: center; color: var(--stat-text); font-size: 15px; }
@@ -242,6 +243,7 @@
 .pp .pp-notice-cases p { color: var(--pp-text); font-size: 15px; }
 .pp .pp-stat-notice-summary + .pp-batch-progress { margin-top: 8px; }
 .pp .pp-batch-progress :is(details,summary) { color: var(--krds-danger-60, #b12028); overflow-wrap: anywhere; }
+.pp .pp-batch-progress details > div + div { margin-top: 6px; }
 
 
 @container (max-width: 860px) {

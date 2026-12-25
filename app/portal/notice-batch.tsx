@@ -8,6 +8,8 @@ type Progress = {
   scope:string; phase:'loading'|'running'|'done'|'stopped';
   total:number; done:number; skipped:number; failed:number;
   errors:string[];
+  retrying:boolean;
+  retry?:{review:boolean; targets:NoticeTarget[]};
 };
 
 // Keep the result above Report so it survives the statistics reload.
@@ -20,28 +22,30 @@ export function useNoticeBatch(filter:string) {
   const stop = useRef<AbortController | null>(null);
   useEffect(()=>()=>stop.current?.abort(),[scope]);
 
-  function start(retry=false) {
+  function start(review=false, retryTargets?:NoticeTarget[]) {
     run(async ()=>{
       const controller = new AbortController();
       stop.current=controller;
       setStopping(false);
-      const p:Progress = {scope,phase:'loading',total:0,done:0,skipped:0,failed:0,errors:[]};
+      const p:Progress = {scope,phase:'loading',total:0,done:0,skipped:0,failed:0,errors:[],retrying:!!retryTargets};
       const update = () => setProgress({...p,errors:[...p.errors]});
-      const targets:NoticeTarget[] = [];
+      const targets = retryTargets ?? [];
+      const failures:NoticeTarget[] = [];
       let next=0;
       // The server schedules individual KIPRIS calls. Bound browser work and allow in-flight saves to finish.
       async function worker() {
         while (!controller.signal.aborted && next<targets.length) {
           const item=targets[next++];
           const path=(item.demo ? '/admin/deliveries' : '') + '/requests/' + encodeURIComponent(item.requestId)
-            + '/utilization?mode=after&batch=1' + (retry ? '&retry=review' : '');
+            + '/utilization?mode=after&batch=1' + (review ? '&retry=review' : '');
           try {
             const {outcome} = await call<{outcome:NoticeOutcome}>(item.bureau,path,'POST',{
               lastChecked:item.lastChecked,...((item.demo || bureau==='샘플') && {example}),
             });
             if (outcome==='skipped') p.skipped++;
           } catch (error) {
-            p.failed++;
+            failures.push(item);
+            p.failed=failures.length;
             if (p.errors.length<5) p.errors.push(numberText(item.applicationNumber) + ' · ' + problem(error));
             if (error instanceof ApiError && [401,403,429,503].includes(error.status)) controller.abort();
           }
@@ -51,25 +55,31 @@ export function useNoticeBatch(filter:string) {
       }
       update();
       try {
-        const params = new URLSearchParams(filter);
-        params.set('detail','notice-targets');
-        if (retry) params.set('retry','review');
-        do {
-          const page=await call<NoticePage>(bureau,dataPrefix + '/stats/monthly?' + params);
-          if (controller.signal.aborted) return;
-          targets.push(...page.items);
-          if (!page.cursor) break;
-          params.set('cursor',page.cursor);
-        } while (!controller.signal.aborted);
+        // A retry keeps the original targets and lastChecked values for the server's atomic check.
+        if (!retryTargets) {
+          const params = new URLSearchParams(filter);
+          params.set('detail','notice-targets');
+          if (review) params.set('retry','review');
+          do {
+            const page=await call<NoticePage>(bureau,dataPrefix + '/stats/monthly?' + params);
+            if (controller.signal.aborted) return;
+            targets.push(...page.items);
+            if (!page.cursor) break;
+            params.set('cursor',page.cursor);
+          } while (!controller.signal.aborted);
+        }
         p.total=targets.length;
         p.phase='running';
         update();
-        await Promise.all(Array.from({length:Math.min(6,targets.length)},worker));
+        await Promise.all(Array.from({length:Math.min(2,targets.length)},worker));
       } catch (error) {
         p.errors.push(problem(error));
         controller.abort();
       } finally {
         p.phase=controller.signal.aborted ? 'stopped' : 'done';
+        // On an interrupted retry, untouched items still belong to the original failure list.
+        const remaining=retryTargets ? failures.concat(targets.slice(next)) : failures;
+        if (remaining.length) p.retry={review,targets:remaining};
         stop.current=null;
         update();
         refresh();
@@ -98,6 +108,12 @@ function batchInfo({stats,batch}:BatchProps) {
   return {count,p,running};
 }
 
+function progressLabel(p:Progress) {
+  if (p.phase==='loading') return '대상 확인 중';
+  const action=p.retrying ? '실패 건 재조회' : '조회';
+  return action + (p.phase==='running' ? ' 중' : p.phase==='done' ? ' 완료' : ' 중지');
+}
+
 export function NoticeBatchButton({stats,batch}:BatchProps) {
   const {running,count}=batchInfo({stats,batch});
   if (!running && !count) return null;
@@ -110,11 +126,14 @@ export function NoticeBatchButton({stats,batch}:BatchProps) {
 
 export function NoticeBatch({stats,batch}:BatchProps) {
   const {count,p,running}=batchInfo({stats,batch});
-  const actions = count > 0 || stats.retryable > 0;
-  const showResult = p && (running || p.phase === 'stopped' || p.skipped > 0 || p.errors.length > 0);
+  const retry=p?.retry;
+  const actions = count > 0 || stats.retryable > 0 || !!retry;
+  const showResult = p && (running || p.retrying || p.phase === 'stopped' || p.skipped > 0 || p.errors.length > 0);
   if (!actions && !showResult) return null;
   return <div className="pp-notice-batch">
     {actions && <div className="pp-stat-notice-summary">
+      {retry && <button type="button" className="pp-small" disabled={batch.busy}
+        onClick={()=>batch.start(retry.review,retry.targets)}>실패 {retry.targets.length}건만 재조회</button>}
       {stats.retryable>0 && <button type="button" className="pp-small" disabled={running || batch.busy}
         onClick={()=>batch.start(true)}>{stats.awaiting===stats.retryable ? '원문 대기 '+stats.awaiting+'건 재조회'
           : (stats.awaiting ? '미판정 ' : '확인 필요 ')+stats.retryable+'건 재평가'}</button>}
@@ -125,8 +144,9 @@ export function NoticeBatch({stats,batch}:BatchProps) {
       </label> : <small>필요 시 통지서의 거절이유·조문·첨부 목록을 OpenAI로 전송합니다.</small>}
     </div>}
     {showResult && <div className="pp-batch-progress" role="status">
-      <b>{p.phase==='loading' ? '대상 확인 중' : running ? '조회 중' : p.phase==='done' ? '조회 완료' : '조회 중지'}</b>
+      <b>{progressLabel(p)}</b>
       {p.total>0 && <> {p.done} / {p.total}건</>}
+      {p.phase==='stopped' && p.done<p.total && <> · 미조회 {p.total-p.done}건</>}
       {p.skipped>0 && <> · 건너뜀 {p.skipped}건</>}
       {p.failed>0 && <> · 실패 {p.failed}건</>}
       {p.errors.length>0 && <details open>

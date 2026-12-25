@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -253,6 +254,8 @@ if (live) {
     async function checkRead(sequence, failures, expectedCode) {
       const sent = [];
       let scheduled = 0;
+      const timeout = mock.method(AbortSignal,'timeout');
+      const delay = mock.method(globalThis,'setTimeout',resolve=>queueMicrotask(resolve));
       globalThis.fetch = async (url,options) => {
         sent.push(url.pathname.split('/').pop());
         const failure = failures.shift();
@@ -266,7 +269,14 @@ if (live) {
         } else assert.deepEqual(await read,eventsForTest);
         assert.deepEqual(sent,sequence);
         assert.equal(scheduled,sent.length);
-      } finally { globalThis.fetch=success; }
+        assert.deepEqual(timeout.mock.calls.map(c=>c.arguments[0]),sequence.map(()=>40_000));
+        const retries=sequence.length-new Set(sequence).size;
+        assert.deepEqual(delay.mock.calls.map(c=>c.arguments[1]),Array(retries).fill(3_000));
+      } finally {
+        globalThis.fetch=success;
+        delay.mock.restore();
+        timeout.mock.restore();
+      }
     }
     const status = code => new Response('test-only-key',{status:code});
     await checkRead([historyOp,historyOp,indexOp],[new TypeError('test-only-key')]);
@@ -275,6 +285,9 @@ if (live) {
     await checkRead([historyOp,historyOp],[new Response(''),new Response('<bad')],'HISTORY_XML');
     await checkRead([historyOp,historyOp],[new DOMException('test-only-key','TimeoutError'),
       new DOMException('test-only-key','TimeoutError')],'HISTORY_TIMEOUT');
+    await checkRead([historyOp,indexOp,indexOp],[null,new DOMException('test-only-key','TimeoutError')]);
+    await checkRead([historyOp,indexOp,indexOp],[null,new DOMException('test-only-key','TimeoutError'),
+      new DOMException('test-only-key','TimeoutError')],'NOTICE_TIMEOUT');
     await checkRead([historyOp,indexOp,indexOp],[null,status(502),status(503)],'NOTICE_SERVER');
     await checkRead([historyOp],[status(403)],'HISTORY_REJECTED');
     await checkRead([historyOp,indexOp],[null,status(429)],'KIPRIS_RATE_LIMIT');

@@ -171,7 +171,7 @@ async function vendor(op,url,body) {
         op===books[0] ? env.KIPRIS_SERVICE_KEY || env.KIPRIS_API_KEY : env.KIPRIS_API_KEY);
     }
     const res = await fetch(url,{method:model ? 'POST' : 'GET',headers,body,redirect:'error',
-      signal:AbortSignal.timeout(model ? 64000 : 19500)});
+      signal:AbortSignal.timeout(model ? 64_000 : books.slice(0,2).includes(op) ? 39_500 : 19_500)});
     status = res.status;
     bytes = Buffer.from(await res.arrayBuffer());
   } else bytes = Buffer.from(offline(op,body));
