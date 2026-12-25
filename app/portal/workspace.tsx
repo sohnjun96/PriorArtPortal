@@ -1,7 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { NoticePanel } from './notice';
-import { UtilizationSummary } from './utilization';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
 import { BureauPicker, call, dateText, Download, Empty, evaluationColumns, Heading, modelText, numberText, problem, RequestEvaluationCells, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
@@ -31,7 +30,7 @@ function CaseRow({ item, state, open, details, children }: {
       ? <button className="pp-work-link" type="button" disabled={busy} onClick={details ?? open}
           aria-haspopup={details ? 'dialog' : undefined} title={details && '의뢰 상세'} aria-label={details && number + ' 상세 보기'}>{number}</button> : number}</th>
     <td className="pp-work-title">{request
-      ? <><span className="pp-request-title" title={item.title}>{item.title}</span><UtilizationSummary items={item.assessments} /></>
+      ? <span className="pp-request-title" title={item.title}>{item.title}</span>
       : <>{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}</>}</td>
     {request ? <td className="pp-work-date"><time dateTime={item.requestedAt} title={timeText(item.requestedAt)}>{dateText(item.requestedAt)}</time></td>
       : <td className="pp-work-summary">{modelText(item.model)}</td>}

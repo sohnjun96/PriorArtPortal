@@ -1,6 +1,5 @@
 import type { Citation } from '@/app/lib/portal/citations';
 import type { ModelPrompt } from '@/app/lib/portal/prompts';
-import type { AssessmentSummary } from '@/app/lib/portal/utilization';
 import type { RequestEvaluation } from '@/app/lib/portal/request-evaluation';
 
 export type { Citation };
@@ -15,7 +14,6 @@ export type Lookup = {
 };
 export type RequestRow = {
   evaluation?: RequestEvaluation;
-  assessments?: AssessmentSummary[];
   demo?: boolean;
   requestId: string; applicationNumber: string; title: string; requestedAt: string; claimSetId: string;
   bureau: string; division: string; searchReferenceDate: string; searchNotes: string;

@@ -194,11 +194,11 @@ export async function requests(c:Ctx, requestId?:string) {
     return row.bureau === c.demoBureau ? { ...item, demo:true, canCancel:false } : item;
   });
   const [summaries,evaluations] = await Promise.all([
-    assessmentSummaries(c,page.map(row => row.id)),
+    overview ? undefined : assessmentSummaries(c,page.map(row => row.id)),
     requestEvaluations(c,records.filter(item => item.evaluationState === 'complete').map(item => item.requestId)),
   ]);
   const items = records.map(item => ({ ...item,
-    assessments:summaries.get(item.requestId), evaluation:evaluations.get(item.requestId) }));
+    assessments:summaries?.get(item.requestId), evaluation:evaluations.get(item.requestId) }));
   if (requestId) return items[0];
   const nextCursor = rows.length>size ? page[size-1].created + page[size-1].id : undefined;
   const list = {items,nextCursor,...(overview && {counts:overview.counts,months:overview.months})};

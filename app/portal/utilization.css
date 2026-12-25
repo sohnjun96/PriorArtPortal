@@ -5,7 +5,6 @@
 .pp .pp-util-list .pp-util-grade { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
 .pp .pp-util-reason { display: block; white-space: normal; overflow-wrap: anywhere; margin-top: 3px; line-height: 1.45; }
 .pp .pp-util {
-  grid-column: 1 / -1;
   margin: 18px 0;
   border: 1px solid #cfdef4;
   border-radius: 12px;
@@ -14,7 +13,6 @@
   font-size: 15px;
   container-type: inline-size;
 }
-.pp .pp-reader-stage > .pp-util { margin-bottom: 0; }
 .pp .pp-util .pp-util-toggle {
   width: 100%; gap: 10px; padding: 12px 16px; min-height: 48px; color: var(--pp-blue);
   background: var(--pp-light); border: 0; border-radius: 11px; font-size: 16px; font-weight: 650;

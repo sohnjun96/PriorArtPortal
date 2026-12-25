@@ -1,6 +1,5 @@
 import { Fragment, memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { Utilization } from './utilization';
 import LiteratureLink from '@/app/components/literature-link';
 import NoticeMarkdown from '@/app/components/notice-markdown';
 import { call, dateText, modelText, numberText, problem, useData, usePortal } from './common';
@@ -339,7 +338,6 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     </nav>
     <div className="pp-reader-stage">
       <h1>{view.title}</h1>
-      {view.from === 'jobs' && <Utilization item={{...view.job, demo:view.demo}} />}
       {jobs.length > 1 && <nav className="pp-reader-tabs" aria-label="AI 모델">
         {jobs.map(job => {
           const state = states[job.resultId];

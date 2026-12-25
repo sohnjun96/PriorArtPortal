@@ -226,6 +226,11 @@ async function checkAdminRecords(admin) {
   const summaries = (await admin(rootPath + '/cases')).items[0].assessments;
   assert.deepEqual(summaries.map(s => [s.mode,s.grade,s.novelty]),[['after','partial',true],['latest','full',true]]);
   assert.deepEqual((await admin(rootPath + '/requests')).items[0].assessments,summaries);
+  for (const path of ['/requests?overview=1&includeDemo=1',rootPath + '/requests?overview=1']) {
+    const personal = (await admin(path)).items;
+    assert.deepEqual(evaluations(personal),evaluations(demos.items));
+    assert.ok(personal.every(item => !('assessments' in item)));
+  }
   await admin(endpoint + 'invalid','POST',{},400);
   await admin('/requests/' + first.requestId + '/utilization?mode=after','GET',undefined,404);
   assert.equal((await admin(cases + '?includeDemo=1&q=' + first.applicationNumber.replaceAll('-',''))).total,1);
@@ -397,6 +402,7 @@ async function checkCatalog(admin, worker) {
   assert.match((await frontier('/stats/monthly?detail=notice-cases')).items[0].reason,/납품본이 변경/);
   assert.deepEqual(await frontier(utilize+'&batch=1','POST',{lastChecked:assessed.checked,example:'defect'}),{outcome:'skipped'});
   assert.equal((await admin('/requests')).items[0].assessments[0].stale,true);
+  assert.equal('assessments' in (await admin('/requests?overview=1')).items[0],false);
   assert.equal((await admin(utilize,'POST',{example:'defect'})).assessment.grade,'full');
   assert.equal((await admin('/results/' + receipt.resultId + '/evaluation')).evaluation,null);
   const latest = await admin(references + '?state=waiting');
