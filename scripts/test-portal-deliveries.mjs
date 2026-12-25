@@ -30,15 +30,14 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.deepEqual(sort(0,'ascending'), ['V1','V2','V3','V4','V10']);
   assert.equal(rows[0][0], 'V2');
   const models = [
-    {model:'A',evaluated:0,utilized:0,cited:0,confirmed:0,avgScore:null,ratings:0,delivered:1,jobs:2},
-    {model:'B',evaluated:3,utilized:0,cited:0,confirmed:2,avgScore:2,ratings:4,delivered:3,jobs:3},
-    {model:'C',evaluated:3,utilized:2,cited:3,confirmed:4,avgScore:4,ratings:5,delivered:3,jobs:5},
+    {model:'A',evaluated:0,points:0,cited:0,confirmed:0,avgScore:null,ratings:0,delivered:1,jobs:2},
+    {model:'B',evaluated:3,points:8,cited:0,confirmed:2,avgScore:2,ratings:4,delivered:3,jobs:3},
+    {model:'C',evaluated:3,points:20,cited:3,confirmed:4,avgScore:4,ratings:5,delivered:3,jobs:5},
   ];
-  const values = key => report.modelComparison(models,key).map(m => [m.model, m.label]);
-  assert.deepEqual(values('usage'), [['C','66.7%'],['B','0.0%'],['A','—']]);
-  assert.deepEqual(values('citation'), [['C','75.0%'],['B','0.0%'],['A','—']]);
-  assert.deepEqual(values('score'), [['C','4.00점'],['B','2.00점'],['A','—']]);
-  assert.deepEqual(values('delivery'), [['B','100.0%'],['C','60.0%'],['A','50.0%']]);
+  const table = report.performanceTable({models,noticeStats:{models:[]}},false,'model');
+  assert.deepEqual(table.rows.map(row=>row.slice(6,9)), [['—',0,'—'],['0.0%',4,'2.00점'],['75.0%',5,'4.00점']]);
+  assert.deepEqual(table.total.slice(6,9), ['50.0%',9,'3.11점']);
+  assert.deepEqual(table.rows[0].slice(14,18), ['—','—','—','—']);
 }
 
 function checkReport(stats, items) {
@@ -89,6 +88,23 @@ async function checkNoticeStats(admin, items) {
   }
   const stats = await admin(path);
   const {total,models} = stats.noticeStats;
+  const divisions = stats.divisionPerformance;
+  assert.equal(divisions.length,4);
+  for (const key of ['requests','delivered','evaluated']) {
+    assert.equal(divisions.reduce((sum,row)=>sum+row[key],0),stats[key]);
+  }
+  for (const key of ['ratings','confirmed','cited']) {
+    assert.equal(divisions.reduce((sum,row)=>sum+row[key],0),report.scoreTotals(stats.models)[key]);
+  }
+  for (const row of divisions) {
+    const single = await admin(path+'?division='+encodeURIComponent(row.division));
+    assert.deepEqual(row.notice,single.noticeStats.total);
+    const ratings = report.scoreTotals(single.models);
+    assert.equal(row.avgScore,ratings.ratings ? Number((ratings.points/ratings.ratings).toFixed(2)) : null);
+  }
+  const sheet = report.performanceTable(stats,false,'division');
+  assert.equal(sheet.rows.length,4);
+  assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점',7,2,1,1,3,'28.6%','14.3%','14.3%','42.9%',1,1]);
   const targets = path+'?detail=notice-targets';
   const {items:candidates} = await admin(targets);
   assert.equal(stats.noticeStats.waiting,2);
@@ -527,12 +543,21 @@ async function checkCatalog(admin, worker) {
   const url = '/requests/' + pinnedRequest.requestId + '/utilization?mode=';
   const {assessment:sequence}=await frontier(url+'after','POST',{example:'sequence'});
   await frontier(url+'latest','POST',{example:'sequence'});
-  const notices = (await frontier('/stats/monthly')).noticeStats;
+  const frontierStats = await frontier('/stats/monthly');
+  assert.ok(!('accounts' in frontierStats) && !('divisions' in frontierStats));
+  const notices = frontierStats.noticeStats;
+  const perDivision = frontierStats.divisionPerformance;
+  assert.ok(perDivision.length > 0);
+  for (const key of ['delivered','started','full','novelty','primaryMatch']) {
+    assert.equal(perDivision.reduce((sum,d)=>sum+(d.notice?.[key]??0),0),notices.total[key]);
+  }
   assert.deepEqual(notices.total,{model:null,delivered:4,checked:2,started:2,full:2,partial:0,none:0,unresolved:0,
     directGrant:0,noInventive:2,fullMatch:0,novelty:1,primaryMatch:1});
   // Both citations negate novelty, including the second model's 인용발명 2. The union is one request.
   assert.deepEqual(notices.models.map(m=>[m.model,m.started,m.full,m.partial,m.primaryMatch]),[[model,2,1,1,1],[second,1,0,1,1]]);
-  const filtered = (await frontier(version+'&promptVersion=v1')).noticeStats;
+  const filteredStats = await frontier(version+'&promptVersion=v1');
+  const filtered = filteredStats.noticeStats;
+  assert.deepEqual(filteredStats.divisionPerformance.find(d=>d.delivered)?.notice,filtered.total);
   assert.deepEqual(filtered.total,{model:null,delivered:1,checked:1,started:1,full:0,partial:1,none:0,unresolved:0,
     directGrant:0,noInventive:0,fullMatch:0,novelty:1,primaryMatch:1});
   assert.equal((await admin('/stats/monthly?includeDemo=1')).noticeStats.total.started,9);

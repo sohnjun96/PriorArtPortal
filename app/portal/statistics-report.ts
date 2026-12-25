@@ -13,6 +13,7 @@ export type Stats = Progress & {
   asOf: string;
   noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; waiting:number; retryable:number; awaiting:number };
   divisions?: Division[];
+  divisionPerformance?: (Performance & Pick<Division, 'bureau' | 'division'>)[];
   accounts?: (Division & { examiner: string })[];
   versions: (Count & { model: string; modelVersion: string; methodVersion: string; requests: number; utilized: number })[];
   models: (Count & Scores & { model: string; jobs: number; documents: number; delivered: number; evaluated: number; utilized: number; avgHours: number | null })[];
@@ -36,7 +37,7 @@ const levels = (s: Scores, compact: boolean) => [
 const subject = (r: Pick<Division, 'bureau' | 'division'>, all: boolean) => r.bureau.endsWith('납품 데모') ? '데모 · ' + r.division : all ? r.bureau + ' · ' + r.division : r.division;
 const progress = (r: Progress) => [r.requests, r.fullyDelivered, r.fullyDelivered - r.complete, r.complete, done(r)];
 const progressColumns = ['의뢰', '납품 완료', '평가 대기', '평가 완료', '완료율'];
-const qualityColumns = ['의뢰 활용률', '확정분 인용률', '평균 점수'];
+const qualityColumns = ['인용 의뢰 비율', '확정분 인용률', '평균 점수'];
 const quality = (row: Count & { utilized: number }, evaluated: number) =>
   [percent(row.utilized, evaluated), percent(row.cited, row.confirmed), decimal(row.avgScore, '점')];
 const ratio = (count: number, total: number) => total ? count + ' / ' + total : '—';
@@ -77,23 +78,40 @@ export function scoreTotals(models: Stats['models']) {
   }), { higher: 0, equal: 0, lower: 0, points: 0, ratings: 0, cited: 0, confirmed: 0 });
 }
 
-export const metricNames = {
-  usage: '의뢰 활용률', citation: '확정분 인용률', score: '평균 점수', delivery: '납품률',
-};
-export type Metric = keyof typeof metricNames;
+type Performance = Count & Pick<Progress,'requests' | 'delivered' | 'evaluated'> & { notice?: NoticeCounts };
+export type PerformanceRow = Performance & { name: string };
+export type Breakdown = 'model' | 'division';
+export const breakdownLabels = { model: 'AI 종류', division: '심사과' };
 
-// Chart and table share the same denominators. Keep unassessed work distinct from zero.
-export function modelComparison(models: Stats['models'], metric: Metric) {
-  return models.map(m => {
-    const [part, total] = metric === 'usage' ? [m.utilized, m.evaluated]
-      : metric === 'citation' ? [m.cited, m.confirmed] : [m.delivered, m.jobs];
-    const value = metric === 'score' ? m.avgScore : total ? part / total : null;
-    return {
-      model: m.model, value,
-      label: metric === 'score' ? decimal(m.avgScore, '점') : percent(part, total),
-      sample: metric === 'score' ? m.ratings ? m.ratings.toLocaleString('ko-KR') + '건' : '' : total ? ratio(part, total) : '',
-    };
-  }).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
+export function performanceRows(s: Stats, all: boolean, group: Breakdown) {
+  const scores = scoreTotals(s.models);
+  const total: PerformanceRow = {
+    name: '전체', requests: s.requests, delivered: s.delivered, evaluated: s.evaluated,
+    ...scores, avgScore: scores.ratings ? scores.points / scores.ratings : null, notice: s.noticeStats.total,
+  };
+  const notices = new Map(s.noticeStats.models.map(m => [m.model, m]));
+  const rows: PerformanceRow[] = group === 'division'
+    ? (s.divisionPerformance ?? []).map(d => ({ ...d, name: subject(d, all) }))
+    : s.models.map(m => ({ ...m, name: modelText(m.model), requests: m.jobs, notice: notices.get(m.model) }));
+  return { rows, total };
+}
+
+export function performanceTable(s: Stats, all: boolean, group: Breakdown): Table {
+  const { rows, total } = performanceRows(s, all, group);
+  const label = breakdownLabels[group];
+  function values(row: PerformanceRow) {
+    const n = row.notice;
+    const grades = [n?.full ?? 0, n?.partial ?? 0, n?.none ?? 0, n?.unresolved ?? 0];
+    return [row.name, row.requests, row.delivered, row.evaluated, row.cited, row.confirmed, percent(row.cited, row.confirmed),
+      row.ratings, decimal(row.avgScore, '점'), n?.started ?? 0, ...grades, ...grades.map(v => percent(v, n?.started ?? 0)),
+      n?.novelty ?? 0, n?.primaryMatch ?? 0];
+  }
+  return {
+    name: label + '별 성과', columns: [label, '의뢰', 'AI 검색 결과 납품', '평가 완료', '인용 문헌', '확정 문헌', '인용률',
+      '평가 문헌', '품질점수', '착수', '전부활용', '일부활용', '미활용', '미판정', '전부활용률', '일부활용률', '미활용률',
+      '미판정률', '신규성 부정', '주인용발명'],
+    rows: rows.map(values), total: values(total),
+  };
 }
 
 export type Sort = { index: number; direction: 'ascending' | 'descending' };
@@ -127,13 +145,13 @@ export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export
     },
     performance: compact ? {
       name: 'AI 모델별 성과',
-      columns: ['AI 모델', ...qualityColumns, '활용 / 평가 의뢰', '인용 / 확정 문헌', '평가 문헌'],
+      columns: ['AI 모델', ...qualityColumns, '인용 / 평가 의뢰', '인용 / 확정 문헌', '평가 문헌'],
       rows: s.models.map(m => [modelText(m.model), ...performance(m, m.evaluated)]),
       // A request can have several models. Only count it once in the overall utilization rate.
       total: ['전체', ...performance({ ...totals, utilized: s.utilized, avgScore: totals.ratings ? totals.points / totals.ratings : null }, s.complete)],
     } : {
       name: '조사 방식별 평가',
-      columns: ['AI 모델', '문헌 수', '인용 수', '확정분 인용률', '활용률'],
+      columns: ['AI 모델', '문헌 수', '인용 수', '확정분 인용률', '인용 의뢰 비율'],
       rows: s.models.map(m => [modelText(m.model), m.documents, m.cited, percent(m.cited, m.confirmed), percent(m.utilized, m.evaluated)]),
       total: ['전체', s.documents, totals.cited, percent(totals.cited, totals.confirmed), percent(s.utilized, s.complete)],
     },
@@ -157,7 +175,7 @@ export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export
         m.evaluated, decimal(m.avgHours, '시간')]),
     } : {
       name: '모델별 검색 성과',
-      columns: ['모델', '작업', '납품', '평가', '출원별 활용률', '평가 문헌', '인용 문헌', '전체 인용률', '확정분 인용률', '평균 점수', '평균 처리시간'],
+      columns: ['모델', '작업', '납품', '평가', '인용 의뢰 비율', '평가 문헌', '인용 문헌', '전체 인용률', '확정분 인용률', '평균 점수', '평균 처리시간'],
       rows: s.models.map(m => [modelText(m.model), m.jobs, m.delivered, m.evaluated, percent(m.utilized, m.evaluated),
         m.ratings, m.cited, percent(m.cited, m.ratings), percent(m.cited, m.confirmed), decimal(m.avgScore, '점'), decimal(m.avgHours, '시간')]),
     },
@@ -167,7 +185,7 @@ export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export
       rows: s.paired.filter(p => p.matched).map(p => [modelText(p.model), modelText(p.peer), ...quality(p, p.matched), p.matched, p.ratings]),
     } : {
       name: '같은 의뢰에서 모델 비교',
-      columns: ['모델', '비교 상대', '공동 배정', '양쪽 평가', '제외', '평가 문헌', '확정분 인용률', '평균 점수', '의뢰 활용률'],
+      columns: ['모델', '비교 상대', '공동 배정', '양쪽 평가', '제외', '평가 문헌', '확정분 인용률', '평균 점수', '인용 의뢰 비율'],
       rows: s.paired.map(p => [modelText(p.model), modelText(p.peer), p.eligible, p.matched, p.eligible - p.matched,
         p.ratings, percent(p.cited, p.confirmed), decimal(p.avgScore, '점'), percent(p.utilized, p.matched)]),
     },
@@ -177,7 +195,7 @@ export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export
       rows: s.versions.map(v => [modelText(v.model), v.methodVersion || '—', v.modelVersion || '—', ...quality(v, v.requests), v.requests, v.ratings]),
     } : {
       name: '모델 및 프롬프트 버전별 성과',
-      columns: ['모델', '모델 버전', '프롬프트 버전', '의뢰', '평가 문헌', '인용 문헌', '전체 인용률', '평균 점수', '의뢰 활용률', '확정분 인용률'],
+      columns: ['모델', '모델 버전', '프롬프트 버전', '의뢰', '평가 문헌', '인용 문헌', '전체 인용률', '평균 점수', '인용 의뢰 비율', '확정분 인용률'],
       rows: s.versions.map(v => [modelText(v.model), v.modelVersion || '—', v.methodVersion || '—', v.requests, v.ratings, v.cited,
         percent(v.cited, v.ratings), decimal(v.avgScore, '점'), percent(v.utilized, v.requests), percent(v.cited, v.confirmed)]),
     },

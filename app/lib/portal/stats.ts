@@ -122,7 +122,8 @@ export async function monthlyStats(c:Ctx) {
     coalesce(SUM(rated=n AND used=1),0) AS utilized`;
   const summarySql = totals + 'SELECT ' + progress + ' FROM totals';
   if (c.query.get('summary') === '1') return c.first(summarySql,...args);
-  const [summary,models,ranks,versions,paired,notices,divisions,accounts] = await c.db.batch<Record<string, unknown>>([
+  const byDivision = c.admin || c.manager;
+  const [summary,models,ranks,versions,paired,notices,performance,divisions,accounts] = await c.db.batch<Record<string, unknown>>([
     c.sql(summarySql,...args),
     c.sql(base + `, by_model AS (
       SELECT model,COUNT(*) AS jobs,COUNT(result_id) AS delivered,SUM(evaluated) AS evaluated,
@@ -131,7 +132,7 @@ export async function monthlyStats(c:Ctx) {
       ), scores AS (
       SELECT j.model,${counts},${utilization('j')},
         SUM(t.score>=4) AS higher,SUM(t.score=3) AS equal,SUM(t.score<=2) AS lower,SUM(t.score) AS points
-      FROM jobs j JOIN portal_ratings t ON t.result_id=j.result_id GROUP BY j.model)
+      FROM jobs j JOIN portal_ratings t ON t.result_id=j.result_id WHERE j.evaluated=1 GROUP BY j.model)
       SELECT b.*,coalesce(s.ratings,0) AS ratings,coalesce(s.cited,0) AS cited,coalesce(s.confirmed,0) AS confirmed,
         coalesce(s.higher,0) AS higher,coalesce(s.equal,0) AS equal,coalesce(s.lower,0) AS lower,coalesce(s.points,0) AS points,
         s.avgScore,coalesce(s.utilized,0) AS utilized FROM by_model b LEFT JOIN scores s USING(model) ORDER BY b.model`,...args),
@@ -151,7 +152,11 @@ export async function monthlyStats(c:Ctx) {
       ${counts},${utilization('p')}
     FROM compared p LEFT JOIN portal_ratings t ON p.matched AND t.result_id=p.result_id
     GROUP BY p.model,p.peer ORDER BY min(p.model,p.peer),max(p.model,p.peer),p.model`,...args),
-    c.sql(base + noticeStatsSql(!!model),...args),
+    c.sql(base + noticeStatsSql(!!model,byDivision),...args),
+    ...(byDivision ? [c.sql(base + `SELECT j.bureau,j.division,COUNT(DISTINCT j.request_id) AS requests,
+      COUNT(DISTINCT j.result_id) AS delivered,COUNT(DISTINCT CASE WHEN j.evaluated THEN j.result_id END) AS evaluated,
+      ${counts} FROM jobs j LEFT JOIN portal_ratings t ON j.evaluated=1 AND t.result_id=j.result_id
+      GROUP BY j.bureau,j.division ORDER BY j.bureau,j.division`,...args)] : []),
     ...(c.admin ? [
       c.sql(totals + `SELECT bureau,division,${progress} FROM totals GROUP BY bureau,division ORDER BY bureau,division`,...args),
       c.sql(totals + `SELECT t.bureau,t.division,coalesce(l.login_id,t.owner) AS examiner,${progress}
@@ -167,8 +172,10 @@ export async function monthlyStats(c:Ctx) {
       directGrant:0,noInventive:0,fullMatch:0,novelty:0,primaryMatch:0,
     } as Record<string,unknown>,
   };
-  for (const {waiting,retryable,awaiting,...row} of notices.results) {
-    if (row.model!==null) noticeStats.models.push(row);
+  const divisionNotices = new Map<string,Record<string,unknown>>();
+  for (const {waiting,retryable,awaiting,bureau,division,...row} of notices.results) {
+    if (bureau!==null) divisionNotices.set(JSON.stringify([bureau,division]),row);
+    else if (row.model!==null) noticeStats.models.push(row);
     else {
       noticeStats.total=row;
       noticeStats.waiting=Number(waiting);
@@ -178,5 +185,8 @@ export async function monthlyStats(c:Ctx) {
   }
   return {...summary.results[0],month:month||null,asOf,models:models.results,ranks:ranks.results,versions:versions.results,paired:paired.results,
     noticeStats,
+    ...(byDivision ? { divisionPerformance:performance.results.map(row => ({
+      ...row,notice:divisionNotices.get(JSON.stringify([row.bureau,row.division])),
+    })) } : {}),
     ...(c.admin ? { divisions:divisions.results, accounts:accounts.results } : {})};
 }

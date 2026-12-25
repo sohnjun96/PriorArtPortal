@@ -73,8 +73,14 @@ function scoredRequests(singleModel:boolean) {
 }
 
 const unresolved = "started AND coalesce(grade,'') NOT IN ('full','partial','none')";
-export function noticeStatsSql(singleModel:boolean) {
-  return scoredRequests(singleModel) + `SELECT model,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
+export function noticeStatsSql(singleModel:boolean, byDivision:boolean) {
+  // Reuse each request's combined verdict once for its division, even when multiple AIs delivered.
+  const divisions = byDivision ? `UNION ALL
+    SELECT s.*,r.bureau,r.division FROM scored s JOIN portal_requests r ON r.id=s.id WHERE s.model IS NULL` : '';
+  return scoredRequests(singleModel) + `, breakdown AS (
+    SELECT s.*,NULL AS bureau,NULL AS division FROM scored s
+    ${divisions}
+  ) SELECT model,bureau,division,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
     COUNT(*) FILTER (WHERE checked AND NOT started AND NOT decided) AS waiting,
     COUNT(*) FILTER (WHERE started AND retryable) AS retryable,
     COUNT(*) FILTER (WHERE started AND retryable AND grade='awaiting') AS awaiting,
@@ -87,7 +93,7 @@ export function noticeStatsSql(singleModel:boolean) {
     COUNT(*) FILTER (WHERE started AND novelty=1) AS novelty,
     COUNT(*) FILTER (WHERE started AND primary_match) AS primaryMatch,
     COUNT(*) FILTER (WHERE ${unresolved}) AS unresolved
-  FROM scored GROUP BY model ORDER BY model`;
+  FROM breakdown GROUP BY model,bureau,division ORDER BY model,bureau,division`;
 }
 
 // No provider calls. Older confirmed matches may lack the stored inventive-step flag.

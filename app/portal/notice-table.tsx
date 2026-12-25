@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { NoticeCases, NoticeCounts } from '@/app/lib/portal/notice-stats';
+import { useId, useState } from 'react';
+import type { NoticeCases } from '@/app/lib/portal/notice-stats';
 import { call, Data, modelText, numberText, usePortal } from './common';
-import { percent, unknownBasis, type Row, type Stats, type Table } from './statistics-report';
+import { unknownBasis, type Row, type Stats, type Table } from './statistics-report';
 
 type Selection = {model:string; reason:'unresolved'|'basis'};
 
@@ -51,63 +51,12 @@ function Cases({selection,filter,close}:{selection:Selection;filter:string;close
   </section>;
 }
 
-const outcomes = [
-  ['full', '전부활용'], ['partial', '일부활용'], ['none', '미활용'], ['unresolved', '미판정'],
-] as const;
-
-function Distribution({ item }: { item: NoticeCounts }) {
-  const stack = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState<string[]>([]);
-  const segments = outcomes.map(([key, label]) => ({
-    key, label, value: item[key], rate: percent(item[key], item.started),
-    count: item[key].toLocaleString('ko-KR') + '건',
-  }));
-  const visible = segments.filter(s => s.value > 0);
-  const below = visible.filter(s => narrow.includes(s.key));
-
-  // Measure the labels at their actual font size. Keep narrow segments proportional.
-  useEffect(() => {
-    if (!stack.current) return;
-    const slices = Array.from(stack.current.children);
-    const observer = new ResizeObserver(() => {
-      const keys = slices.flatMap(slice => {
-        const label = slice.firstElementChild;
-        return label && label.scrollWidth > slice.clientWidth ? [slice.getAttribute('data-outcome')!] : [];
-      });
-      setNarrow(previous => previous.join() === keys.join() ? previous : keys);
-    });
-    for (const slice of slices) {
-      observer.observe(slice);
-      if (slice.firstElementChild) observer.observe(slice.firstElementChild);
-    }
-    return () => observer.disconnect();
-  }, [item]);
-
-  const description = item.started
-    ? segments.map(s => s.label + ' ' + s.rate + ' ' + s.count).join(', ')
-    : '착수 0건';
-  return <div role="img" aria-label={description}>
-    <div className="pp-notice-stack" ref={stack}>
-      {visible.map(({ key, label, value, rate, count }) =>
-        <span key={key} data-outcome={key} style={{ flexGrow: value }} title={label + ' ' + rate + ' ' + count}>
-          <span className="pp-notice-value" data-narrow={narrow.includes(key)}>
-            <span>{label}</span><strong>{rate}</strong><span>{count}</span>
-          </span>
-        </span>)}
-    </div>
-    {below.length > 0 && <div className="pp-notice-overflow">
-      {below.map(({ key, label, rate, count }) =>
-        <span key={key} data-outcome={key}>{label} <strong>{rate}</strong> {count}</span>)}
-    </div>}
-  </div>;
-}
-
-export function NoticeTable({table,stats,filter,details}:{
-  table:Table; stats:Stats['noticeStats']; filter:string; details:boolean;
+export function NoticeTable({table,stats,filter}:{
+  table:Table; stats:Stats['noticeStats']; filter:string;
 }) {
   const [selection,setSelection]=useState<Selection>();
   const region=useId();
-  const row=(values:Row,index:number,compact:boolean)=>{
+  const row=(values:Row,index:number)=>{
     const item=stats.models[index];
     const model=item?.model || '';
     const counts=item ?? stats.total;
@@ -119,17 +68,6 @@ export function NoticeTable({table,stats,filter,details}:{
         aria-expanded={expanded} aria-controls={region}
         onClick={()=>setSelection(expanded ? undefined : {model,reason})}>{label}</button>;
     }
-    if (compact) return <tr key={model}>
-      <th scope="row">{values[0]}</th>
-      <td data-label="착수">{counts.started.toLocaleString('ko-KR')}건</td>
-      <td>
-        <Distribution item={counts} />
-        {(unknown > 0 || counts.unresolved > 0) && <div className="pp-notice-links">
-          {unknown > 0 && link('basis', '구분 미확인 ' + unknown + '건')}
-          {counts.unresolved > 0 && link('unresolved', '미판정 사유')}
-        </div>}
-      </td>
-    </tr>;
     return <tr key={model}>
       <th scope="row">{values[0]}</th>
       {values.slice(1).map((cell,i)=>{
@@ -147,24 +85,7 @@ export function NoticeTable({table,stats,filter,details}:{
   };
   const heading=(name:string)=><th key={name} scope="col" rowSpan={2}>{name}</th>;
   return <>
-    {!details && <div className="pp-table pp-notice-overview" role="region" aria-label={table.name} tabIndex={0}>
-      <table>
-        <thead><tr>
-          <th scope="col">AI 모델</th><th scope="col">착수 건수</th>
-          <th scope="col">
-            <div className="pp-notice-heading">
-              <span>활용 분포</span>
-              <div className="pp-notice-legend" aria-hidden="true">
-                {outcomes.map(([key,label]) => <span key={key} data-outcome={key}>{label}</span>)}
-              </div>
-            </div>
-          </th>
-        </tr></thead>
-        <tbody>{table.rows.map((values,i) => row(values,i,true))}</tbody>
-        {table.total && <tfoot>{row(table.total,-1,true)}</tfoot>}
-      </table>
-    </div>}
-    <div className={'pp-table pp-notice-table' + (details ? '' : ' pp-notice-print')} role="region" aria-label={table.name} tabIndex={0}>
+    <div className="pp-table pp-notice-table" role="region" aria-label={table.name} tabIndex={0}>
       <table>
         <thead>
           <tr>{table.columns.slice(0,2).map(heading)}
@@ -172,8 +93,8 @@ export function NoticeTable({table,stats,filter,details}:{
             {table.columns.slice(6).map(heading)}</tr>
           <tr>{table.columns.slice(2,6).map(name=><th key={name} scope="col">{name}</th>)}</tr>
         </thead>
-        <tbody>{table.rows.map((values,i) => row(values,i,false))}</tbody>
-        {table.total && <tfoot>{row(table.total,-1,false)}</tfoot>}
+        <tbody>{table.rows.map((values,i) => row(values,i))}</tbody>
+        {table.total && <tfoot>{row(table.total,-1)}</tfoot>}
       </table>
     </div>
     <div id={region}>
