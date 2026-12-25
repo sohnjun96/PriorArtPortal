@@ -78,7 +78,9 @@ export async function monthlyStats(c:Ctx) {
   const base = `WITH jobs AS (
     SELECT r.id AS request_id,r.owner,r.bureau,r.division,r.number,r.created,j.id,j.model,j.state,j.result_id,
       e.result_id IS NOT NULL AS evaluated,
-      (julianday(s.delivered)-julianday(r.created))*24 AS hours,${versionSql.model} AS model_version,${versionSql.prompt} AS method_version
+      CASE WHEN json_extract(r.policy,'$.createdBasis') IS NOT 'selectionDeadline'
+        THEN (julianday(s.delivered)-julianday(r.created))*24 END AS hours,
+      ${versionSql.model} AS model_version,${versionSql.prompt} AS method_version
     FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id
     LEFT JOIN portal_results s ON s.id=j.result_id LEFT JOIN portal_evaluations e ON e.result_id=j.result_id
     WHERE ${filters.join(' AND ')}
