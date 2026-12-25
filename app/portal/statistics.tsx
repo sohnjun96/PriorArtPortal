@@ -4,7 +4,7 @@ import { currentOperationMonth } from '@/app/lib/evaluation';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { BureauPicker, call, Data, Empty, Heading, modelText, problem, ScopePicker, timeText, useData, usePortal } from './common';
-import { applicationTable, percent, performanceTable, reportTables, sortRows, tableRows, type Applications, type Breakdown, type Progress, type Sort, type Stats, type Table } from './statistics-report';
+import { applicationTable, breakdowns, percent, performanceTable, reportTables, sortRows, tableRows, type Applications, type Breakdown, type Progress, type Sort, type Stats, type Table } from './statistics-report';
 import type { Actor, Go } from './types';
 import { useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
@@ -195,8 +195,8 @@ type FilterOptions = {
 };
 
 type VersionPair = { modelVersion: string; promptVersion: string };
-const initialFilters = (demo: boolean) => ({
-  all: '', month: demo ? '' : currentOperationMonth(), division: '', examiner: '', model: '', modelVersion: '', promptVersion: '', cpc: '',
+const initialFilters = (demo: boolean, allBureaus: boolean) => ({
+  all: allBureaus ? '1' : '', month: demo ? '' : currentOperationMonth(), division: '', examiner: '', model: '', modelVersion: '', promptVersion: '', cpc: '',
 });
 type Filters = ReturnType<typeof initialFilters>;
 
@@ -215,7 +215,10 @@ function monthText(month: string) {
 export function Statistics({ actor }: { actor: Actor }) {
   const { bureau, bureaus, busy, revision, refresh, run, dataPrefix, scope: selection } = usePortal();
   const combined = selection === 'combined';
-  const [filters, setFilters] = useState(() => initialFilters(!!dataPrefix));
+  const admin = actor.role === 'admin';
+  const chooseBureau = bureaus.length > 1 && !dataPrefix;
+  const defaults = () => initialFilters(!!dataPrefix, admin && chooseBureau);
+  const [filters, setFilters] = useState(defaults);
   const [views, setViews] = useState(initialChoices);
   const [chart, setChart] = useState<Breakdown>('model');
   const filter = statsQuery(filters, combined);
@@ -232,7 +235,6 @@ export function Statistics({ actor }: { actor: Actor }) {
   const promptVersions = [...new Set(pairs.filter(p => !modelVersion || p.modelVersion === modelVersion)
     .map(p => p.promptVersion).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   const { data, error } = useData<Stats>(bureau, dataPrefix + '/stats/monthly' + (filter && '?' + filter), revision);
-  const admin = actor.role === 'admin';
   const label = dataPrefix ? '데모' : combined ? '데모 포함' : '';
   const scope = [!dataPrefix && (all ? '전체 심사국' : bureau), label, month || '전체 기간', division, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
@@ -240,8 +242,7 @@ export function Statistics({ actor }: { actor: Actor }) {
   const index = months.indexOf(month);
   const earlier = index >= 0 ? months[index + 1] : undefined;
   const later = index > 0 ? months[index - 1] : undefined;
-  const chooseBureau = bureaus.length > 1 && !dataPrefix;
-  const reset = () => setFilters(initialFilters(!!dataPrefix));
+  const reset = () => setFilters(defaults());
 
   function change(name: keyof Filters, value: string) {
     if (name === 'all' || name === 'month' || name === 'division') {
@@ -280,7 +281,7 @@ export function Statistics({ actor }: { actor: Actor }) {
         </button>
         <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" disabled={!data?.jobs || busy}
           onClick={() => data && run(() => download(bureau, filter, data, scope, [
-            performanceTable(data, !!all, 'model'), performanceTable(data, !!all, 'division'),
+            ...breakdowns(data).map(group => performanceTable(data, !!all, group)),
             ...Object.values(reportTables(data, !!all)),
           ], dataPrefix))}>
           <AppIcon name="document-download" size={18} />엑셀 저장

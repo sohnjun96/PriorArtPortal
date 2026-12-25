@@ -14,6 +14,7 @@ export type Stats = Progress & {
   noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; waiting:number; retryable:number; awaiting:number };
   divisions?: Division[];
   divisionPerformance?: (Performance & Pick<Division, 'bureau' | 'division'>)[];
+  bureauPerformance?: (Performance & { bureau: string })[];
   accounts?: (Division & { examiner: string })[];
   versions: (Count & { model: string; modelVersion: string; methodVersion: string; requests: number; utilized: number })[];
   models: (Count & Scores & { model: string; jobs: number; documents: number; delivered: number; evaluated: number; utilized: number; avgHours: number | null })[];
@@ -80,8 +81,15 @@ export function scoreTotals(models: Stats['models']) {
 
 type Performance = Count & Pick<Progress,'requests' | 'delivered' | 'evaluated'> & { notice?: NoticeCounts };
 export type PerformanceRow = Performance & { name: string };
-export type Breakdown = 'model' | 'division';
-export const breakdownLabels = { model: 'AI 종류', division: '심사과' };
+export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과' };
+export type Breakdown = keyof typeof breakdownLabels;
+
+// The API supplies bureau totals to administrators only. Keep the chart and workbook in sync.
+export function breakdowns(s: Stats): Breakdown[] {
+  if (s.bureauPerformance) return ['model', 'bureau'];
+  if (s.divisionPerformance) return ['model', 'division'];
+  return ['model'];
+}
 
 export function performanceRows(s: Stats, all: boolean, group: Breakdown) {
   const scores = scoreTotals(s.models);
@@ -89,10 +97,15 @@ export function performanceRows(s: Stats, all: boolean, group: Breakdown) {
     name: '전체', requests: s.requests, delivered: s.delivered, evaluated: s.evaluated,
     ...scores, avgScore: scores.ratings ? scores.points / scores.ratings : null, notice: s.noticeStats.total,
   };
-  const notices = new Map(s.noticeStats.models.map(m => [m.model, m]));
-  const rows: PerformanceRow[] = group === 'division'
-    ? (s.divisionPerformance ?? []).map(d => ({ ...d, name: subject(d, all) }))
-    : s.models.map(m => ({ ...m, name: modelText(m.model), requests: m.jobs, notice: notices.get(m.model) }));
+  let rows: PerformanceRow[];
+  if (group === 'bureau') {
+    rows = (s.bureauPerformance ?? []).map(b => ({ ...b, name: b.bureau.endsWith('납품 데모') ? '데모' : b.bureau }));
+  } else if (group === 'division') {
+    rows = (s.divisionPerformance ?? []).map(d => ({ ...d, name: subject(d, all) }));
+  } else {
+    const notices = new Map(s.noticeStats.models.map(m => [m.model, m]));
+    rows = s.models.map(m => ({ ...m, name: modelText(m.model), requests: m.jobs, notice: notices.get(m.model) }));
+  }
   return { rows, total };
 }
 

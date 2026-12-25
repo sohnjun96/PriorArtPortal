@@ -105,6 +105,12 @@ async function checkNoticeStats(admin, items) {
   const sheet = report.performanceTable(stats,false,'division');
   assert.equal(sheet.rows.length,4);
   assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점',7,2,1,1,3,'28.6%','14.3%','14.3%','42.9%',1,1]);
+  assert.deepEqual(report.breakdowns(stats),['model','bureau']);
+  const bureauSheet = report.performanceTable(stats,false,'bureau');
+  assert.equal(bureauSheet.name,'심사국별 성과');
+  // Four divisions with different numbers of rated documents must yield one weighted result.
+  assert.deepEqual(bureauSheet.rows,[['데모',...sheet.total.slice(1)]]);
+  assert.deepEqual(stats.bureauPerformance[0].notice,total);
   const targets = path+'?detail=notice-targets';
   const {items:candidates} = await admin(targets);
   assert.equal(stats.noticeStats.waiting,2);
@@ -361,6 +367,11 @@ async function checkCatalog(admin, worker) {
   assert.equal((await admin('/stats/monthly')).requests,2);
   const combined = await admin('/stats/monthly?all=1&includeDemo=1');
   assert.deepEqual([combined.requests,combined.jobs,combined.delivered],[12,14,10]);
+  const bureauSheet = report.performanceTable(combined,true,'bureau');
+  assert.deepEqual(bureauSheet.rows.map(row=>row.slice(0,4)),[['샘플',2,0,0],['데모',10,10,8]]);
+  assert.equal(bureauSheet.rows[0][6],'—');
+  assert.equal(bureauSheet.rows[0][8],'—');
+  assert.equal(bureauSheet.total[1],12);
   assert.equal((await admin('/stats/monthly?includeDemo=1&detail=applications')).items.length,14);
   assert.equal((await admin('/stats/monthly?includeDemo=1&detail=filters')).examiners.length,7);
   assert.equal((await admin('/stats/monthly?includeDemo=1&examiner=' + encodeURIComponent('가상01'))).requests,2);
@@ -545,6 +556,8 @@ async function checkCatalog(admin, worker) {
   await frontier(url+'latest','POST',{example:'sequence'});
   const frontierStats = await frontier('/stats/monthly');
   assert.ok(!('accounts' in frontierStats) && !('divisions' in frontierStats));
+  assert.ok(!('bureauPerformance' in frontierStats));
+  assert.deepEqual(report.breakdowns(frontierStats),['model','division']);
   const notices = frontierStats.noticeStats;
   const perDivision = frontierStats.divisionPerformance;
   assert.ok(perDivision.length > 0);
@@ -557,6 +570,11 @@ async function checkCatalog(admin, worker) {
   assert.deepEqual(notices.models.map(m=>[m.model,m.started,m.full,m.partial,m.primaryMatch]),[[model,2,1,1,1],[second,1,0,1,1]]);
   const filteredStats = await frontier(version+'&promptVersion=v1');
   const filtered = filteredStats.noticeStats;
+  const byBureau = await admin('/stats/monthly?all=1');
+  assert.deepEqual(byBureau.bureauPerformance.map(row=>row.notice),[notices.total]);
+  assert.equal(byBureau.bureauPerformance[0].requests,byBureau.requests);
+  assert.equal(byBureau.bureauPerformance[0].delivered,byBureau.delivered);
+  assert.deepEqual((await admin(version+'&promptVersion=v1')).bureauPerformance[0].notice,filtered.total);
   assert.deepEqual(filteredStats.divisionPerformance.find(d=>d.delivered)?.notice,filtered.total);
   assert.deepEqual(filtered.total,{model:null,delivered:1,checked:1,started:1,full:0,partial:1,none:0,unresolved:0,
     directGrant:0,noInventive:0,fullMatch:0,novelty:1,primaryMatch:1});

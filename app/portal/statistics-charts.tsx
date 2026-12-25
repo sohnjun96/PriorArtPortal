@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { NoticeCounts } from '@/app/lib/portal/notice-stats';
 import { NoticeBatch, NoticeBatchButton, type useNoticeBatch } from './notice-batch';
-import { breakdownLabels, percent, performanceRows, type Breakdown, type PerformanceRow, type Stats } from './statistics-report';
+import { breakdownLabels, breakdowns, percent, performanceRows, type Breakdown, type PerformanceRow, type Stats } from './statistics-report';
 
 const count = (n: number) => n.toLocaleString('ko-KR') + '건';
 
@@ -108,15 +108,16 @@ function utilization({ name, notice }: PerformanceRow) {
 export function Charts({ stats: s, all, view, changeView, batch }: {
   stats: Stats; all: boolean; view: Breakdown; changeView: (next: Breakdown) => void; batch: ReturnType<typeof useNoticeBatch>;
 }) {
-  const group = s.divisionPerformance ? view : 'model';
+  const groups = breakdowns(s);
+  const group = groups.includes(view) ? view : 'model';
   const label = breakdownLabels[group];
   const { rows, total } = performanceRows(s, all, group);
   return <>
     <section className="pp-stat-panel pp-performance-chart">
       <header>
         <h2>심사관 평가</h2>
-        {s.divisionPerformance && <div className="pp-stat-switch" role="group" aria-label="평가와 활용률 비교 기준">
-          {(['model','division'] as const).map(key =>
+        {groups.length > 1 && <div className="pp-stat-switch" role="group" aria-label="평가와 활용률 비교 기준">
+          {groups.map(key =>
             <button type="button" key={key} aria-pressed={group === key} onClick={() => changeView(key)}>
               {breakdownLabels[key]}별
             </button>)}
