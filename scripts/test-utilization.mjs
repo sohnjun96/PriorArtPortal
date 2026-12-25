@@ -73,6 +73,14 @@ assert.equal(patentNumber('공개특허공보 제10-2019-0001234호 (A)'),patent
 assert.equal(patentNumber('미국 특허출원공개공보 US 2016/0099987 A1호'),patentNumber('US20160099987A1'));
 assert.equal(patentNumber('미국 특허출원공개공보 JP2009/0178295호'),'');
 assert.equal(patentNumber('일본 공개특허공보 특개평06-279311호'),patentNumber('JPH6279311'));
+assert.equal(patentNumber('일본 공개특허공보 특개소58-12345호'),patentNumber('JPS58012345A').slice(0,-1));
+assert.notEqual(patentNumber('일본 공개특허공보 특개소58-12345호'),patentNumber('JPS5812345'));
+assert.equal(patentNumber('공고특허 제1994-0001420호'),patentNumber('KR940001420B1'));
+assert.equal(patentNumber('대한민국 특허공고공보 제94-0001420호'),patentNumber('KR1019940001420B1'));
+assert.notEqual(patentNumber('공고특허 제1994-0001420호'),patentNumber('KR19940001420A'));
+assert.equal(patentNumber('공고특허 제1994-0001420호 A1'),'');
+assert.equal(patentNumber('등록실용신안공보 제20-0318818호'),patentNumber('KR200318818Y1'));
+assert.notEqual(patentNumber('등록실용신안공보 제20-0318818호'),patentNumber('KR200318818U'));
 assert.notEqual(patentNumber('EP0001234A1'),patentNumber('EP0001234B1'));
 assert.notEqual(patentNumber('KR20190001234A'),patentNumber('US20190001234A'));
 const s = {

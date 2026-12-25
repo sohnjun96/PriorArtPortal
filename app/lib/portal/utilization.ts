@@ -54,7 +54,12 @@ export function patentNumber(raw: string) {
     .replace(/^국제/,'WO').replace(/^유럽/,'EP').replace(/^중국/,'CN');
   // A Korean publication title may repeat the same country code before the serial.
   // Keep the publication descriptor for KR kind inference and reject conflicting prefixes.
-  const compact = input.replace(/[\s,./·\-‐‑–—]/g,'')
+  const compact = input.replace(/\s/g,'')
+    // Preserve a printed era-year boundary before removing punctuation. Without
+    // this step S58-12345 is misread as S5-812345.
+    .replace(/((?:특개|JP|공보|제)(?:평성?|소화?|H|S)\d{1,2})[\-‐‑–—/](\d{1,6})(?!\d)/,
+      (_,year:string,serial:string)=>year+serial.padStart(6,'0'))
+    .replace(/[,./·\-‐‑–—]/g,'')
     .replace(/(\d)호?\(([A-Z]\d?)\)호?$/,'$1$2').replace(/(\d[A-Z]\d?)호$/,'$1')
     .replace(/^([A-Z]{2})([가-힣]*)\1(?=\d|[HS]\d)/,'$1$2');
   // Older Japanese publications may retain the era year in both the notice and the delivered number.
@@ -65,15 +70,26 @@ export function patentNumber(raw: string) {
     const prefix = /^(평|H)/.test(era[1]) ? 'H' : 'S';
     return 'JP' + prefix + year + era[2].slice(-6) + (era[3] || '').replace(/^A1$/,'A');
   }
-  const parsed = /^(?:([A-Z]{2}))?((?:공개|등록|특허|실용신안|출원|공표|공보|문헌|특개|명세서|번역문|제)*)(\d{5,16})호?([A-Z]\d?)?$/.exec(compact);
+  const parsed = /^(?:([A-Z]{2}))?((?:공개|공고|등록|특허|실용신안|출원|공표|공보|문헌|특개|명세서|번역문|제)*)(\d{5,16})호?([A-Z]\d?)?$/.exec(compact);
   if (!parsed) return '';
   const country = parsed[1] || (parsed[2] && /특허|실용신안/.test(parsed[2]) ? 'KR' : '');
   if (!country) return '';
   let serial = parsed[3];
   let kind = parsed[4] || '';
   if (country === 'KR') {
+    const utility=/실용신안/.test(parsed[2]);
+    const announced=/공고/.test(parsed[2]);
+    if (announced && (/공개/.test(parsed[2]) || /^A/.test(kind))) return '';
     if (/^10(?:19|20)\d{9}$/.test(serial) || /^10\d{7}$/.test(serial)) serial = serial.slice(2);
-    if (!kind) kind = /등록/.test(parsed[2]) ? 'B' : /공개/.test(parsed[2]) ? 'A' : '';
+    if (!kind && (announced || /등록/.test(parsed[2]))) kind=utility ? 'Y' : 'B';
+    if (!kind && /공개/.test(parsed[2])) kind=utility ? 'U' : 'A';
+    // Old Korean examined publications may use a two-digit year. Keep
+    // the B kind distinct from A, and utility-model registrations from both.
+    if (/^[89]\d{8}$/.test(serial) && (announced || /^B/.test(kind))) serial='19'+serial;
+    if (/^Y1?$/.test(kind)) {
+      if (/^\d{7}$/.test(serial)) serial='20'+serial;
+      kind='Y';
+    }
   }
   if (country === 'US' && serial.length <= 9) serial = serial.replace(/^0+(?=\d)/,'');
   if (kind === 'A1' || kind === 'B1') kind = kind[0];
