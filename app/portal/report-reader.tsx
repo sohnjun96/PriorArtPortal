@@ -40,7 +40,7 @@ function OverallReport({ markdown, delivery, jump }: { markdown: string; deliver
   }, []);
   return <section className="pp-reader-overall" aria-label="종합보고서" data-long={long}>
     <header className="pp-head">
-      <h2><AppIcon name="document-text" size={23} />종합보고서</h2>
+      <h2><AppIcon name="document-text" size={21} />종합보고서</h2>
       <div className="pp-row">
         {delivery}
         {jump && <button type="button" className="pp-reader-jump" onClick={jump}>
@@ -92,13 +92,15 @@ function CitationInfo({ citation: c, showClaims }: { citation: Citation; showCla
   return <header>
     <div className="pp-reader-source">
       <span>{kind(c)}문헌 {String(c.rank).padStart(2, '0')}</span>
-      {!dataPrefix && <LiteratureLink reference={name(c)} url={c.url} className="pp-text">
-        {c.url ? '원문 열기' : '문헌 검색'}
-      </LiteratureLink>}
-      {citation && <button type="button" className="pp-small pp-reader-copy" onClick={copyCitation} aria-label="인용 문구 복사">
-        {copy === 'done' ? <span className="pp-tick" aria-hidden="true" /> : <AppIcon name="clipboard-list" size={16} />}
-        {copy === 'done' ? '복사됨' : '인용 문구 복사'}
-      </button>}
+      <div className="pp-reader-source-actions">
+        {!dataPrefix && <LiteratureLink reference={name(c)} url={c.url} className="pp-text">
+          {c.url ? '원문 열기' : '문헌 검색'}
+        </LiteratureLink>}
+        {citation && <button type="button" className="pp-small pp-reader-copy" onClick={copyCitation} aria-label="인용 문구 복사">
+          {copy === 'done' ? <span className="pp-tick" aria-hidden="true" /> : <AppIcon name="clipboard-list" size={16} />}
+          {copy === 'done' ? '복사됨' : '인용 문구 복사'}
+        </button>}
+      </div>
     </div>
     {start >= 0 ? <h2 ref={reference} className="pp-reader-reference">
       {citation.slice(0, start)}<strong>{title}</strong>{citation.slice(start + title.length)}
@@ -183,6 +185,7 @@ function References({ citations, ratings, selected, select }: {
           <span className="pp-reader-meta">
             <b>{String(c.rank).padStart(2, '0')}</b>{kind(c)}
             {rating && <span data-scored={rating.score !== null}>
+              {rating.score !== null && <i className="pp-tick" aria-hidden="true" />}
               {rating.score !== null ? rating.score + '점' : '미평가'}{rating.cited && ' · 인용'}
             </span>}
           </span>
@@ -292,14 +295,15 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
         {!overall && delivery}
         <div className="pp-reader-actions">
           {changed && <small role="status">저장 전</small>}
-          {evaluate && !complete && <button className="pp-next-score" type="button" disabled={busy} onClick={jumpToUnscored}>
-            미평가로 이동
+          {evaluate && !complete && <button className="pp-next-score" type="button" disabled={busy} onClick={jumpToUnscored}
+            aria-label="미평가로 이동">
+            <span>미평가<span>로 이동</span></span><AppIcon name="arrow-right" size={16} />
           </button>}
           {citations.length > 1 && <div className="pp-reader-step">
             <button type="button" disabled={selected === 0} aria-label="이전 문헌" onClick={() => select(selected - 1)}>
               <AppIcon name="arrow-left" size={17} />
             </button>
-            <span aria-live="polite">{citation.rank} / {citations.length}</span>
+            <span aria-live="polite"><b>{citation.rank}</b> / {citations.length}</span>
             <button type="button" disabled={selected === citations.length - 1} aria-label="다음 문헌" onClick={() => select(selected + 1)}>
               <AppIcon name="arrow-right" size={17} />
             </button>
@@ -362,24 +366,28 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
       </button>
       <span className="pp-chevron pp-chevron-right" aria-hidden="true" />
       <strong>AI 검색 결과</strong>
-      <span className="pp-reader-number">{numberText(view.job.applicationNumber)}</span>
       {dataPrefix && <span className="pp-demo-label">데모</span>}
-      {view.job.versionLabel && <span className="pp-reader-version">{view.job.versionLabel}</span>}
+      <span className="pp-reader-identity">
+        <span className="pp-reader-number">{numberText(view.job.applicationNumber)}</span>
+        {view.job.versionLabel && <span className="pp-reader-version">{view.job.versionLabel}</span>}
+      </span>
     </nav>
     <div className="pp-reader-stage">
-      <h1>{view.title}</h1>
-      {jobs.length > 1 && <nav className="pp-reader-tabs" aria-label="AI 모델">
-        {jobs.map(job => {
-          const state = states[job.resultId];
-          return <button type="button" key={job.resultId} aria-pressed={active === job.resultId}
-            disabled={busy} onClick={() => switchModel(job.resultId)}>
-            {modelText(job.model)}
-            {state === 'draft'
-              ? active !== job.resultId && <small data-state="draft">저장 전</small>
-              : (state === 'saved' || job.evaluated) && <small>평가 완료</small>}
-          </button>;
-        })}
-      </nav>}
+      <div className="pp-reader-heading">
+        <h1>{view.title}</h1>
+        {jobs.length > 1 && <nav className="pp-reader-tabs" aria-label="AI 모델">
+          {jobs.map(job => {
+            const state = states[job.resultId];
+            return <button type="button" key={job.resultId} aria-pressed={active === job.resultId}
+              disabled={busy} onClick={() => switchModel(job.resultId)}>
+              {modelText(job.model)}
+              {state === 'draft'
+                ? active !== job.resultId && <small data-state="draft">저장 전</small>
+                : (state === 'saved' || job.evaluated) && <small><span className="pp-tick" aria-hidden="true" />평가 완료</small>}
+            </button>;
+          })}
+        </nav>}
+      </div>
       {/* Mount each report on first visit. Switching models preserves independent, unsaved scores. */}
       {jobs.filter(job => opened.includes(job.resultId)).map(job =>
         <div className="pp-reader-session" key={job.resultId} hidden={active !== job.resultId}>
