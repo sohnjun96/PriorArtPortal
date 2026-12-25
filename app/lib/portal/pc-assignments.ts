@@ -12,19 +12,15 @@ type Assigned = {
   jobId:string; model:string; state:string; assigned:number;
 };
 type InputRow = {
-  assignmentId:string; claims:string; referenceDate:string; targets:string;
-  notes:string; prompts:string|null; maxDocuments:number;
+  assignmentId:string; claims:string; referenceDate:string; notes:string; maxDocuments:number;
 };
 type ClaimSet = {claimSetId:string;versionLabel:string;claims:{number:number;text:string}[]};
 
 function requestInput(row:InputRow) {
   const source = JSON.parse(row.claims) as ClaimSet;
-  const targets = JSON.parse(row.targets) as number[];
   return {
     claimSetId:source.claimSetId,versionLabel:source.versionLabel,claims:source.claims,
-    targetClaimNumbers:targets.length ? targets : source.claims.map(claim=>claim.number),
     searchReferenceDate:row.referenceDate,searchNotes:row.notes,maxDocuments:row.maxDocuments,
-    prompts:row.prompts ? JSON.parse(row.prompts) : [],
   };
 }
 
@@ -65,8 +61,8 @@ export async function syncAssignments(c:Ctx, keyId:string) {
       m.id AS jobId,m.model,m.state,m.lease IS a.id AS assigned
       ${from} JOIN portal_jobs m ON m.request_id=r.id WHERE ${scope}
       ORDER BY r.created,r.rowid,m.rowid`,...args),
-    c.sql(`SELECT a.id AS assignmentId,r.claims,r.reference_date AS referenceDate,r.targets,r.notes,
-      json_extract(r.policy,'$.maxCitations') AS maxDocuments,json_extract(r.policy,'$.prompts') AS prompts
+    c.sql(`SELECT a.id AS assignmentId,r.claims,r.reference_date AS referenceDate,r.notes,
+      json_extract(r.policy,'$.maxCitations') AS maxDocuments
       ${from} WHERE ${scope}
       AND a.id NOT IN (SELECT value FROM json_each(?))`,...args,JSON.stringify(known)),
   ];

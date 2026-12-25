@@ -14,7 +14,7 @@ export type RecordJob = RequestEvaluation & {
   state:string; evaluated:number; deliveredAt:string | null;
 };
 export type AdminCase = RecordOwner & {
-  state:string; cpc:string[]; versionLabel:string; referenceDate:string; targets:number[]; notes:string;
+  state:string; cpc:string[]; versionLabel:string; referenceDate:string; notes:string;
   delivered:number; evaluated:number; jobs:RecordJob[];
   evaluation?:RequestEvaluation;
   assessments?:AssessmentSummary[];
@@ -113,10 +113,10 @@ export async function adminRecords(c:Ctx, literature:boolean) {
   }
 
   required(!state || caseStates.includes(state), '의뢰 상태를 확인해 주세요.');
-  type Row = Omit<AdminCase,'jobs'|'cpc'|'targets'|'demo'> & { total:number; cpc:string; targets:string };
+  type Row = Omit<AdminCase,'jobs'|'cpc'|'demo'> & { total:number; cpc:string };
   const rows = await c.all<Row>(`WITH cases AS (
     SELECT ${common},r.cpc,json_extract(r.claims,'$.versionLabel') AS versionLabel,
-      r.reference_date AS referenceDate,r.targets,r.notes,count(j.result_id) AS delivered,count(e.result_id) AS evaluated,
+      r.reference_date AS referenceDate,r.notes,count(j.result_id) AS delivered,count(e.result_id) AS evaluated,
       ${caseStatus} AS state
     FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id
     LEFT JOIN portal_evaluations e ON e.result_id=j.result_id LEFT JOIN portal_org_logins l ON l.user_id=r.owner
@@ -146,7 +146,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
       points += jobPoints;
       ratings += jobRatings;
     }
-    return { ...row, demo:row.bureau === c.demoBureau, cpc:JSON.parse(row.cpc), targets:JSON.parse(row.targets),
+    return { ...row, demo:row.bureau === c.demoBureau, cpc:JSON.parse(row.cpc),
       assessments:summaries.get(row.requestId), jobs:requestJobs,
       evaluation:row.state === 'evaluated' ? evaluationSummary({documents,cited,points,ratings}) : undefined };
   });

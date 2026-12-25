@@ -96,7 +96,7 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
 export type JobRow = {
   id:string; request_id:string; number:string; title:string; model:string; owner:string; bureau:string; division:string;
   cpc:string; version_label:string;
-  claim_id:string; reference_date:string; targets:string; notes:string; created:string; max_citations:number; prompt_json:string|null;
+  claim_id:string; reference_date:string; notes:string; created:string; max_citations:number; prompt_json:string|null;
   state:string; assignee:string|null; lease:string|null; failure:string|null; pc_key:string|null;
   result_id:string|null; version:number; revision:number; evaluated:number;
 };
@@ -116,7 +116,7 @@ export function jobSelect({ metadataOnly = false } = {}) {
   const prompt = metadataOnly ? "json_remove(p.value,'$.content')" : 'p.value';
   return `SELECT j.*,pc.key_id AS pc_key,r.number,r.title,r.owner,r.bureau,r.division,r.claim_id,
     r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label,
-    r.reference_date,r.targets,r.notes,r.created,json_extract(r.policy,'$.maxCitations') AS max_citations,
+    r.reference_date,r.notes,r.created,json_extract(r.policy,'$.maxCitations') AS max_citations,
     (SELECT ${prompt} FROM json_each(r.policy,'$.prompts') p
       WHERE json_extract(p.value,'$.model')=j.model LIMIT 1) AS prompt_json,
     e.result_id IS NOT NULL AS evaluated
@@ -136,8 +136,8 @@ export function jobView(row: JobRow, actor: Actor) {
     bureau:row.bureau,division:row.division,claimSetId:row.claim_id,model:row.model,
     cpc:JSON.parse(row.cpc) as string[],versionLabel:row.version_label,
     requestedAt:row.created, searchReferenceDate:row.reference_date, searchNotes:row.notes,
-    targetClaimNumbers:JSON.parse(row.targets) as number[], maxCitations:row.max_citations,
-    prompt:actor.role === 'admin' || actor.frontierBureaus.includes(row.bureau) ? jobPrompt(row) : undefined,
+    maxCitations:row.max_citations,
+    prompt:actor.via === 'session' && (actor.role === 'admin' || actor.frontierBureaus.includes(row.bureau)) ? jobPrompt(row) : undefined,
     state, mine, evaluated:!!row.evaluated, untouched:row.revision===0,
     leaseId:mine && state === 'in_progress' ? row.lease : undefined,
     assignmentRevision:actor.role === 'admin' && state === 'in_progress' ? row.revision : undefined,

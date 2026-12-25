@@ -192,7 +192,7 @@ Cloudflare Pages에서 두 평가 모드를 검증하려면 `main` 커밋 제목
 
 총괄 관리자 세션에서 `GET /requests`, `GET /stats/monthly`, `GET /admin/cases`, `GET /admin/literature`에 `includeDemo=1`을 붙이면 데모가 포함된다. 생략하면 운영 건만 조회한다.
 
-작업의 `prompt`는 접수 당시 적용된 설정이 있을 때만 제공한다. 모델 버전은 `modelVersion`, 프롬프트 버전은 `version`, 설명은 `description`, 자동 적용일은 `effectiveDate`다. 날짜를 지정하지 않으면 빈 문자열이다. 등록한 본문은 해당 심사국의 조사 담당자나 관리자가 작업 API의 `prompt.content` 또는 **AI 검색 → 자료 받기·작업 관리 → 프롬프트 복사**에서 확인한다. 심사관에게는 프롬프트를 제공하지 않는다.
+작업의 `prompt`는 해당 심사국의 조사 담당자나 관리자가 웹에 로그인한 경우에만 제공한다. 모델 버전은 `modelVersion`, 프롬프트 버전은 `version`, 설명은 `description`, 자동 적용일은 `effectiveDate`다. 등록한 본문은 **AI 검색 → 자료 받기·작업 관리 → 프롬프트 복사**에서 확인한다. 자동화 키로 조회한 작업 및 [PC 동기화 API](PORTAL_PC_V2.openapi.yaml)에는 프롬프트가 포함되지 않는다.
 
 납품 본문에서 `modelVersion`, `methodVersion`, `searchedAt`을 생략할 수 있다. 서버는 접수 시 고정한 두 버전을 납품본에 기록한다. 설정이 없는 작업은 기존 API가 보낸 버전 값을 사용하고, 값이 없으면 비워 둔다. 검색 시각의 기본값은 최초 납품 시각이다. 수정 납품 시 기존 버전 정보와 검색 시각을 유지한다.
 

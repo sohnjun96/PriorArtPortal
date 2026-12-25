@@ -17,7 +17,7 @@ export type RequestRow = {
   demo?: boolean;
   requestId: string; applicationNumber: string; title: string; requestedAt: string; claimSetId: string;
   bureau: string; division: string; searchReferenceDate: string; searchNotes: string;
-  targetClaimNumbers: number[]; state: string; jobs: Job[]; canCancel: boolean;
+  state: string; jobs: Job[]; canCancel: boolean;
   cpc?: string[]; versionLabel?: string; evaluationState?: 'waiting' | 'pending' | 'partial' | 'complete';
 };
 export type Job = Omit<RequestRow, 'jobs' | 'canCancel' | 'evaluationState' | 'evaluation'> & {

@@ -22,6 +22,23 @@ def assignment_id(value):
     return value
 
 
+def result_name(name):
+    """Keep portal model names readable, including Korean, without Windows device or receipt collisions."""
+    require(isinstance(name, str) and re.fullmatch(r'[^\W_][\w. -]{0,39}', name), '모델 이름을 확인하세요.')
+    stem = name.lower()
+    if (stem == 'input' or stem.endswith('.receipt') or
+            re.fullmatch(r'con|prn|aux|nul|(?:com|lpt)[0-9¹²³]', stem.split('.')[0].rstrip())):
+        stem = '_' + stem
+    return stem + '.json'
+
+
+def owns_folder(folder, aid):
+    try:
+        return read(folder / 'input.json')['assignmentId'] == aid
+    except LOCAL_ERRORS:
+        return False
+
+
 @contextmanager
 def exclusive(folder):
     """The OS releases the per-folder lock even after an unexpected exit."""
@@ -74,20 +91,42 @@ class Queue:
         self.outbox = self.root / 'outbox'
         self.outbox.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-    def stage(self, row):
-        """Only a final .ready.json file can trigger a submission."""
+    def folder(self, row):
+        """Never reuse another assignment's files, even for the same application and model."""
         aid = assignment_id(row['assignmentId'])
-        folder = self.root / aid
+        # Both 1020240000001 and 10-2024-0000001 use the same display format.
+        match = re.fullmatch(r'([0-9]{2})-?([0-9]{4})-?([0-9]{7})', row['applicationNumber'])
+        require(match, '출원번호를 확인하세요.')
+        number = '-'.join(match.groups())
+        main = self.root / number
+        repeat = self.root / 'repeat' / aid / number
+        if 'inputFile' in row:
+            # Only accept the two paths derived from validated server identifiers.
+            require(row['inputFile'] in (number + '/input.json', f'repeat/{aid}/{number}/input.json'),
+                    '진행 목록의 입력 파일 경로를 확인하세요.')
+            folder = self.root / Path(row['inputFile']).parent
+        elif repeat.exists() or (main.exists() and not owns_folder(main, aid)):
+            folder = repeat
+        else:
+            folder = main
+        require(folder.resolve() == folder, '연결된 폴더는 작업 폴더로 사용할 수 없습니다.')
+        return folder
+
+    def stage(self, row):
+        """Only the exact model filename for an assigned job triggers a submission."""
+        aid = assignment_id(row['assignmentId'])
+        folder = self.folder(row)
         errors = 0
         for model in row['models']:
             if not model['assigned']:
                 continue
             job = identifier(model['jobId'])
-            ready = folder / (job + '.ready.json')
+            ready = folder / result_name(model['name'])
             pending = self.outbox / (aid + '_' + job + '.json')
-            if not ready.is_file() or pending.exists() or (folder / (job + '.receipt.json')).exists():
+            if not ready.is_file() or pending.exists() or ready.with_suffix('.receipt.json').exists():
                 continue
             try:
+                require(not ready.is_symlink() and ready.name == model['resultFile'], '결과 파일 이름을 확인하세요.')
                 raw = (folder / 'input.json').read_bytes()
                 require(hashlib.sha256(raw).hexdigest() == row.get('inputDigest'),
                         '입력 파일이 변경되어 원본을 다시 받습니다. 결과와 원본을 확인하세요.')
@@ -97,9 +136,10 @@ class Queue:
                 data = read(ready)
                 check_result(data, source, model, self.client.key)
                 # Freeze the exact body until the server acknowledges it, even on process restart.
-                write(pending, data)
+                write(pending, {'body': data, 'applicationNumber': row['applicationNumber'],
+                                'inputFile': row['inputFile'], 'model': model['name']})
             except LOCAL_ERRORS as err:
-                warn(ready.name, err)
+                warn(str(ready.relative_to(self.root)), err)
                 errors += 1
         return errors
 
@@ -107,11 +147,17 @@ class Queue:
         aid, job = path.stem.split('_')
         assignment_id(aid)
         identifier(job)
-        receipt = self.root / aid / (job + '.receipt.json')
+        pending = read(path)
+        if 'documents' in pending:  # Already sent by the previous client, awaiting its receipt.
+            body = pending
+            receipt = self.root / aid / (job + '.receipt.json')
+        else:
+            body = pending['body']
+            folder = self.folder({**pending, 'assignmentId': aid})
+            receipt = (folder / result_name(pending['model'])).with_suffix('.receipt.json')
         if receipt.exists():
             path.unlink()
             return False
-        body = read(path)
         require(self.client.key.encode() not in encode(body), '결과에 포털 키가 들어 있습니다.')
         token = hashlib.sha256(encode([aid, job, body])).hexdigest()
         try:
@@ -129,6 +175,9 @@ class Queue:
 
     def sync(self):
         rows = read(self.index)['items'] if self.index.is_file() else []
+        # Refresh old ID-based workspaces in the new layout. Keep their files untouched.
+        rows = [row for row in rows if row['inputFile'] != assignment_id(row['assignmentId']) + '/input.json']
+        previous = {row['assignmentId']: row for row in rows}
         errors = sum(self.stage(row) for row in rows)
         uploaded = 0
         # A lost final receipt can outlive the assignment in the server's active list.
@@ -145,7 +194,7 @@ class Queue:
         for row in rows:
             aid = assignment_id(row['assignmentId'])
             try:
-                path = self.root / aid / 'input.json'
+                path = self.folder(row) / 'input.json'
                 if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == row.get('inputDigest'):
                     known.append(aid)
             except OSError:
@@ -158,15 +207,22 @@ class Queue:
         downloaded = 0
         for item in items:
             aid = assignment_id(item['assignmentId'])
-            folder = self.root / aid
-            folder.mkdir(mode=0o700, exist_ok=True)
+            if aid in previous:
+                old = previous[aid]
+                require(old['requestId'] == item['requestId'] and old['applicationNumber'] == item['applicationNumber'],
+                        '기존 배정과 의뢰 정보가 다릅니다.')
+            folder = self.folder(previous.get(aid, item))
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             for model in item['models']:
-                job = identifier(model['jobId'])
-                model['resultFile'] = job + '.ready.json'
+                identifier(model['jobId'])
+                model['resultFile'] = result_name(model['name'])
+            require(len({m['resultFile'].casefold() for m in item['models']}) == len(item['models']),
+                    '모델별 결과 파일 이름이 겹칩니다.')
             path = folder / 'input.json'
             fresh = item.pop('input', None)
             if fresh is not None:
-                source = {**fresh, **item}
+                fields = ('claimSetId', 'versionLabel', 'claims', 'searchReferenceDate', 'searchNotes', 'maxDocuments')
+                source = {**{k: fresh[k] for k in fields if k in fresh}, **item}
                 downloaded += 1
             else:
                 require(aid in known, '배정 입력 자료가 없습니다.')
@@ -177,7 +233,7 @@ class Queue:
             data = encode(source)
             if not path.exists() or path.read_bytes() != data:
                 write(path, data)
-            item['inputFile'] = aid + '/input.json'
+            item['inputFile'] = path.relative_to(self.root).as_posix()
             item['inputDigest'] = hashlib.sha256(data).hexdigest()
         # Only this ordered list is authoritative. Old folders stay available for review.
         write(self.index, {'items': items})

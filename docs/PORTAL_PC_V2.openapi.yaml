@@ -146,7 +146,8 @@ components:
               assigned: {type: boolean, description: 이 PC가 현재 맡은 모델만 true입니다.}
         input:
           type: object
-          required: [claimSetId, versionLabel, claims, targetClaimNumbers, searchReferenceDate, searchNotes, maxDocuments, prompts]
+          description: 선택한 청구범위의 모든 청구항을 제공합니다. 프롬프트는 포털에서 관리합니다.
+          required: [claimSetId, versionLabel, claims, searchReferenceDate, searchNotes, maxDocuments]
           properties:
             claimSetId: {type: string}
             versionLabel: {type: string}
@@ -158,23 +159,9 @@ components:
                 properties:
                   number: {type: integer}
                   text: {type: string}
-            targetClaimNumbers: {type: array, items: {type: integer}}
             searchReferenceDate: {type: string, format: date}
             searchNotes: {type: string}
             maxDocuments: {type: integer}
-            prompts:
-              type: array
-              description: 의뢰 시점에 적용한 프롬프트입니다. 모델 이름으로 연결합니다.
-              items:
-                type: object
-                required: [model, version, modelVersion]
-                properties:
-                  model: {type: string}
-                  version: {type: string}
-                  modelVersion: {type: string}
-                  content: {type: string}
-                  description: {type: string}
-                  effectiveDate: {type: string}
     Document:
       type: object
       description: 특허에는 문헌번호를, 비특허에는 제목을 넣습니다. 저자·간행물·발행처·권호·입수일은 비특허용입니다.

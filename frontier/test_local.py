@@ -40,7 +40,6 @@ class LocalTest(unittest.TestCase):
             claims = lookup['claimSets'][0]
             request = examiner('/requests', {
                 'lookupId': lookup['lookupId'], 'claimSetId': claims['claimSetId'],
-                'targetClaimNumbers': [claims['claims'][0]['number']],
                 'searchReferenceDate': lookup['applicationDate'], 'searchNotes': '로컬 PC 연습'
             })
             with tempfile.TemporaryDirectory() as directory:

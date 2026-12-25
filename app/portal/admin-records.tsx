@@ -95,7 +95,7 @@ function CaseDetails({ item, open }: { item: AdminCase; open: Open }) {
       <dt>의뢰일</dt><dd>{dateText(item)}</dd>
       {!!item.cpc.length && <><dt>CPC</dt><dd>{item.cpc.join(', ')}</dd></>}
       <dt>검색 기준일</dt><dd>{item.referenceDate}</dd>
-      <dt>청구범위</dt><dd>{[item.versionLabel, item.targets.length ? '제' + item.targets.join(', ') + '항' : '전체 청구항'].filter(Boolean).join(' · ')}</dd>
+      <dt>청구범위</dt><dd>{item.versionLabel || '전체 청구항'}</dd>
       {!!item.notes && <><dt>요청사항</dt><dd>{item.notes}</dd></>}
     </dl>
     <h3>AI 검색 결과</h3>

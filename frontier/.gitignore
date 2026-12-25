@@ -8,6 +8,7 @@ publication.pdf
 result.json
 receipt.json
 queue.json
+10-????-???????/
 *.ready.json
 *.receipt.json
 outbox/

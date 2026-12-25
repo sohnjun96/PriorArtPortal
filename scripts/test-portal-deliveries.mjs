@@ -360,7 +360,8 @@ async function checkCatalog(admin, worker) {
   for (const job of other.jobs) {
     const path = '/jobs/' + job.jobId;
     const registered = job.model === model;
-    assert.deepEqual((await worker(path)).prompt,registered ? current : undefined);
+    assert.deepEqual((await frontier(path)).prompt,registered ? current : undefined);
+    assert(!('prompt' in await worker(path)));
     const {leaseId} = await worker(path + '/claim','POST',{});
     const payload = {model:job.model,claimSetId:job.claimSetId,citations:[],
       overallReportMd:registered ? '## 종합 보고서' : ''};
@@ -477,12 +478,12 @@ async function checkCatalog(admin, worker) {
   assert.deepEqual(disabled.prompts.filter(p => p.disabled).map(p => p.effectiveDate), [earlier.effectiveDate, today, scheduled.effectiveDate]);
   const off = await submitRequest(admin,'10-2024-8100007');
   assert.deepEqual(off.jobs.map(j => j.prompt), [undefined,secondPrompt], 'A dated version must not take over after deactivation');
-  assert.deepEqual((await worker('/jobs/' + switched.jobs[0].jobId)).prompt, current);
+  assert.deepEqual((await frontier('/jobs/' + switched.jobs[0].jobId)).prompt, current);
   // Legacy clients can still explicitly restore date-based selection.
   await admin(policyPath,'PUT',{...disabled,prompts:[current, draft, {...manual,selected:false}, {...scheduled,model:second}]});
   const automatic = await submitRequest(admin,'10-2024-8100005');
   assert.deepEqual(automatic.jobs.map(j => j.prompt), [current, undefined]);
-  assert.deepEqual((await worker('/jobs/' + pinnedRequest.jobs[0].jobId)).prompt, manual);
+  assert.deepEqual((await frontier('/jobs/' + pinnedRequest.jobs[0].jobId)).prompt, manual);
   assert.equal((await admin(version + '&promptVersion=v1')).requests, 1);
   console.log('Passed prompt activation, replacement, deactivation, legacy dates and frozen job prompts across models.');
 

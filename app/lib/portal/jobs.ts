@@ -91,7 +91,7 @@ export async function jobDetails(c:Ctx,jobId:string,part?:string) {
   if (part === 'publication') return c.bureau === '샘플' ? samplePdf(row.number) : publicationPdf(row.number);
   const record = await c.first<{claims:string}>('SELECT claims FROM portal_requests WHERE id=?',row.request_id);
   if (!record) throw notFound();
-  return {...JSON.parse(record.claims),targetClaimNumbers:job.targetClaimNumbers,searchReferenceDate:job.searchReferenceDate,searchNotes:job.searchNotes};
+  return {...JSON.parse(record.claims),searchReferenceDate:job.searchReferenceDate,searchNotes:job.searchNotes};
 }
 
 export async function jobRoute(c:Ctx,jobId:string,part?:string) {

@@ -68,7 +68,7 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
         <div className="pp-head">
           <div>
             <h2>{job.title}</h2>
-            <p>{job.versionLabel || job.claimSetId} · {job.targetClaimNumbers.length ? '제' + job.targetClaimNumbers.join(', ') + '항' : '전체 청구항'} · 검색 기준일 {job.searchReferenceDate}</p>
+            <p>{job.versionLabel || job.claimSetId} · 검색 기준일 {job.searchReferenceDate}</p>
           </div>
           {!result && <div className="pp-row">
             <Download path={'/jobs/' + job.jobId + '/publication'}>공개공보 PDF</Download>

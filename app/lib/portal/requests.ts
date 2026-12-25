@@ -12,7 +12,7 @@ type Snapshot = Awaited<ReturnType<typeof lookupApplication>>;
 type RequestRow = {
   id:string; number:string; title:string; created:string; claim_id:string; bureau:string; division:string;
   cpc:string; version_label:string;
-  reference_date:string; notes:string; targets:string; cancelled:string|null;
+  reference_date:string; notes:string; cancelled:string|null;
 };
 function sample(number:string): Snapshot {
   const applicationNumber = number.slice(0,2)+'-'+number.slice(2,6)+'-'+number.slice(6);
@@ -57,7 +57,7 @@ function withJobs(row: RequestRow, jobs: ReturnType<typeof jobView>[]) {
   return { requestId:row.id,applicationNumber:row.number,title:row.title,requestedAt:row.created,
     cpc:JSON.parse(row.cpc) as string[],versionLabel:row.version_label,
     claimSetId:row.claim_id,bureau:row.bureau,division:row.division,searchReferenceDate:row.reference_date,
-    searchNotes:row.notes,targetClaimNumbers:JSON.parse(row.targets),state,jobs,
+    searchNotes:row.notes,state,jobs,
     canCancel:state==='pending' && jobs.every(job=>job.untouched),
     evaluationState:evaluated === jobs.length ? 'complete' : evaluated ? 'partial' : delivered ? 'pending' : 'waiting' };
 }
@@ -81,27 +81,26 @@ export async function createRequest(c:Ctx) {
     const info: Snapshot = JSON.parse(record.snapshot);
     const selected = info.claimSets.find(set => set.claimSetId === c.body.claimSetId);
     required(selected,'조회에서 확인한 청구범위를 선택해 주세요.');
-    const targets = c.body.targetClaimNumbers ?? [];
-    required(Array.isArray(targets) && new Set(targets).size === targets.length &&
-      targets.every(number => selected.claims.some(claim => claim.number === number)), '조사 대상 청구항을 확인해 주세요.');
+    required(Object.keys(c.body).every(k=>['lookupId','claimSetId','searchReferenceDate','searchNotes'].includes(k)),
+      '의뢰 항목을 확인해 주세요. 선택한 청구범위의 모든 청구항을 조사합니다.');
     const created = iso();
     const policy = await c.policy({ at: Date.parse(created) });
     if (policy.requestsPaused) throw conflict(pausedMessage);
     const row = {id:id(),number:info.applicationNumber,title:info.title,created,claim_id:selected.claimSetId,
       cpc:JSON.stringify(info.cpc),version_label:selected.versionLabel,
       bureau:c.bureau,division:c.actor.division, reference_date:day(c.body.searchReferenceDate || info.applicationDate),
-      notes:value(c.body.searchNotes,2000,true),targets:JSON.stringify(targets),cancelled:null};
+      notes:value(c.body.searchNotes,2000,true),cancelled:null};
     // Check both quotas in the insert. The version guard also covers a pause during submission.
     const statements = [
       c.sql(`INSERT INTO portal_requests(id,owner,bureau,division,number,title,cpc,claim_id,claims,reference_date,notes,targets,policy,created)
-        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,'[]',?,?
         WHERE (SELECT COUNT(*) FROM portal_requests WHERE bureau=? AND owner=? AND cancelled IS NULL) < ?
         AND (? IS NULL OR (SELECT COUNT(*) FROM portal_requests WHERE bureau=? AND cancelled IS NULL) < ?)
         AND coalesce((SELECT version FROM portal_policies WHERE bureau=?),0)=?
         AND EXISTS(SELECT 1 FROM portal_lookups WHERE id=? AND expires>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
         row.id,c.actor.id,c.bureau,row.division,row.number,row.title,row.cpc,row.claim_id,
         JSON.stringify({...selected,applicationNumber:info.applicationNumber,publicationNumber:info.publicationNumber,
-          publicationDate:info.publicationDate,applicationDate:info.applicationDate}),row.reference_date,row.notes,row.targets,
+          publicationDate:info.publicationDate,applicationDate:info.applicationDate}),row.reference_date,row.notes,
         JSON.stringify(policy),row.created,c.bureau,c.actor.id,policy.limit,
         policy.bureauLimit,c.bureau,policy.bureauLimit,c.bureau,policy.version,lookupId),
       c.guard(), c.event(row.id),
@@ -112,7 +111,7 @@ export async function createRequest(c:Ctx) {
       return {jobId,requestId:row.id,model,claimSetId:row.claim_id,title:row.title,applicationNumber:row.number,
         cpc:info.cpc,versionLabel:row.version_label,prompt:c.staff ? policy.prompts?.find(item=>item.model===model) : undefined,
         requestedAt:row.created,division:row.division,bureau:row.bureau,searchReferenceDate:row.reference_date,searchNotes:row.notes,
-        targetClaimNumbers:targets, maxCitations:policy.maxCitations,state:'queued',mine:false,evaluated:false,untouched:true,
+        maxCitations:policy.maxCitations,state:'queued',mine:false,evaluated:false,untouched:true,
         leaseId:undefined,assignmentRevision:undefined,resultId:undefined,version:undefined,failureReason:undefined};
     });
     return {statements,response:withJobs(row,jobs)};
@@ -156,7 +155,7 @@ async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string
     counts.all += row.n;
   }
   const rows = await c.all<RequestRow>(grouped + `
-    SELECT r.id,r.number,r.title,r.created,r.claim_id,r.bureau,r.division,r.reference_date,r.notes,r.targets,r.cancelled,
+    SELECT r.id,r.number,r.title,r.created,r.claim_id,r.bureau,r.division,r.reference_date,r.notes,r.cancelled,
       r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label
     FROM grouped g JOIN portal_requests r ON r.id=g.id
     WHERE g.matches AND (?='' OR g.month=?) AND (?='' OR g.status=?) AND (?='' OR g.created||g.id < ?)
@@ -181,7 +180,7 @@ export async function requests(c:Ctx, requestId?:string) {
   const scope = requestId ? access : access + ' AND cancelled IS NULL';
   const args = c.demo ? [c.bureau] : [c.actor.id, c.bureau, ...(c.includeDemo ? [c.demoBureau] : [])];
   const overview = !requestId && c.query.get('overview') === '1' ? await requestOverview(c,scope,args,cursor,size) : null;
-  const rows = overview?.rows ?? await c.all<RequestRow>(`SELECT id,number,title,created,claim_id,bureau,division,reference_date,notes,targets,cancelled,
+  const rows = overview?.rows ?? await c.all<RequestRow>(`SELECT id,number,title,created,claim_id,bureau,division,reference_date,notes,cancelled,
     cpc,json_extract(claims,'$.versionLabel') AS version_label
     FROM portal_requests WHERE ${scope} AND (?='' OR id=?) AND (?='' OR created||id < ?)
     ORDER BY created DESC,id DESC LIMIT ?`,...args,requestId||'',requestId||'',cursor,cursor,size+1);

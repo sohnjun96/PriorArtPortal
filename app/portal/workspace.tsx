@@ -104,7 +104,6 @@ function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go
       {!!item.cpc?.length && <><dt>CPC</dt><dd>{item.cpc.join(', ')}</dd></>}
       <dt>검색 기준일</dt><dd>{item.searchReferenceDate}</dd>
       {item.versionLabel && <><dt>청구범위</dt><dd>{item.versionLabel}</dd></>}
-      {!!item.targetClaimNumbers?.length && <><dt>중점 청구항</dt><dd>{item.targetClaimNumbers.map(n => '제' + n + '항').join(', ')}</dd></>}
       {item.searchNotes && <><dt>요청사항</dt><dd>{item.searchNotes}</dd></>}
       {item.jobs.length > 1 && <>
         <dt>납품</dt><dd>{item.jobs.filter(job => job.resultId).length} / {item.jobs.length}건</dd>

@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from client import Client, PortalError, read, write
-from pc_sync import Queue, exclusive
+from pc_sync import Queue, exclusive, result_name
 
 
 class PcSyncTests(unittest.TestCase):
@@ -18,8 +18,8 @@ class PcSyncTests(unittest.TestCase):
         self.queue = Queue(self.client)
         self.aid = 'a' * 32
         self.jobs = ['1' * 36, '2' * 36]
-        self.folder = self.client.output / self.aid
-        self.files = [self.folder / (job + '.ready.json') for job in self.jobs]
+        self.folder = self.client.output / '10-2024-0000001'
+        self.files = [self.folder / name for name in ('chatgpt.json', 'claude.json')]
         self.result = {'documents': [{'kind': 'patent', 'number': 'KR20100001234A', 'relatedClaims': [1]}]}
         self.client.api.return_value = self.page()
         self.queue.sync()
@@ -30,7 +30,8 @@ class PcSyncTests(unittest.TestCase):
 
     def page(self):
         return {'items': [{'assignmentId': self.aid, 'requestId': 'sample', 'applicationNumber': '10-2024-0000001',
-                           'models': [{'assigned': True, 'jobId': job, 'name': 'model' + job[0]} for job in self.jobs],
+                           'models': [{'assigned': True, 'jobId': job, 'name': name}
+                                      for job, name in zip(self.jobs, ['ChatGPT', 'Claude'])],
                            'input': {'claimSetId': 'sample', 'claims': [{'number': 1, 'text': '청구항'}],
                                      'maxDocuments': 3}}]}
 
@@ -47,7 +48,7 @@ class PcSyncTests(unittest.TestCase):
         self.client.api.side_effect = [self.receipt(0), {'items': []}]
         self.assertEqual(Queue(self.client).sync()['uploaded'], 1)
         self.assertEqual(self.client.api.call_args_list[2], original)
-        self.assertEqual(read(self.folder / (self.jobs[0] + '.receipt.json')), self.receipt(0))
+        self.assertEqual(read(self.folder / 'chatgpt.receipt.json'), self.receipt(0))
         self.assertEqual(list(self.queue.outbox.iterdir()), [])
         self.client.api.side_effect = [{'items': []}]
         write(self.files[1], self.result)
@@ -96,6 +97,87 @@ class PcSyncTests(unittest.TestCase):
         with self.assertRaises(PortalError):
             self.queue.sync()
         self.assertEqual(self.client.api.call_count, 1)
+
+    def test_paths_and_model_names(self):
+        row = read(self.queue.index)['items'][0]
+        self.assertEqual(row['inputFile'], '10-2024-0000001/input.json')
+        self.assertEqual([m['resultFile'] for m in row['models']], ['chatgpt.json', 'claude.json'])
+        self.assertEqual(self.queue.folder(dict(row, applicationNumber='1020240000001')), self.folder)
+        self.assertEqual(result_name('조사 GPT-5.2'), '조사 gpt-5.2.json')
+        self.assertEqual(result_name('Input'), '_input.json')
+        self.assertEqual(result_name('CON.1'), '_con.1.json')
+        self.assertEqual(result_name('Claude.receipt'), '_claude.receipt.json')
+        for name in ('../input', 'bad/name', 'D:input'):
+            with self.assertRaises(PortalError):
+                result_name(name)
+        with self.assertRaises(PortalError):
+            self.queue.folder(dict(row, inputFile='../input.json'))
+        with self.assertRaises(PortalError):
+            self.queue.folder(dict(row, applicationNumber='../10-2024-0000001'))
+
+    def test_repeat_application_never_reuses_previous_results(self):
+        repeat = self.page()['items'][0]
+        repeat.update(assignmentId='b' * 32, requestId='other')
+        repeat['models'][0]['jobId'] = '3' * 36
+        both = self.page()
+        both['items'].append(repeat)
+        self.client.api.return_value = both
+        self.queue.sync()
+        first, second = read(self.queue.index)['items']
+        second_folder = (self.queue.root / second['inputFile']).parent
+        self.assertNotEqual(first['inputFile'], second['inputFile'])
+        self.assertEqual(second_folder.name, self.folder.name)
+        self.assertEqual(read(second_folder / 'input.json')['requestId'], 'other')
+        self.queue.index.unlink()  # Simulate losing queue.json while the first folder remains.
+        write(self.files[0], self.result)
+        self.client.api.return_value = {'items': [dict(repeat, input=self.page()['items'][0]['input'])]}
+        self.queue.sync()
+        self.assertEqual(read(self.queue.index)['items'][0]['inputFile'], second['inputFile'])
+        write(second_folder / 'chatgpt.json', {'documents': []})
+        reply = dict(self.receipt(0), assignmentId=repeat['assignmentId'], jobId='3' * 36)
+        self.client.api.side_effect = [reply, {'items': []}]
+        self.assertEqual(Queue(self.client).sync()['uploaded'], 1)
+        self.assertEqual(read(second_folder / 'chatgpt.receipt.json'), reply)
+        self.assertFalse((self.folder / 'chatgpt.receipt.json').exists())
+        self.assertEqual(read(self.files[0]), self.result)
+
+    def test_upgrade_refreshes_old_input_and_preserves_old_work(self):
+        old_folder = self.queue.root / self.aid
+        self.folder.rename(old_folder)
+        old = read(self.queue.index)
+        old['items'][0]['inputFile'] = self.aid + '/input.json'
+        write(self.queue.index, old)
+        write(old_folder / 'input.json', {'prompts': ['old']})
+        write(old_folder / (self.jobs[0] + '.ready.json'), self.result)
+        page = self.page()
+        page['items'][0]['input'].update(prompts=['old'], targetClaimNumbers=[1])
+        self.client.api.return_value = page
+        self.assertEqual(self.queue.sync()['downloaded'], 1)
+        self.assertEqual(self.client.api.call_args.args[1]['knownAssignmentIds'], [])
+        self.assertEqual(self.client.api.call_count, 1)
+        new = read(self.folder / 'input.json')
+        self.assertNotIn('prompts', new)
+        self.assertNotIn('targetClaimNumbers', new)
+        self.assertTrue((old_folder / (self.jobs[0] + '.ready.json')).is_file())
+        self.assertFalse(self.files[0].exists())
+
+    def test_upgrade_can_retry_frozen_body_from_previous_outbox(self):
+        old_folder = self.queue.root / self.aid
+        old_folder.mkdir()
+        pending = self.queue.outbox / (self.aid + '_' + self.jobs[0] + '.json')
+        write(pending, self.result)
+        self.client.api.side_effect = [self.receipt(0), {'items': []}]
+        self.assertEqual(self.queue.sync()['uploaded'], 1)
+        self.assertEqual(self.client.api.call_args_list[0].args[1], self.result)
+        self.assertEqual(read(old_folder / (self.jobs[0] + '.receipt.json')), self.receipt(0))
+        self.assertFalse(pending.exists())
+
+    def test_prompt_not_forwarded(self):
+        write(self.files[0], dict(self.result, prompts=['sample']))
+        self.client.api.return_value = self.page()
+        self.assertEqual(self.queue.sync()['errors'], 1)
+        self.assertEqual(self.client.api.call_count, 1)
+        self.assertEqual(self.client.api.call_args.args[0], '/assignments/sync')
 
 
 if __name__ == '__main__':

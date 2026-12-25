@@ -56,10 +56,13 @@ async function pythonClient(key, requests) {
     assert.deepEqual((await cycle(0)).items,[]);
     const {root,items} = await cycle();
     assert.equal(items.length,1);
-    const item = items[0], folder = join(root,item.assignmentId);
+    const item = items[0], folder = join(root,item.applicationNumber);
     assert.equal(item.requestId,requests[0].requestId);
+    assert.equal(item.inputFile, item.applicationNumber+'/input.json');
     const input = await json(join(root,item.inputFile));
     assert.deepEqual(input.models.map(m=>m.name),['chatgpt','claude']);
+    assert.deepEqual(input.models.map(m=>m.resultFile),['chatgpt.json','claude.json']);
+    assert(!('targetClaimNumbers' in input || 'prompts' in input));
     assert.equal(input.applicationNumber,requests[0].applicationNumber);
     assert(input.claims[0].text && input.maxDocuments);
     const [first,last]=input.models;
@@ -68,17 +71,18 @@ async function pythonClient(key, requests) {
     const partial = await cycle();
     assert.equal(partial.items[0].assignmentId,item.assignmentId);
     assert.deepEqual(partial.items[0].models.map(m=>m.assigned),[false,true]);
-    assert.equal((await json(join(folder,first.jobId+'.receipt.json'))).jobId,first.jobId);
+    assert.equal((await json(join(folder,'chatgpt.receipt.json'))).jobId,first.jobId);
     await copyFile('frontier/examples/upload-empty.json',join(folder,last.resultFile));
     const refilled = await cycle();
     assert.equal(refilled.items.length,1);
     assert.equal(refilled.items[0].requestId,requests[1].requestId);
-    assert.equal((await json(join(folder,last.jobId+'.receipt.json'))).jobId,last.jobId);
+    assert.equal((await json(join(folder,'claude.receipt.json'))).jobId,last.jobId);
     const next = refilled.items[0], model = next.models[0];
-    await copyFile('frontier/examples/upload-minimal.json',join(root,next.assignmentId,model.resultFile));
+    const nextFolder = dirname(join(root,next.inputFile));
+    await copyFile('frontier/examples/upload-minimal.json',join(nextFolder,model.resultFile));
     const minimal = await cycle(0);
     assert.deepEqual(minimal.items[0].models.map(m=>m.assigned),[false,true]);
-    assert.equal((await json(join(root,next.assignmentId,model.jobId+'.receipt.json'))).jobId,model.jobId);
+    assert.equal((await json(join(nextFolder,'chatgpt.receipt.json'))).jobId,model.jobId);
     assert.deepEqual(await readdir(join(root,'outbox')),[]);
   } finally {
     assert.equal(dirname(resolve(out)),resolve(tmpdir()));
@@ -125,8 +129,10 @@ try {
   const saved = one.items[0];
   assert.equal(saved.applicationNumber,requests[0].applicationNumber);
   assert.equal(saved.input.claimSetId,requests[0].claimSetId);
-  assert.equal(saved.input.prompts[0].content,prompt.content);
-  assert.deepEqual(saved.input.targetClaimNumbers,[1]);
+  assert(!('prompts' in saved.input || 'targetClaimNumbers' in saved.input));
+  assert(!JSON.stringify(one).includes(prompt.content));
+  assert.equal((await front('/v1/jobs/'+saved.models[0].jobId)).prompt.content,prompt.content);
+  assert(!('prompt' in await a('/v1/jobs/'+saved.models[0].jobId)));
   assert.match(saved.input.claims[0].text,/재실 센서/);
   assert.deepEqual(saved.models.map(m=>m.name),['chatgpt','claude']);
   assert(one.items.every(r=>r.models.every(m=>m.assigned&&m.state==='in_progress')));
@@ -141,6 +147,7 @@ try {
   await b('/v1/jobs/'+saved.models[0].jobId+'/claims',undefined,403);
   await b('/v1/jobs/'+saved.models[0].jobId+'/release',{leaseId:saved.assignmentId},409);
   await b(upload(saved),{documents:[]},404);
+  await a(upload(saved),{documents:[],prompts:[prompt]},400);
   await a(upload(saved),{documents:[{kind:'patent',number:'KR20100001234A',relatedClaims:[2]}]},400);
   const body = {documents:[{kind:'patent',number:'KR20100001234A',relatedClaims:[1],reportMarkdown:'문헌 분석'},
     {kind:'non-patent',title:'연습 논문',publicationDate:'2020-03'}],overallReportMd:'종합 보고서'};
@@ -152,6 +159,7 @@ try {
   assert.equal(left.jobId,saved.models[0].jobId);
   const result=await owner('/v1/results/'+left.jobId);
   assert.equal(result.resultVersionId,left.deliveryId);
+  assert.equal(result.payload.methodVersion,prompt.version);
   assert.equal(result.payload.overallReportMd,body.overallReportMd);
   assert.equal(result.payload.citations[0].reportMd,'문헌 분석');
   assert.equal(result.payload.citations[1].kind,'npl');

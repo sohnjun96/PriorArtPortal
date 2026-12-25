@@ -10,7 +10,7 @@ const endpoints = [
   ['POST', '/api/v2/assignments/sync', 'PC 의뢰 동기화', 'limit(0~5)에서 진행 중인 의뢰 수를 뺀 만큼 배정합니다. 모델별 작업과 청구범위를 받습니다. 0이면 신규 배정 없이 조회합니다.'],
   ['POST', '/api/v2/assignments/{assignmentId}/jobs/{jobId}/deliveries', 'PC 결과 납품', '모델별로 documents 배열을 보냅니다. 종합 보고서 overallReportMd는 선택 항목입니다. ZIP의 examples 폴더에 JSON 예시가 있습니다.'],
   ['GET', '/api/v1/jobs', '작업 목록', 'q(출원번호·발명의 명칭), state, model, limit(1~80)으로 조회합니다. includeModels=1이면 모델 목록도 받습니다. 다음 페이지는 cursor에 nextCursor 값을 넣으세요.'],
-  ['GET', '/api/v1/jobs/{jobId}', '작업 상세', '모델, 청구범위 ID, 대상 청구항, 최대 문헌 수, 작업 상태'],
+  ['GET', '/api/v1/jobs/{jobId}', '작업 상세', '모델, 청구범위 ID, 최대 문헌 수, 작업 상태'],
   ['POST', '/api/v1/jobs/{jobId}/claim', '작업 착수', '대기 작업을 맡고 응답의 jobId와 leaseId를 저장하세요.'],
   ['GET', '/api/v1/jobs/{jobId}/claims', '청구범위 조회', '의뢰자가 선택한 버전의 청구항, 검색 기준일, 요청 사항(JSON)'],
   ['GET', '/api/v1/jobs/{jobId}/publication', '공개공보 받기', '담당 작업의 공개공보 원문(PDF)'],
@@ -45,7 +45,7 @@ $lease.jobId`;
 const materials = `$claims = Invoke-RestMethod @options -Headers $auth -Uri "$path/claims?$scope"
 $claims | ConvertTo-Json -Depth 10
 Invoke-RestMethod @options -Headers $auth -Uri "$path/publication?$scope" -OutFile "$jobId.pdf"
-$job | Select-Object model, prompt, versionLabel, claimSetId, maxCitations`;
+$job | Select-Object model, versionLabel, claimSetId, maxCitations`;
 
 const report = `{
   "model": "<작업의 model>",
@@ -88,7 +88,7 @@ function Workflow() {
       <p>예시를 실제 조사 결과로 바꿔 현재 폴더에 <code>result.json</code>으로 저장하세요. <code>payload</code> 내용만 담습니다.</p>
       <Example label="3. result.json 작성" code={report} />
       <ul>
-        <li>모델과 프롬프트 버전은 작업의 <code>prompt</code>에서 가져옵니다. <code>searchedAt</code>을 생략하면 최초 납품 시각을 사용합니다.</li>
+        <li>버전 정보는 포털이 자동으로 기록합니다. <code>searchedAt</code>을 생략하면 최초 납품 시각을 사용합니다.</li>
         <li>순위는 1부터 매깁니다. 특허는 <code>documentNumber</code>에 국가코드·번호·공보종류 기호를, 비특허는 <code>title</code>에 논문명이나 문서 제목을 넣습니다. 원문은 <code>url</code>로 연결합니다.</li>
         <li>비특허는 발행장소·발행처(<code>publicationPlace</code>, <code>publisher</code>), 권·호(<code>volume</code>, <code>issue</code>)도 지원합니다. 발행일을 모르면 입수일 <code>acquiredDate</code>와 사유 <code>dateNote</code>를 사용하세요.</li>
         <li>문헌은 <code>maxCitations</code>건까지 입력합니다. 문헌이 없으면 <code>citations</code>에 빈 배열 <code>[]</code>을 넣습니다. 사유는 필요 없습니다.</li>
@@ -112,7 +112,7 @@ function UploadExamples() {
     <summary>조사 결과 업로드용 JSON 예시 · API v2</summary>
     <div className="pp-stack">
       <p>모델별로 UTF-8 JSON 파일을 하나씩 작성하세요. ZIP의 <code>examples</code> 폴더에도 같은 예시가 있습니다.
-        예시를 실제 결과로 바꾼 뒤 <code>input.json</code>과 같은 폴더에 해당 모델의 <code>resultFile</code> 이름으로 저장하세요.
+        예시를 실제 결과로 바꾼 뒤 출원번호 폴더에서 <code>input.json</code>의 <code>resultFile</code>에 지정된 이름으로 저장하세요.
         출원번호와 모델명은 배정 정보에서 가져옵니다.</p>
       <ul>
         <li><code>documents</code>에 문헌을 추천 순서대로 넣으세요. 문헌 수는 <code>maxDocuments</code>를 넘을 수 없습니다. 특허는 <code>number</code>, 비특허는 <code>title</code>이 필요합니다.</li>
@@ -156,8 +156,10 @@ function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
       <li>Python 3.10 이상이 설치된 PC에 ZIP을 풀고, 해당 폴더의 PowerShell에서 아래 명령을 실행한 뒤 키를 입력하세요.</li>
     </ol>
     <Example label="PC 동기화 실행" code={command} />
-    <p>실행 직후 의뢰가 배정됩니다. <code>queue.json</code>에서 진행 목록을, 의뢰별 <code>input.json</code>에서 출원번호·청구범위·모델을 확인하세요.
-      조사 프로그램이 모델별 <code>.ready.json</code> 파일을 저장하면 다음 동기화 때 자동 납품됩니다.</p>
+    <p>실행 직후 의뢰가 배정됩니다. <code>queue.json</code>의 <code>inputFile</code> 경로를 따라 출원번호 폴더에서 <code>input.json</code>을 열면
+      선택한 청구범위의 모든 청구항과 모델 목록을 볼 수 있습니다.</p>
+    <p>예를 들어 <code>10-2024-0000001</code> 폴더에 <code>chatgpt.json</code>과 <code>claude.json</code>을 각각 저장하면
+      다음 동기화 때 완성된 결과부터 자동으로 납품됩니다. 접수증은 <code>chatgpt.receipt.json</code>처럼 같은 폴더에 생성됩니다.</p>
     <UploadExamples />
   </>;
 }

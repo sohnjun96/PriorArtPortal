@@ -170,7 +170,7 @@ async function lookup(api = examiner, applicationNumber = randomNumber()) {
   const [set] = result.claimSets;
   assert.equal(set.source, 'amendment');
   assert.ok(set.claims.length > 0);
-  return { lookupId: result.lookupId, claimSetId: set.claimSetId, targetClaimNumbers: [set.claims[0].number],
+  return { lookupId: result.lookupId, claimSetId: set.claimSetId,
     searchReferenceDate: result.applicationDate, searchNotes: '샘플 검증' };
 }
 
@@ -599,14 +599,15 @@ try {
   assert.deepEqual(amendment.claims.map(c => c.number), [1]);
   assert.deepEqual(publication.claims.map(c => c.number), [1, 2]);
   await examiner('/requests', 'POST', { ...inputs, lookupId: versions.lookupId }, 409);
-  const publicationInput = { lookupId: versions.lookupId, claimSetId: publication.claimSetId, targetClaimNumbers: [2] };
+  const publicationInput = { lookupId: versions.lookupId, claimSetId: publication.claimSetId };
+  await examiner('/requests', 'POST', { ...publicationInput, targetClaimNumbers: [2] }, 400);
   const cancelled = await examiner('/requests', 'POST', publicationInput);
   assert.equal(cancelled.applicationNumber, request.applicationNumber);
   assert.equal(cancelled.versionLabel, publication.versionLabel);
   const priorClaims = await admin('/jobs/' + cancelled.jobs[0].jobId + '/claims');
   assert.equal(priorClaims.claimSetId, publication.claimSetId);
   assert.deepEqual(priorClaims.claims, publication.claims);
-  assert.deepEqual(priorClaims.targetClaimNumbers, [2]);
+  assert(!('targetClaimNumbers' in priorClaims || 'targetClaimNumbers' in cancelled));
   await examiner('/requests', 'POST', publicationInput, 409);
   await examiner('/requests/' + cancelled.requestId + '/cancel', 'POST', {});
   await pc('/jobs/' + cancelled.jobs[0].jobId + '/claim', 'POST', {}, 409);
@@ -640,7 +641,7 @@ try {
   assert.equal(claims.sourceDate, amendment.sourceDate);
   assert.equal(claims.versionLabel, amendment.versionLabel);
   assert.deepEqual(claims.claims, amendment.claims);
-  assert.deepEqual(claims.targetClaimNumbers, inputs.targetClaimNumbers);
+  assert(!('targetClaimNumbers' in claims || 'targetClaimNumbers' in a));
   const pdf = await pc(job + '/publication');
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
   assert.equal(Buffer.from(await pdf.arrayBuffer()).toString('ascii', 0, 5), '%PDF-');
