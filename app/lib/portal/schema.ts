@@ -93,10 +93,23 @@ export const NOTICE_CHECKS = [
     INSERT OR IGNORE INTO portal_kipris_slots SELECT n,0,0 FROM slots`,
 ];
 
+// The assignment ID is also the lease of each job claimed together. Releasing
+// or delivering a job already clears its lease in the existing portal workflow.
+export const PC_ASSIGNMENTS = [
+  `CREATE TABLE IF NOT EXISTS portal_pc_assignments (
+    id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES portal_requests(id),
+    key_id TEXT NOT NULL REFERENCES portal_api_keys(id), batch_id TEXT NOT NULL, created TEXT NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS portal_pc_key ON portal_pc_assignments(key_id,id)',
+  'CREATE INDEX IF NOT EXISTS portal_pc_batch ON portal_pc_assignments(batch_id,request_id)',
+  "CREATE INDEX IF NOT EXISTS portal_pc_active ON portal_jobs(assignee,lease) WHERE state='in_progress'",
+  "CREATE INDEX IF NOT EXISTS portal_pc_open ON portal_jobs(state,request_id) WHERE state='queued' OR state='in_progress'",
+];
+
 let initialized: Promise<void> | undefined;
 export async function initPortal(db: D1Database) {
   initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS, ...BUREAU_NOTICES, ...UTILIZATION_SCHEMA,
-    ...NOTICE_CHECKS].map(sql => db.prepare(sql)))
+    ...NOTICE_CHECKS, ...PC_ASSIGNMENTS].map(sql => db.prepare(sql)))
     .then(() => undefined).catch(error => { initialized = undefined; throw error; });
   await initialized;
 }

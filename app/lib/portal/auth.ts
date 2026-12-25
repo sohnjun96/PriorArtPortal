@@ -11,6 +11,7 @@ export type Actor = {
   role: 'examiner' | 'frontier' | 'admin';
   frontierBureaus: string[];
   via?: 'session' | 'key';
+  keyId?: string;
 };
 
 export const AUTH_SCHEMA: string[] = [
@@ -177,14 +178,14 @@ export async function authenticate(request: Request, db: D1Database, bureau: str
     // Never fall back to a browser session for a failed API key.
     const token = /^Bearer ((?:root_)?pk_[a-f0-9]{64})$/.exec(authorization)?.[1];
     if (!token || (sample(bureau) && token.startsWith('root_'))) throw unauthorized();
-    const row = await db.prepare(users + ` JOIN portal_api_keys k ON k.user_id=u.id
+    const row = await db.prepare(`SELECT u.*,k.id AS key_id FROM (${users}) u JOIN portal_api_keys k ON k.user_id=u.id
       WHERE k.token_hash=? AND k.bureau=? AND k.revoked_at IS NULL AND u.disabled_at IS NULL`)
-      .bind(await fingerprint(db, token), bureau).first<UserRow>();
+      .bind(await fingerprint(db, token), bureau).first<UserRow & {key_id:string}>();
     if (!row) throw unauthorized();
     const actor = actorOf(row);
     if (!mayEnter(actor, bureau) || (actor.role !== 'admin' && !actor.frontierBureaus.includes(bureau))) throw forbidden();
     // A key is a single-bureau automation credential even when its issuer is the administrator.
-    return { ...actor, via: 'key', role: 'frontier', frontierBureaus: [bureau] };
+    return { ...actor, via: 'key', keyId:row.key_id, role: 'frontier', frontierBureaus: [bureau] };
   }
   const actor = await browserSession(request, db, bureau);
   return actor && mayEnter(actor, bureau) ? actor : null;

@@ -23,7 +23,8 @@ export async function listJobs(c:Ctx) {
 }
 
 export function activeLease(c:Ctx, row:JobRow) {
-  if (row.assignee !== c.actor.id || !row.lease || row.lease !== c.body.leaseId || row.state !== 'in_progress')
+  if (row.assignee !== c.actor.id || !row.lease || row.lease !== c.body.leaseId || row.state !== 'in_progress' ||
+      (c.actor.via === 'key' && row.pc_key && row.pc_key !== c.actor.keyId))
     throw conflict('현재 담당 중인 작업인지 확인해 주세요.');
 }
 

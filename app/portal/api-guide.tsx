@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { usePortal } from './common';
 
 const endpoints = [
-  ['GET', '/jobs', '작업 목록', 'q(출원번호·발명의 명칭), state, model, limit(1~80)으로 조회합니다. includeModels=1이면 모델 목록도 받습니다. 다음 페이지는 cursor에 nextCursor 값을 넣으세요.'],
-  ['GET', '/jobs/{jobId}', '작업 상세', '모델, 청구범위 ID, 대상 청구항, 최대 문헌 수, 작업 상태'],
-  ['POST', '/jobs/{jobId}/claim', '작업 착수', '대기 작업을 맡고 응답의 jobId와 leaseId를 저장하세요.'],
-  ['GET', '/jobs/{jobId}/claims', '청구범위 조회', '의뢰자가 선택한 버전의 청구항, 검색 기준일, 요청 사항(JSON)'],
-  ['GET', '/jobs/{jobId}/publication', '공개공보 받기', '담당 작업의 공개공보 원문(PDF)'],
-  ['POST', '/jobs/{jobId}/release', '작업 반납', 'leaseId를 보내면 작업이 대기 상태로 돌아갑니다.'],
-  ['POST', '/jobs/{jobId}/failure', '실패 기록', 'leaseId와 실패 사유 reason(최대 500자)을 보내세요. 관리자가 재배정할 수 있습니다.'],
-  ['POST', '/jobs/{jobId}/results', '검색 결과 납품', 'leaseId와 payload를 보내고 응답의 resultId와 version을 저장하세요.'],
-  ['PUT', '/results/{resultId}', '수정 납품', '본인이 납품한 결과만 평가 전에 수정할 수 있습니다. 현재 version과 전체 payload를 보내세요.'],
+  ['POST', '/api/v2/assignments/sync', 'PC 의뢰 동기화', 'limit(0~5)에서 진행 중인 의뢰 수를 뺀 만큼 배정합니다. 모델별 작업과 청구범위를 받습니다. 0이면 신규 배정 없이 조회합니다.'],
+  ['POST', '/api/v2/assignments/{assignmentId}/jobs/{jobId}/deliveries', 'PC 결과 납품', '담당 모델의 documents 배열과 선택 항목인 overallReportMd을 보냅니다. ZIP의 PC_SYNC.md에 예시가 있습니다.'],
+  ['GET', '/api/v1/jobs', '작업 목록', 'q(출원번호·발명의 명칭), state, model, limit(1~80)으로 조회합니다. includeModels=1이면 모델 목록도 받습니다. 다음 페이지는 cursor에 nextCursor 값을 넣으세요.'],
+  ['GET', '/api/v1/jobs/{jobId}', '작업 상세', '모델, 청구범위 ID, 대상 청구항, 최대 문헌 수, 작업 상태'],
+  ['POST', '/api/v1/jobs/{jobId}/claim', '작업 착수', '대기 작업을 맡고 응답의 jobId와 leaseId를 저장하세요.'],
+  ['GET', '/api/v1/jobs/{jobId}/claims', '청구범위 조회', '의뢰자가 선택한 버전의 청구항, 검색 기준일, 요청 사항(JSON)'],
+  ['GET', '/api/v1/jobs/{jobId}/publication', '공개공보 받기', '담당 작업의 공개공보 원문(PDF)'],
+  ['POST', '/api/v1/jobs/{jobId}/release', '작업 반납', 'leaseId를 보내면 작업이 대기 상태로 돌아갑니다.'],
+  ['POST', '/api/v1/jobs/{jobId}/failure', '실패 기록', 'leaseId와 실패 사유 reason(최대 500자)을 보내세요. 관리자가 재배정할 수 있습니다.'],
+  ['POST', '/api/v1/jobs/{jobId}/results', '검색 결과 납품', 'leaseId와 payload를 보내고 응답의 resultId와 version을 저장하세요.'],
+  ['PUT', '/api/v1/results/{resultId}', '수정 납품', '본인이 납품한 결과만 평가 전에 수정할 수 있습니다. 현재 version과 전체 payload를 보내세요.'],
 ] as const;
 
 function Example({ label, code }: { label: string; code: string }) {
@@ -95,10 +98,47 @@ function Workflow() {
   </details>;
 }
 
+async function downloadSyncTool() {
+  const target = await chooseSaveFile('PriorArtPortal-PC.zip', 'application/zip', 'zip');
+  if (!target) return;
+  const [{ default: JSZip }, client, sync, guide] = await Promise.all([
+    import('jszip'), import('../../frontier/client.py?raw'), import('../../frontier/pc_sync.py?raw'),
+    import('../../frontier/PC_SYNC.md?raw'),
+  ]);
+  const zip = new JSZip();
+  zip.file('client.py', client.default);
+  zip.file('pc_sync.py', sync.default);
+  zip.file('PC_SYNC.md', guide.default);
+  await writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
+}
+
+function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
+  const { run, busy } = usePortal();
+  const command = `python -X utf8 .\\pc_sync.py --url '${origin}' --bureau '${bureau}' --interval 60`;
+  return <>
+    <div className="pp-head">
+      <h2>PC 자동 동기화</h2>
+      <button type="button" className="pp-primary" disabled={busy} onClick={() => run(downloadSyncTool)}>
+        <AppIcon name="document-download" size={20} />Python 프로그램 받기 (ZIP)
+      </button>
+    </div>
+    <p>60초마다 완료된 결과를 먼저 납품하고, {bureau}의 대기 의뢰를 접수순으로 받습니다.
+      한 PC에서 최대 5건을 맡으며, 한 의뢰에 모델이 여러 개여도 한 건으로 셉니다.</p>
+    <ol>
+      <li>PC마다 키를 하나씩 발급하세요. 같은 키를 쓰면 의뢰 목록도 같습니다.</li>
+      <li>Python 3.10 이상이 설치된 PC에 ZIP을 풀고, 해당 폴더의 PowerShell에서 아래 명령을 실행한 뒤 키를 입력하세요.</li>
+    </ol>
+    <Example label="PC 동기화 실행" code={command} />
+    <p>실행 직후 의뢰가 배정됩니다. <code>queue.json</code>에서 진행 목록을, 의뢰별 <code>input.json</code>에서 출원번호·청구범위·모델을 확인하세요.
+      조사 프로그램이 모델별 <code>.ready.json</code> 파일을 저장하면 자동 납품됩니다. 결과 형식은 ZIP 안의 <code>PC_SYNC.md</code>에 있습니다.</p>
+  </>;
+}
+
 export function ApiGuide({ bureau }: { bureau: string }) {
   const [reference, setReference] = useState(false);
   // Accounts is only mounted after the browser receives a valid signed-in identity.
-  const api = (typeof window === 'undefined' ? '' : window.location.origin) + '/api/v1';
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  const api = origin + '/api/v1';
   const connect = `$api = '${api}'
 $scope = 'bureau=${encodeURIComponent(bureau)}'
 $key = Read-Host '포털 API 키' -AsSecureString
@@ -113,19 +153,25 @@ $list | ConvertTo-Json -Depth 6`;
     </div>
     {!reference ? <div className="pp-stack" key="connect">
       <h2 className="ui-sr-only">API 연결 방법</h2>
-      <dl>
-        <div><dt>기본 주소</dt><dd><code>{api}</code></dd></div>
-        <div><dt>필수 쿼리</dt><dd><code>bureau={bureau}</code> <small>모든 요청에 한 번만 지정</small></dd></div>
-        <div><dt>인증 헤더</dt><dd><code>Authorization: Bearer &lt;API 키&gt;</code></dd></div>
-        <div><dt>본문 형식</dt><dd><code>Content-Type: application/json</code> <small>UTF-8</small></dd></div>
-      </dl>
-      <p>PowerShell 7에서 아래 명령을 실행하고 ‘포털 API 키’에 발급받은 키를 붙여 넣으세요.</p>
-      <Example label="연결 확인 · 대기 작업 조회" code={connect} />
-      <p>응답에 <code>items</code>가 있으면 연결된 것입니다. <code>[]</code>은 대기 작업이 없다는 뜻입니다. 키가 남지 않도록 작업 후 PowerShell 세션을 종료하세요.</p>
-      <Workflow />
+      <PcSync origin={origin} bureau={bureau} />
+      <details>
+        <summary>개별 작업 연결 방법 · API v1</summary>
+        <div className="pp-stack">
+          <dl>
+            <div><dt>기본 주소</dt><dd><code>{api}</code></dd></div>
+            <div><dt>필수 쿼리</dt><dd><code>bureau={bureau}</code> <small>모든 요청에 한 번만 지정</small></dd></div>
+            <div><dt>인증 헤더</dt><dd><code>Authorization: Bearer &lt;API 키&gt;</code></dd></div>
+            <div><dt>본문 형식</dt><dd><code>Content-Type: application/json</code> <small>UTF-8</small></dd></div>
+          </dl>
+          <p>PowerShell 7에서 아래 명령을 실행하고 ‘포털 API 키’에 발급받은 키를 붙여 넣으세요.</p>
+          <Example label="연결 확인 · 대기 작업 조회" code={connect} />
+          <p>응답에 <code>items</code>가 있으면 연결된 것입니다. <code>[]</code>은 대기 작업이 없다는 뜻입니다. 키가 남지 않도록 작업 후 PowerShell 세션을 종료하세요.</p>
+          <Workflow />
+        </div>
+      </details>
     </div> : <div className="pp-stack" key="reference">
       <h2 className="ui-sr-only">지원 API</h2>
-      <p>발급한 심사국의 AI 검색 전용입니다. 의뢰, 보고서 열람·평가, 통계, 키·사용자 관리는 포털에서 이용하세요.</p>
+      <p>발급한 심사국의 AI 검색 전용입니다. 모든 경로에 <code>?bureau={bureau}</code>를 붙이고 <code>Authorization: Bearer &lt;API 키&gt;</code> 헤더를 보내세요.</p>
       <div className="pp-table" tabIndex={0} role="region" aria-label="지원 API 목록">
         <table>
           <thead><tr><th scope="col">기능</th><th scope="col">메서드</th><th scope="col">경로</th><th scope="col">사용 방법</th></tr></thead>

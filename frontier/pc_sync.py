@@ -1,0 +1,224 @@
+"""Per-PC request queue. Python 3.10+, standard library only."""
+import argparse
+import getpass
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from client import (Client, KEY_ENV, NPL_FIELDS, PortalError, encode, identifier,
+                    read, require, validate, write)
+
+MAX_ACTIVE = 5
+LOCAL_ERRORS = (OSError, ValueError, KeyError, TypeError, PortalError)
+
+
+def assignment_id(value):
+    require(isinstance(value, str) and re.fullmatch('[0-9a-f]{32}', value), '배정 ID를 확인하세요.')
+    return value
+
+
+@contextmanager
+def exclusive(folder):
+    """The OS releases the per-folder lock even after an unexpected exit."""
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (folder / '.sync.lock').open('a+b') as lock:
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise PortalError('다른 동기화 프로그램이 같은 폴더를 사용 중입니다.') from exc
+        yield
+
+
+def check_result(result, source, model, key):
+    """Use the existing document checks without asking the AI to repeat job metadata."""
+    require(isinstance(result, dict) and not set(result) - {'documents', 'overallReportMd'}
+            and isinstance(result.get('documents'), list), 'documents 배열과 종합 보고서 형식을 확인하세요.')
+    raw = encode(result)
+    require(len(raw) <= 1_750_000, '납품 파일이 1,750,000바이트를 초과합니다.')
+    require(key.encode() not in raw, '결과에 포털 키가 들어 있습니다.')
+    citations = []
+    for rank, doc in enumerate(result['documents'], 1):
+        require(isinstance(doc, dict) and doc.get('kind') in ('patent', 'non-patent')
+                and set(doc) <= {'kind', 'number', 'title', 'relatedClaims', 'reportMarkdown',
+                                 'publicationDate', 'url', *NPL_FIELDS}, '문헌 종류와 필드를 확인하세요.')
+        item = dict(doc, rank=rank, kind='patent' if doc['kind'] == 'patent' else 'npl')
+        item['documentNumber'] = item.pop('number', '')
+        item['reportMd'] = item.pop('reportMarkdown', '')
+        citations.append(item)
+    job = {'model': model['name'], 'claimSetId': source['claimSetId'], 'maxCitations': source['maxDocuments']}
+    validate({**job, 'citations': citations, 'overallReportMd': result.get('overallReportMd')}, job, source)
+
+
+def warn(item, error):
+    detail = str(error) if isinstance(error, PortalError) else '파일 또는 응답 형식을 확인하세요.'
+    print(f'[{item}] {detail}', file=sys.stderr, flush=True)
+
+
+class Queue:
+    def __init__(self, client, limit=MAX_ACTIVE):
+        self.client = client
+        self.limit = limit
+        self.root = client.output
+        self.index = self.root / 'queue.json'
+        self.outbox = self.root / 'outbox'
+        self.outbox.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    def stage(self, row):
+        """Only a final .ready.json file can trigger a submission."""
+        aid = assignment_id(row['assignmentId'])
+        folder = self.root / aid
+        errors = 0
+        for model in row['models']:
+            if not model['assigned']:
+                continue
+            job = identifier(model['jobId'])
+            ready = folder / (job + '.ready.json')
+            pending = self.outbox / (aid + '_' + job + '.json')
+            if not ready.is_file() or pending.exists() or (folder / (job + '.receipt.json')).exists():
+                continue
+            try:
+                raw = (folder / 'input.json').read_bytes()
+                require(hashlib.sha256(raw).hexdigest() == row.get('inputDigest'),
+                        '입력 파일이 변경되어 원본을 다시 받습니다. 결과와 원본을 확인하세요.')
+                source = json.loads(raw)
+                require(source['assignmentId'] == aid and source['requestId'] == row['requestId']
+                        and model in source['models'], '배정 정보와 입력 자료가 일치하지 않습니다.')
+                data = read(ready)
+                check_result(data, source, model, self.client.key)
+                # Freeze the exact body until the server acknowledges it, even on process restart.
+                write(pending, data)
+            except LOCAL_ERRORS as err:
+                warn(ready.name, err)
+                errors += 1
+        return errors
+
+    def upload(self, path):
+        aid, job = path.stem.split('_')
+        assignment_id(aid)
+        identifier(job)
+        receipt = self.root / aid / (job + '.receipt.json')
+        if receipt.exists():
+            path.unlink()
+            return False
+        body = read(path)
+        require(self.client.key.encode() not in encode(body), '결과에 포털 키가 들어 있습니다.')
+        token = hashlib.sha256(encode([aid, job, body])).hexdigest()
+        try:
+            result = self.client.api(f'/assignments/{aid}/jobs/{job}/deliveries', body, replay=token)
+        except PortalError as error:
+            # A definitive rejection allows a corrected ready file. Never discard the original.
+            if error.status in (400, 404, 409, 413, 422):
+                path.unlink()
+            raise
+        require(result['assignmentId'] == aid and result['jobId'] == job and result['deliveryId'],
+                '납품 접수증의 배정 ID와 작업 ID를 확인하세요.')
+        write(receipt, result)
+        path.unlink()
+        return True
+
+    def sync(self):
+        rows = read(self.index)['items'] if self.index.is_file() else []
+        errors = sum(self.stage(row) for row in rows)
+        uploaded = 0
+        # A lost final receipt can outlive the assignment in the server's active list.
+        for pending in sorted(self.outbox.glob('*.json'), key=lambda p: p.stat().st_mtime_ns):
+            try:
+                uploaded += int(self.upload(pending))
+            except LOCAL_ERRORS as err:
+                if isinstance(err, PortalError) and err.status in (401, 403):
+                    raise
+                warn(pending.name, err)
+                errors += 1
+
+        known = []
+        for row in rows:
+            aid = assignment_id(row['assignmentId'])
+            try:
+                path = self.root / aid / 'input.json'
+                if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == row.get('inputDigest'):
+                    known.append(aid)
+            except OSError:
+                pass  # Request the full frozen input again.
+        page = self.client.api('/assignments/sync', {'limit': self.limit, 'knownAssignmentIds': known},
+                               max_bytes=16_000_000)
+        items = page['items']
+        require(isinstance(items, list) and len(items) <= MAX_ACTIVE and
+                len({r['requestId'] for r in items}) == len(items), '서버의 의뢰 목록을 확인하세요.')
+        downloaded = 0
+        for item in items:
+            aid = assignment_id(item['assignmentId'])
+            folder = self.root / aid
+            folder.mkdir(mode=0o700, exist_ok=True)
+            for model in item['models']:
+                job = identifier(model['jobId'])
+                model['resultFile'] = job + '.ready.json'
+            path = folder / 'input.json'
+            fresh = item.pop('input', None)
+            if fresh is not None:
+                source = {**fresh, **item}
+                downloaded += 1
+            else:
+                require(aid in known, '배정 입력 자료가 없습니다.')
+                source = read(path)
+                require(source['requestId'] == item['requestId'] and source['assignmentId'] == aid,
+                        '서버 배정과 폴더가 일치하지 않습니다.')
+                source['models'] = item['models']
+            data = encode(source)
+            if not path.exists() or path.read_bytes() != data:
+                write(path, data)
+            item['inputFile'] = aid + '/input.json'
+            item['inputDigest'] = hashlib.sha256(data).hexdigest()
+        # Only this ordered list is authoritative. Old folders stay available for review.
+        write(self.index, {'items': items})
+        return {'active': len(items), 'downloaded': downloaded, 'uploaded': uploaded, 'errors': errors}
+
+
+def main():
+    parser = argparse.ArgumentParser(description='선행기술조사 포털 PC 의뢰 동기화')
+    parser.add_argument('--url', default=os.environ.get('PRIOR_ART_URL'))
+    parser.add_argument('--bureau', default=os.environ.get('PRIOR_ART_BUREAU'))
+    parser.add_argument('--out', type=Path, default=Path.home() / 'PriorArtPortal')
+    parser.add_argument('--limit', type=int, choices=range(MAX_ACTIVE + 1), default=MAX_ACTIVE,
+                        help='최대 진행 의뢰 수. 0이면 새 의뢰는 받지 않음')
+    parser.add_argument('--interval', type=int, default=60, help='동기화 주기(초), 기본 60초')
+    parser.add_argument('--once', action='store_true', help='한 번 동기화하고 종료')
+    args = parser.parse_args()
+    if not args.url or not args.bureau or args.interval < 10:
+        parser.error('--url 포털주소 --bureau 심사국과 10초 이상의 동기화 주기를 지정하세요.')
+    key = os.environ.get(KEY_ENV) or getpass.getpass('포털 자동화 API 키: ')
+    client = Client(args.url, args.bureau, key, args.out, version='v2')
+    with exclusive(client.output):
+        queue = Queue(client, args.limit)
+        print('진행 목록', queue.index, flush=True)
+        while True:
+            try:
+                counts = queue.sync()
+                print(time.strftime('%Y-%m-%d %H:%M:%S'), json.dumps(counts), flush=True)
+                if args.once:
+                    return int(counts['errors'] > 0)
+            except LOCAL_ERRORS as err:
+                warn('동기화', err)
+                if args.once or isinstance(err, PortalError) and err.status in (401, 403):
+                    return 1
+            time.sleep(args.interval)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(0)
+    except (PortalError, OSError, EOFError) as exc:
+        warn('시작', exc)
+        sys.exit(1)

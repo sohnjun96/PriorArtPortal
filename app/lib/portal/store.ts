@@ -97,7 +97,7 @@ export type JobRow = {
   id:string; request_id:string; number:string; title:string; model:string; owner:string; bureau:string; division:string;
   cpc:string; version_label:string;
   claim_id:string; reference_date:string; targets:string; notes:string; created:string; max_citations:number; prompt_json:string|null;
-  state:string; assignee:string|null; lease:string|null; failure:string|null;
+  state:string; assignee:string|null; lease:string|null; failure:string|null; pc_key:string|null;
   result_id:string|null; version:number; revision:number; evaluated:number;
 };
 // Every delivery or revision increments one job's version, including zero-document results.
@@ -114,13 +114,14 @@ export const versionSql = {
 // One request can contain eight full prompts. Fetch only the matching one for each job.
 export function jobSelect({ metadataOnly = false } = {}) {
   const prompt = metadataOnly ? "json_remove(p.value,'$.content')" : 'p.value';
-  return `SELECT j.*,r.number,r.title,r.owner,r.bureau,r.division,r.claim_id,
+  return `SELECT j.*,pc.key_id AS pc_key,r.number,r.title,r.owner,r.bureau,r.division,r.claim_id,
     r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label,
     r.reference_date,r.targets,r.notes,r.created,json_extract(r.policy,'$.maxCitations') AS max_citations,
     (SELECT ${prompt} FROM json_each(r.policy,'$.prompts') p
       WHERE json_extract(p.value,'$.model')=j.model LIMIT 1) AS prompt_json,
     e.result_id IS NOT NULL AS evaluated
     FROM portal_jobs j JOIN portal_requests r ON r.id=j.request_id
+    LEFT JOIN portal_pc_assignments pc ON pc.id=j.lease
     LEFT JOIN portal_evaluations e ON e.result_id=j.result_id`;
 }
 export function jobPrompt(row: JobRow): ModelPrompt | undefined {
@@ -128,7 +129,8 @@ export function jobPrompt(row: JobRow): ModelPrompt | undefined {
 }
 export function jobView(row: JobRow, actor: Actor) {
   const { state } = row;
-  const mine = row.assignee === actor.id && (state === 'in_progress' || state === 'delivered');
+  const mine = row.assignee === actor.id && (state === 'in_progress' || state === 'delivered') &&
+    (actor.via !== 'key' || !row.pc_key || row.pc_key === actor.keyId);
   return {
     jobId:row.id, requestId:row.request_id, applicationNumber:row.number,title:row.title,
     bureau:row.bureau,division:row.division,claimSetId:row.claim_id,model:row.model,

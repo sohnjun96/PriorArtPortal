@@ -1,0 +1,85 @@
+# PC에서 조사 의뢰 받기와 결과 자동 납품
+
+포털의 **API 키** 화면에서 AI 프론티어 또는 총괄 관리자가 담당 심사국을 선택하고 PC마다 키를 하나씩 발급합니다. PC 이름을 적어 두면 키를 구분하기 쉽습니다. 같은 키를 두 PC에서 사용하면 같은 의뢰를 받습니다. 여러 PC가 키 하나를 공유하지 않도록 하세요.
+
+## 시작하기
+
+1. Python 3.10 이상이 설치된 PC에서 ZIP을 풀고 `pc_sync.py`와 `client.py`를 같은 폴더에 둡니다. 추가 패키지는 필요 없습니다.
+2. 그 폴더에서 PowerShell을 열고 포털의 **PC 동기화 실행** 명령을 복사해 실행합니다. 키 입력 안내가 나오면 이 PC의 키를 입력합니다. 환경변수 `PRIOR_ART_API_KEY`가 있으면 그 값을 우선 사용합니다.
+3. 화면에 표시되는 `queue.json` 경로를 조사 프로그램에 지정합니다. 프로그램이 실행 중인 동안 기본 60초마다 완료 파일을 올리고, 빈자리만큼 오래된 대기 의뢰를 받습니다. 처음 실행할 때도 바로 배정됩니다.
+4. `Ctrl+C`로 종료합니다. 배정은 유지됩니다. 같은 주소, 심사국, 키, 저장 위치로 다시 실행하면 이어집니다.
+
+로컬 개발 서버의 샘플 업무 공간에서 한 번만 실행하는 예입니다.
+
+```powershell
+python -X utf8 .\pc_sync.py --url 'http://localhost:8790' --bureau '샘플' --once
+```
+
+| 옵션 | 동작 |
+| --- | --- |
+| `--url`, `--bureau` | 포털 기본 주소와 담당 심사국. 생략하면 `PRIOR_ART_URL`, `PRIOR_ART_BUREAU`를 사용합니다. |
+| `--interval 60` | 동기화가 끝나면 지정한 초만큼 기다립니다. 최소 10초입니다. |
+| `--limit 5` | PC가 맡을 의뢰 수를 0~5 사이로 정합니다. 줄여도 이미 맡은 의뢰를 반납하지 않습니다. |
+| `--limit 0` | 완료 파일과 기존 배정만 동기화합니다. 키 교체 전에 기존 의뢰를 마칠 때 사용하세요. |
+| `--once` | 한 번 실행 후 종료합니다. 오류가 있으면 종료 코드가 0이 아닙니다. |
+| `--out 경로` | 기본값은 사용자 홈의 `PriorArtPortal`입니다. 주소·심사국·키마다 하위 폴더를 구분합니다. |
+
+## 조사 프로그램과 파일 연결
+
+동기화 도구가 포털과 파일을 주고받습니다. AI 조사 실행과 결과 작성은 각 PC의 조사 프로그램에서 담당합니다. 별도 프로그램에 포털 키를 전달할 필요가 없습니다.
+
+- **진행 목록**인 `queue.json`의 `items`를 위에서부터 읽습니다. 의뢰 접수 순서로 최대 5건입니다. 목록에 없는 예전 폴더는 작업 대상에서 제외합니다.
+- 각 항목의 `inputFile`은 진행 목록 폴더를 기준으로 한 상대 경로입니다. 이 파일에는 출원번호 `applicationNumber`, 청구범위 `claims`(각 항의 `number`, `text`), 대상 청구항 `targetClaimNumbers`, 버전 `versionLabel`, 검색 기준일 `searchReferenceDate`, 요청 사항 `searchNotes`, 모델별 최대 문헌 수 `maxDocuments`, 적용 프롬프트 `prompts`가 있습니다.
+- `models` 중 `assigned`가 참인 작업만 처리합니다. 모델 이름은 `name`이고 프롬프트의 `model`에 대응합니다. 모델별로 `assignmentId`와 `jobId`를 함께 기록해 이미 실행한 조사를 구분하세요.
+- 검토를 마친 모델의 결과를 **해당 입력 파일과 같은 폴더**에 `models[].resultFile`의 이름으로 저장합니다. 이 파일이 생기면 다음 동기화에서 즉시 납품합니다. 먼저 임시 파일을 완성하고 한 번에 이름을 바꾸세요. 다른 모델을 기다릴 필요가 없습니다.
+
+```text
+queue.json
+<assignmentId>/
+  input.json
+  <jobId>.ready.json
+  <jobId>.receipt.json
+outbox/
+```
+
+결과는 포털의 붙여넣기 예시와 같은 `documents`, `overallReportMd` 항목을 사용해 UTF-8 JSON으로 저장합니다. 문헌 순서가 추천 순위입니다. 다음 예의 내용은 실제 조사 결과에 맞게 바꾸세요.
+
+```json
+{
+  "documents": [
+    {
+      "kind": "patent",
+      "number": "KR20100001234A",
+      "relatedClaims": [1],
+      "reportMarkdown": "청구항 1과의 대응 관계"
+    },
+    {
+      "kind": "non-patent",
+      "title": "논문 제목",
+      "authors": "저자명",
+      "publicationDate": "2020-03"
+    }
+  ],
+  "overallReportMd": "## 종합 검토\n\n조사 결과 요약"
+}
+```
+
+- 특허는 `number`, 비특허는 `title`을 기재합니다. `relatedClaims`에는 입력 청구범위에 있는 항 번호만 넣습니다. `url`과 보고서는 선택 사항입니다.
+- 문헌별 보고서는 최대 30,000자, 종합 보고서는 최대 120,000자, 요청은 UTF-8 기준 최대 1,750,000바이트입니다. 실제로 조사를 마쳤으나 문헌이 없으면 `{"documents":[]}`로 납품할 수 있습니다. 빈 배열도 납품 완료로 처리합니다.
+- 납품 성공 시 같은 폴더에 해당 모델의 `.receipt.json`이 생깁니다. 나머지 모델까지 납품되면 그 의뢰가 진행 목록에서 빠지고 다음 대기 의뢰가 들어옵니다. 완료 파일과 접수증은 PC에 남습니다.
+
+## 중단과 복구
+
+- 연결이 끊기면 `outbox`에 보관한 같은 내용으로 재시도합니다. 접수증을 받기 전에는 해당 결과나 전송 대기 파일을 바꾸지 마세요.
+- 형식 오류로 거절된 결과는 해당 `.ready.json`을 수정하세요. 다른 모델의 납품은 계속됩니다. 이미 납품된 결과는 포털에서 수정하세요.
+- 포털에서 담당자가 반납하거나 관리자가 회수한 작업은 이전 폴더의 결과로 납품할 수 없습니다. PC를 사용하지 못하면 관리자가 미완료 작업을 회수합니다. 프로그램 종료와 키 폐기만으로는 다른 PC에 재배정되지 않습니다.
+- `401` 또는 `403`이면 프로그램이 멈춥니다. 키, 담당 심사국, 발급 권한을 확인하세요. 진행 목록, 결과, 보고서는 업무용 PC의 접근이 제한된 폴더에 보관하세요.
+
+## 직접 연동할 때
+
+두 경로 모두 `POST`이며 헤더에 `Authorization: Bearer <API 키>`, `Content-Type: application/json`을 지정합니다. 아래는 로컬 샘플용 경로입니다. 심사국은 URL 인코딩합니다.
+
+| 경로 | 본문과 응답 |
+| --- | --- |
+| `/api/v2/assignments/sync?bureau=샘플` | `{"limit":5,"knownAssignmentIds":[]}`로 배정과 조회를 함께 요청합니다. 응답 `items`의 각 항목에 `assignmentId`, `requestId`, `requestedAt`, `applicationNumber`, `models`, `input`이 있습니다. 로컬에 저장된 배정 ID를 알려 주면 그 항목의 `input`만 생략합니다. |
+| `/api/v2/assignments/{assignmentId}/jobs/{jobId}/deliveries?bureau=샘플` | 위 결과 JSON을 전송합니다. 납품마다 고유한 `Idempotency-Key` 헤더를 넣고 재시도 시 같은 키와 본문을 보냅니다. HTTP 201 응답의 `deliveryId`, `version`, `deliveredAt`을 보관합니다. |

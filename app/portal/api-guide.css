@@ -7,6 +7,8 @@
 .pp .pp-guide-tabs [aria-pressed=true] { font-weight: 700; color: var(--pp-blue); border-color: currentColor; }
 .pp .pp-guide-tabs [aria-pressed=true] span { color: white; background: var(--pp-primary); }
 .pp .pp-api { word-break: keep-all; }
+.pp .pp-api ol { list-style: decimal; padding-inline-start: 1.5em; }
+.pp .pp-api .pp-table td:nth-child(3) { white-space: normal; overflow-wrap: anywhere; min-width: min(245px, 55vw); }
 .pp .pp-api :is(p, li, dd) { font-size: 15px; line-height: 1.7; color: var(--krds-gray-70); }
 .pp .pp-api dl { margin: 0; border-block: 1px solid var(--pp-line); }
 .pp .pp-api dl > div { display: grid; grid-template-columns: 136px minmax(0, 1fr); }

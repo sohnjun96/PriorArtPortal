@@ -7,3 +7,9 @@ claims.json
 publication.pdf
 result.json
 receipt.json
+queue.json
+*.ready.json
+*.receipt.json
+outbox/
+input.json
+.sync.lock

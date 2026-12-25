@@ -1,4 +1,4 @@
-"""Python 3.10+ frontier client for the PriorArtPortal /api/v1 contract."""
+"""Python 3.10+ frontier CLI and shared portal transport/validation helpers."""
 import argparse
 import hashlib
 import json
@@ -66,7 +66,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class Client:
-    def __init__(self, origin, bureau, key, output):
+    def __init__(self, origin, bureau, key, output, *, version='v1'):
         u = urlsplit(origin)
         require(u.hostname and not u.username and not u.password and u.path in ('', '/')
                 and not u.query and not u.fragment and '\\' not in origin
@@ -74,14 +74,15 @@ class Client:
                 '포털의 HTTPS 기본 주소를 입력하세요. 로컬 개발에서는 HTTP도 허용합니다.')
         require(bureau, '담당 심사국을 지정하세요.')
         require(re.fullmatch(r'(?:root_)?pk_[0-9a-f]{64}', key or ''), KEY_ENV + ' 환경변수에 포털 API 키를 지정하세요.')
-        self.url = origin.rstrip('/') + '/api/v1'
+        self.url = origin.rstrip('/') + '/api/' + version
         self.key = key
         self.bureau = bureau
         self.http = build_opener(NoRedirect())
-        namespace = hashlib.sha256(encode([self.url, bureau])).hexdigest()[:12]
+        scope = [self.url, bureau] if version == 'v1' else [self.url, bureau, key]
+        namespace = hashlib.sha256(encode(scope)).hexdigest()[:12]
         self.output = Path(output).resolve() / namespace
 
-    def api(self, path, body=None, *, pdf=False, query=None, replay=None):
+    def api(self, path, body=None, *, pdf=False, query=None, replay=None, max_bytes=3_000_000):
         url = self.url + path + '?' + urlencode({**(query or {}), 'bureau': self.bureau})
         headers = {'Authorization': 'Bearer ' + self.key, 'Accept': 'application/pdf' if pdf else 'application/json'}
         if body is not None:
@@ -91,7 +92,7 @@ class Client:
         for attempt in range(attempts):
             try:
                 with self.http.open(req, timeout=45) as response:
-                    limit = 32 * 1024 * 1024 if pdf else 3_000_000
+                    limit = 32 * 1024 * 1024 if pdf else max_bytes
                     data = response.read(limit + 1)
                     require(len(data) <= limit, '응답 크기를 확인하세요.')
                     if pdf:

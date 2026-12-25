@@ -21,14 +21,20 @@ function Credential({ issued, close }: { issued: Issued; close: () => void }) {
 export function Accounts() {
   const { bureau, busy, run, refresh, setDirty } = usePortal();
   const [issued, setIssued] = useState<Issued>();
+  const [pcName, setPcName] = useState('');
   function close() { setIssued(undefined); setDirty(false); }
   return <>
     <Heading title="자동화 API 키">
       <div className="pp-row">
         <BureauPicker />
+        <label>
+          <span className="ui-sr-only">PC 이름 (선택)</span>
+          <input value={pcName} onChange={e => setPcName(e.target.value)} placeholder="PC 이름 (선택)"
+            autoComplete="off" maxLength={80} disabled={busy || !!issued} />
+        </label>
         <button className="pp-primary" disabled={busy || !!issued} onClick={() => run(async () => {
-          const next = await call<Issued>(bureau, '/me/api-keys', 'POST');
-          setIssued(next); setDirty(true); refresh();
+          const next = await call<Issued>(bureau, '/me/api-keys', 'POST', { label: pcName.trim() });
+          setPcName(''); setIssued(next); setDirty(true); refresh();
         })}><AppIcon name="key" size={21} />API 키 발급</button>
       </div>
     </Heading>
@@ -39,7 +45,7 @@ export function Accounts() {
         {items.map(key => <div key={key.id} className="pp-line">
           <strong>{key.label}</strong><small>{timeText(key.createdAt)} 발급</small>
           <button disabled={busy} className="pp-small pp-danger" aria-label={key.label + ' 폐기'} onClick={() => {
-            if (confirm(key.label + '\n\n이 키를 폐기할까요? 연결된 프로그램은 더 이상 접근할 수 없습니다.')) run(async () => {
+            if (confirm(key.label + '\n\n이 키를 폐기할까요? 연결된 프로그램은 더 이상 접근할 수 없습니다. 진행 중인 작업은 자동 반납되지 않습니다.')) run(async () => {
               await call(bureau, '/me/api-keys/' + key.id, 'DELETE');
               if (issued?.id === key.id) close();
               refresh();

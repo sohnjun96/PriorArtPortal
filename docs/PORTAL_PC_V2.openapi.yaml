@@ -1,0 +1,202 @@
+openapi: 3.1.0
+info:
+  title: AI 선행기술조사 포털 PC 동기화 API
+  version: '2.0.0'
+  description: PC마다 담당 심사국의 자동화 키를 하나씩 사용합니다. JSON 본문은 UTF-8 기준 1,750,000바이트까지 받습니다.
+servers:
+  - url: /api/v2
+security:
+  - pcKey: []
+paths:
+  /assignments/sync:
+    post:
+      operationId: syncAssignments
+      summary: PC가 맡은 의뢰를 조회하고 빈자리만큼 접수순으로 배정
+      description: |
+        서버가 키별로 진행 중인 의뢰를 세어 최대 5건까지 배정합니다. 모델 수는 의뢰 수에 영향을 주지 않습니다.
+        취소된 의뢰와 이미 조사 중인 의뢰는 건너뜁니다. 네트워크 오류 후에는 같은 키로 다시 조회하세요.
+        본문을 생략하면 최대 5건을 배정합니다. 신규 배정 없이 조회하려면 limit을 0으로 지정하세요.
+      parameters:
+        - $ref: '#/components/parameters/Bureau'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                limit: {type: integer, minimum: 0, maximum: 5, default: 5}
+                knownAssignmentIds:
+                  type: array
+                  description: 입력 원본을 이미 저장한 배정 ID입니다. 이 배정에는 input을 생략합니다.
+                  maxItems: 5
+                  items: {$ref: '#/components/schemas/AssignmentId'}
+            example: {limit: 5, knownAssignmentIds: []}
+      responses:
+        '200':
+          description: 이번 조회 전에 이미 맡고 있던 의뢰를 포함한 전체 진행 목록입니다. 상한을 낮춰도 기존 배정은 유지합니다.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [limit, items]
+                properties:
+                  limit: {type: integer, minimum: 0, maximum: 5}
+                  items:
+                    type: array
+                    maxItems: 5
+                    items: {$ref: '#/components/schemas/Assignment'}
+        default: {$ref: '#/components/responses/Error'}
+  /assignments/{assignmentId}/jobs/{jobId}/deliveries:
+    post:
+      operationId: uploadDelivery
+      summary: 배정된 의뢰의 모델 한 개에 대해 결과 납품
+      description: 문헌은 관련도 순으로 최대 maxDocuments건까지 보냅니다. 빈 배열도 정식 납품입니다. 마지막 모델까지 납품하면 다음 동기화에서 빈자리를 채웁니다.
+      parameters:
+        - $ref: '#/components/parameters/Bureau'
+        - name: assignmentId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/AssignmentId'}
+        - name: jobId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 납품마다 새 값을 만들고 응답을 잃은 경우 동일한 값과 본문으로 재전송합니다.
+          schema: {type: string, pattern: '^[a-zA-Z0-9._:-]{1,150}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [documents]
+              properties:
+                documents:
+                  type: array
+                  items: {$ref: '#/components/schemas/Document'}
+                overallReportMd: {type: string, maxLength: 120000}
+            example:
+              documents:
+                - {kind: patent, number: KR20100001234A, relatedClaims: [1], reportMarkdown: 청구항 1과의 대응 관계}
+                - {kind: non-patent, title: 연습 논문, publicationDate: '2020-03'}
+              overallReportMd: 종합 보고서
+      responses:
+        '201':
+          description: 접수증입니다. 같은 납품을 재전송하면 최초 접수증을 반환합니다.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assignmentId, jobId, deliveryId, version, deliveredAt]
+                properties:
+                  assignmentId: {$ref: '#/components/schemas/AssignmentId'}
+                  jobId: {type: string, format: uuid}
+                  deliveryId: {type: string, format: uuid}
+                  version: {type: integer, minimum: 1}
+                  deliveredAt: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    pcKey: {type: http, scheme: bearer}
+  parameters:
+    Bureau:
+      name: bureau
+      in: query
+      required: true
+      description: 키를 발급한 심사국을 한 번만 지정합니다. 샘플은 로컬에서만 사용합니다.
+      schema: {type: string, minLength: 1}
+      example: 샘플
+  responses:
+    Error:
+      description: 400 입력 오류, 401 인증 실패, 403 권한 부족, 404 배정 또는 작업 없음, 409 배정 변경 또는 재전송 충돌, 413 크기 초과, 500 서버 오류
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, error]
+            properties:
+              code: {type: string}
+              error: {type: string}
+              requestId: {type: string, description: 오류 문의 시 사용하는 HTTP 요청 식별자}
+  schemas:
+    AssignmentId: {type: string, pattern: '^[a-f0-9]{32}$'}
+    Assignment:
+      type: object
+      required: [assignmentId, requestId, requestedAt, applicationNumber, models]
+      properties:
+        assignmentId: {$ref: '#/components/schemas/AssignmentId'}
+        requestId: {type: string, description: 의뢰 식별자}
+        requestedAt: {type: string, format: date-time}
+        applicationNumber: {type: string}
+        models:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [jobId, name, state, assigned]
+            properties:
+              jobId: {type: string, format: uuid}
+              name: {type: string}
+              state: {type: string, enum: [queued, in_progress, delivered, failed, cancelled]}
+              assigned: {type: boolean, description: 이 PC가 현재 맡은 모델만 true입니다.}
+        input:
+          type: object
+          required: [claimSetId, versionLabel, claims, targetClaimNumbers, searchReferenceDate, searchNotes, maxDocuments, prompts]
+          properties:
+            claimSetId: {type: string}
+            versionLabel: {type: string}
+            claims:
+              type: array
+              items:
+                type: object
+                required: [number, text]
+                properties:
+                  number: {type: integer}
+                  text: {type: string}
+            targetClaimNumbers: {type: array, items: {type: integer}}
+            searchReferenceDate: {type: string, format: date}
+            searchNotes: {type: string}
+            maxDocuments: {type: integer}
+            prompts:
+              type: array
+              description: 의뢰 시점에 적용한 프롬프트입니다. 모델 이름으로 연결합니다.
+              items:
+                type: object
+                required: [model, version, modelVersion]
+                properties:
+                  model: {type: string}
+                  version: {type: string}
+                  modelVersion: {type: string}
+                  content: {type: string}
+                  description: {type: string}
+                  effectiveDate: {type: string}
+    Document:
+      type: object
+      description: 특허에는 문헌번호를, 비특허에는 제목을 넣습니다. 저자·간행물·발행처·권호·입수일은 비특허용입니다.
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [patent, non-patent]}
+        number: {type: string, maxLength: 60}
+        title: {type: string, maxLength: 600}
+        url: {type: string, maxLength: 2048}
+        relatedClaims: {type: array, uniqueItems: true, items: {type: integer, minimum: 1}}
+        reportMarkdown: {type: string, maxLength: 30000}
+        publicationDate: {type: string, description: 특허는 YYYY-MM-DD 형식이고 비특허는 YYYY 또는 YYYY-MM도 가능합니다.}
+        authors: {type: string}
+        publication: {type: string}
+        publicationPlace: {type: string}
+        publisher: {type: string}
+        volume: {type: string}
+        issue: {type: string}
+        pages: {type: string}
+        acquiredDate: {type: string}
+        dateNote: {type: string}
+      if: {properties: {kind: {const: patent}}}
+      then: {required: [number]}
+      else: {required: [title]}

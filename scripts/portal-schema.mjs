@@ -38,3 +38,5 @@ verify('migrations/0011_utilization.sql', 'Keep automated assessments separate f
   statements('UTILIZATION_SCHEMA', 'app/lib/portal/schema.ts'));
 verify('migrations/0012_notice_checks.sql', 'Coordinate notice assessments and pace KIPRIS Plus requests.',
   statements('NOTICE_CHECKS', 'app/lib/portal/schema.ts'));
+verify('migrations/0013_pc_assignments.sql', 'Assign pending model jobs by request and PC automation key.',
+  statements('PC_ASSIGNMENTS', 'app/lib/portal/schema.ts'));
