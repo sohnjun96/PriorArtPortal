@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
+import fullUpload from '../../frontier/examples/upload.json?raw';
+import minimalUpload from '../../frontier/examples/upload-minimal.json?raw';
+import emptyUpload from '../../frontier/examples/upload-empty.json?raw';
 import { usePortal } from './common';
 
 const endpoints = [
   ['POST', '/api/v2/assignments/sync', 'PC 의뢰 동기화', 'limit(0~5)에서 진행 중인 의뢰 수를 뺀 만큼 배정합니다. 모델별 작업과 청구범위를 받습니다. 0이면 신규 배정 없이 조회합니다.'],
-  ['POST', '/api/v2/assignments/{assignmentId}/jobs/{jobId}/deliveries', 'PC 결과 납품', '담당 모델의 documents 배열과 선택 항목인 overallReportMd을 보냅니다. ZIP의 PC_SYNC.md에 예시가 있습니다.'],
+  ['POST', '/api/v2/assignments/{assignmentId}/jobs/{jobId}/deliveries', 'PC 결과 납품', '모델별로 documents 배열을 보냅니다. 종합 보고서 overallReportMd는 선택 항목입니다. ZIP의 examples 폴더에 JSON 예시가 있습니다.'],
   ['GET', '/api/v1/jobs', '작업 목록', 'q(출원번호·발명의 명칭), state, model, limit(1~80)으로 조회합니다. includeModels=1이면 모델 목록도 받습니다. 다음 페이지는 cursor에 nextCursor 값을 넣으세요.'],
   ['GET', '/api/v1/jobs/{jobId}', '작업 상세', '모델, 청구범위 ID, 대상 청구항, 최대 문헌 수, 작업 상태'],
   ['POST', '/api/v1/jobs/{jobId}/claim', '작업 착수', '대기 작업을 맡고 응답의 jobId와 leaseId를 저장하세요.'],
@@ -98,6 +101,29 @@ function Workflow() {
   </details>;
 }
 
+const uploadExamples = [
+  { file: 'upload.json', label: '특허·비특허 문헌과 보고서', code: fullUpload },
+  { file: 'upload-minimal.json', label: '특허 문헌 한 건만 납품', code: minimalUpload },
+  { file: 'upload-empty.json', label: '관련 문헌이 없는 경우', code: emptyUpload },
+];
+
+function UploadExamples() {
+  return <details>
+    <summary>조사 결과 업로드용 JSON 예시 · API v2</summary>
+    <div className="pp-stack">
+      <p>모델별로 UTF-8 JSON 파일을 하나씩 작성하세요. ZIP의 <code>examples</code> 폴더에도 같은 예시가 있습니다.
+        예시를 실제 결과로 바꾼 뒤 <code>input.json</code>과 같은 폴더에 해당 모델의 <code>resultFile</code> 이름으로 저장하세요.
+        출원번호와 모델명은 배정 정보에서 가져옵니다.</p>
+      <ul>
+        <li><code>documents</code>에 문헌을 추천 순서대로 넣으세요. 문헌 수는 <code>maxDocuments</code>를 넘을 수 없습니다. 특허는 <code>number</code>, 비특허는 <code>title</code>이 필요합니다.</li>
+        <li>관련 청구항 <code>relatedClaims</code>, 문헌별 보고서 <code>reportMarkdown</code>, 종합 보고서 <code>overallReportMd</code>는 선택 사항입니다.</li>
+        <li><code>documents</code> 배열은 필수입니다. <strong>빈 배열을 보내도 납품이 완료됩니다.</strong> 조사를 마친 후 관련 문헌이 없을 때만 사용하세요.</li>
+      </ul>
+      {uploadExamples.map(({ file, label, code }) => <Example key={file} label={label} code={code.trim()} />)}
+    </div>
+  </details>;
+}
+
 async function downloadSyncTool() {
   const target = await chooseSaveFile('PriorArtPortal-PC.zip', 'application/zip', 'zip');
   if (!target) return;
@@ -109,6 +135,7 @@ async function downloadSyncTool() {
   zip.file('client.py', client.default);
   zip.file('pc_sync.py', sync.default);
   zip.file('PC_SYNC.md', guide.default);
+  for (const { file, code } of uploadExamples) zip.file('examples/' + file, code);
   await writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
 
@@ -130,7 +157,8 @@ function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
     </ol>
     <Example label="PC 동기화 실행" code={command} />
     <p>실행 직후 의뢰가 배정됩니다. <code>queue.json</code>에서 진행 목록을, 의뢰별 <code>input.json</code>에서 출원번호·청구범위·모델을 확인하세요.
-      조사 프로그램이 모델별 <code>.ready.json</code> 파일을 저장하면 자동 납품됩니다. 결과 형식은 ZIP 안의 <code>PC_SYNC.md</code>에 있습니다.</p>
+      조사 프로그램이 모델별 <code>.ready.json</code> 파일을 저장하면 다음 동기화 때 자동 납품됩니다.</p>
+    <UploadExamples />
   </>;
 }
 
@@ -172,6 +200,7 @@ $list | ConvertTo-Json -Depth 6`;
     </div> : <div className="pp-stack" key="reference">
       <h2 className="ui-sr-only">지원 API</h2>
       <p>발급한 심사국의 AI 검색 전용입니다. 모든 경로에 <code>?bureau={bureau}</code>를 붙이고 <code>Authorization: Bearer &lt;API 키&gt;</code> 헤더를 보내세요.</p>
+      <UploadExamples />
       <div className="pp-table" tabIndex={0} role="region" aria-label="지원 API 목록">
         <table>
           <thead><tr><th scope="col">기능</th><th scope="col">메서드</th><th scope="col">경로</th><th scope="col">사용 방법</th></tr></thead>

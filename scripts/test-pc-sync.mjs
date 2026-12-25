@@ -1,7 +1,7 @@
 // Run after build:pages. No deployed service, real bureau or external AI is involved.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -36,7 +36,7 @@ function client(key) {
   };
 }
 
-async function pythonClient(key, requests, body) {
+async function pythonClient(key, requests) {
   const {origin, hostname} = await sandbox.ready;
   assert.equal(hostname,'127.0.0.1');
   const out = await mkdtemp(join(tmpdir(),'portal-pc-'));
@@ -63,17 +63,22 @@ async function pythonClient(key, requests, body) {
     assert.equal(input.applicationNumber,requests[0].applicationNumber);
     assert(input.claims[0].text && input.maxDocuments);
     const [first,last]=input.models;
-    await writeFile(join(folder,first.resultFile),JSON.stringify(body));
+    await copyFile('frontier/examples/upload.json',join(folder,first.resultFile));
     await writeFile(join(folder,last.resultFile+'.tmp'),'{}');
     const partial = await cycle();
     assert.equal(partial.items[0].assignmentId,item.assignmentId);
     assert.deepEqual(partial.items[0].models.map(m=>m.assigned),[false,true]);
     assert.equal((await json(join(folder,first.jobId+'.receipt.json'))).jobId,first.jobId);
-    await writeFile(join(folder,last.resultFile),'{"documents":[]}');
+    await copyFile('frontier/examples/upload-empty.json',join(folder,last.resultFile));
     const refilled = await cycle();
     assert.equal(refilled.items.length,1);
     assert.equal(refilled.items[0].requestId,requests[1].requestId);
     assert.equal((await json(join(folder,last.jobId+'.receipt.json'))).jobId,last.jobId);
+    const next = refilled.items[0], model = next.models[0];
+    await copyFile('frontier/examples/upload-minimal.json',join(root,next.assignmentId,model.resultFile));
+    const minimal = await cycle(0);
+    assert.deepEqual(minimal.items[0].models.map(m=>m.assigned),[false,true]);
+    assert.equal((await json(join(root,next.assignmentId,model.jobId+'.receipt.json'))).jobId,model.jobId);
     assert.deepEqual(await readdir(join(root,'outbox')),[]);
   } finally {
     assert.equal(dirname(resolve(out)),resolve(tmpdir()));
@@ -169,7 +174,7 @@ try {
   await a(upload(released),{documents:[]},409);
   await front('/v1/me/api-keys/'+second.id,{},200,'DELETE');
   await b(sync,{},401);
-  await pythonClient((await issue()).key,requests.slice(11),body);
+  await pythonClient((await issue()).key,requests.slice(11));
   const remaining = [await submit(14),await submit(15)];
   const pcs = [client((await issue()).key),client((await issue()).key)];
   const race = await Promise.all(pcs.map(pc=>pc(sync,{limit:1})));
@@ -185,7 +190,7 @@ try {
   await pcs[0](upload(mixed,1),{documents:[]},409);
   await pcs[1](upload(resumed,1),{documents:[]},201);
   assert.deepEqual((await pcs[0](sync,{})).items,[]);
-  console.log('Passed Python download, restart, upload, refill, simultaneous PCs and partial reassignment.');
+  console.log('Passed Python download, restart, all three JSON examples, refill, simultaneous PCs and partial reassignment.');
   console.log('Passed FIFO request assignment, concurrent limits, PC isolation, frozen inputs, partial deliveries, replay, refill, recall and revocation.');
 } finally {
   await sandbox.dispose();

@@ -1,0 +1,21 @@
+{
+  "documents": [
+    {
+      "kind": "patent",
+      "number": "KR20100001234A",
+      "relatedClaims": [1],
+      "reportMarkdown": "청구항 1의 조도 센서와 조명 출력 제어부에 대응합니다."
+    },
+    {
+      "kind": "non-patent",
+      "title": "재실 감지 센서를 이용한 실내 조명 제어",
+      "authors": "가상 조명 연구팀",
+      "publication": "조명 기술 연구",
+      "publicationDate": "2020-03",
+      "pages": "15-22",
+      "relatedClaims": [1],
+      "reportMarkdown": "재실 여부에 따라 조명을 제어하는 방법을 설명합니다."
+    }
+  ],
+  "overallReportMd": "## 청구항 1 검토\n\n두 센서의 신호를 함께 사용하는지 확인해야 합니다."
+}

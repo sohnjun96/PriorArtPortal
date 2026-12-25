@@ -42,7 +42,17 @@ queue.json
 outbox/
 ```
 
-결과는 포털의 붙여넣기 예시와 같은 `documents`, `overallReportMd` 항목을 사용해 UTF-8 JSON으로 저장합니다. 문헌 순서가 추천 순위입니다. 다음 예의 내용은 실제 조사 결과에 맞게 바꾸세요.
+## 업로드용 JSON 예시
+
+ZIP의 `examples` 폴더에는 아래 세 파일이 있습니다. 파일 이름을 그대로 두면 자동으로 전송되지 않습니다.
+
+| 파일 | 용도 |
+| --- | --- |
+| [upload.json](examples/upload.json) | 특허와 비특허 문헌, 관련 청구항, 문헌별 보고서, 종합 보고서를 함께 납품하는 예시 |
+| [upload-minimal.json](examples/upload-minimal.json) | 특허 문헌 한 건만 납품하는 최소 형식 |
+| [upload-empty.json](examples/upload-empty.json) | 조사를 마쳤으나 관련 문헌을 찾지 못한 경우. **빈 배열도 정식 납품입니다.** |
+
+모델 하나당 아래와 같은 UTF-8 JSON 파일 하나를 작성합니다. 문헌 순서가 추천 순위입니다. 예시의 문헌과 보고서는 형식 설명용이므로 실제 조사 결과로 바꾸세요. 출원번호, 모델명, 작업 ID는 배정 정보로 확인하므로 JSON 본문에 넣지 않습니다.
 
 ```json
 {
@@ -51,21 +61,26 @@ outbox/
       "kind": "patent",
       "number": "KR20100001234A",
       "relatedClaims": [1],
-      "reportMarkdown": "청구항 1과의 대응 관계"
+      "reportMarkdown": "청구항 1의 조도 센서와 조명 출력 제어부에 대응합니다."
     },
     {
       "kind": "non-patent",
-      "title": "논문 제목",
-      "authors": "저자명",
-      "publicationDate": "2020-03"
+      "title": "재실 감지 센서를 이용한 실내 조명 제어",
+      "authors": "가상 조명 연구팀",
+      "publication": "조명 기술 연구",
+      "publicationDate": "2020-03",
+      "pages": "15-22",
+      "relatedClaims": [1],
+      "reportMarkdown": "재실 여부에 따라 조명을 제어하는 방법을 설명합니다."
     }
   ],
-  "overallReportMd": "## 종합 검토\n\n조사 결과 요약"
+  "overallReportMd": "## 청구항 1 검토\n\n두 센서의 신호를 함께 사용하는지 확인해야 합니다."
 }
 ```
 
-- 특허는 `number`, 비특허는 `title`을 기재합니다. `relatedClaims`에는 입력 청구범위에 있는 항 번호만 넣습니다. `url`과 보고서는 선택 사항입니다.
-- 문헌별 보고서는 최대 30,000자, 종합 보고서는 최대 120,000자, 요청은 UTF-8 기준 최대 1,750,000바이트입니다. 실제로 조사를 마쳤으나 문헌이 없으면 `{"documents":[]}`로 납품할 수 있습니다. 빈 배열도 납품 완료로 처리합니다.
+- `documents` 배열은 필수입니다. `input.json`의 `maxDocuments`건까지 넣을 수 있습니다. 특허는 `number`, 비특허는 `title`을 기재합니다.
+- `relatedClaims`에는 입력 청구범위에 있는 항 번호만 넣습니다. 관련 청구항과 원문 링크 `url`, 문헌별 보고서 `reportMarkdown`, 종합 보고서 `overallReportMd`는 선택 사항입니다.
+- 문헌별 보고서는 최대 30,000자, 종합 보고서는 최대 120,000자, 요청은 UTF-8 기준 최대 1,750,000바이트입니다.
 - 납품 성공 시 같은 폴더에 해당 모델의 `.receipt.json`이 생깁니다. 나머지 모델까지 납품되면 그 의뢰가 진행 목록에서 빠지고 다음 대기 의뢰가 들어옵니다. 완료 파일과 접수증은 PC에 남습니다.
 
 ## 중단과 복구
