@@ -17,7 +17,7 @@ const name = (c: Citation) => c.documentNumber || c.title || c.bibliography || '
 const publicationDate = (c: Citation) => c.publicationDate?.replace(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/,
   (_, year, month, day) => year + '. ' + month + '.' + (day ? ' ' + day + '.' : ''));
 // Align short **label** paragraphs without imposing a template on longer Markdown reports.
-const ReportMarkdown = memo(function ReportMarkdown({ markdown, tableLabel }: { markdown: string; tableLabel: string }) {
+export const ReportMarkdown = memo(function ReportMarkdown({ markdown, tableLabel }: { markdown: string; tableLabel: string }) {
   const lines = markdown.split(/\r?\n\s*\r?\n/, 13);
   if (lines.length > 1 && lines.length <= 12) {
     const pairs = lines.map(line => /^\*\*([^*\n]{1,8})\*\*\s+([^\n]+)$/.exec(line));
@@ -52,7 +52,9 @@ function OverallReport({ markdown, delivery, jump }: { markdown: string; deliver
   </section>;
 }
 
-function CitationInfo({ citation: c, showClaims }: { citation: Citation; showClaims: boolean }) {
+export function CitationInfo({ citation: c, showClaims, actions }: {
+  citation: Citation; showClaims: boolean; actions?: ReactNode;
+}) {
   const { dataPrefix } = usePortal();
   const [copy, setCopy] = useState<'idle' | 'done' | 'manual'>('idle');
   const reference = useRef<HTMLHeadingElement | HTMLParagraphElement>(null);
@@ -92,6 +94,7 @@ function CitationInfo({ citation: c, showClaims }: { citation: Citation; showCla
   return <header>
     <div className="pp-reader-source">
       <span>{kind(c)}문헌 {String(c.rank).padStart(2, '0')}</span>
+      {actions}
       <div className="pp-reader-source-actions">
         {!dataPrefix && <LiteratureLink reference={name(c)} url={c.url} className="pp-text">
           {c.url ? '원문 열기' : '문헌 검색'}
@@ -154,13 +157,14 @@ function CitationSwitch({ rating, choose }: { rating: Review; choose: (cited: bo
   </button>;
 }
 
-function References({ citations, ratings, selected, select }: {
-  citations: Citation[]; ratings?: Review[]; selected: number; select: (index: number) => void;
+export function References({ citations, ratings, selected, select, showReports = false }: {
+  citations: Citation[]; ratings?: Review[]; selected: number; select: (index: number) => void; showReports?: boolean;
 }) {
   const list = useRef<HTMLOListElement>(null);
   useLayoutEffect(() => {
     const container = list.current!;
-    const row = container.children[selected] as HTMLElement;
+    const row = container.children[selected];
+    if (!row) return;
     // Scroll just the list, without moving the page past the overall report.
     const reveal = () => {
       const item = row.getBoundingClientRect();
@@ -184,6 +188,7 @@ function References({ citations, ratings, selected, select }: {
         <button type="button" className="pp-reader-choice" aria-pressed={selected === i} onClick={() => select(i)}>
           <span className="pp-reader-meta">
             <b>{String(c.rank).padStart(2, '0')}</b>{kind(c)}
+            {showReports && !!c.reportMd?.trim() && <span data-scored="true"><i className="pp-tick" aria-hidden="true" />보고서</span>}
             {rating && <span data-scored={rating.score !== null}>
               {rating.score !== null && <i className="pp-tick" aria-hidden="true" />}
               {rating.score !== null ? rating.score + '점' : '미평가'}{rating.cited && ' · 인용'}
@@ -347,8 +352,27 @@ function ModelPanel({ job, go, change }: { job: Published; go: Go; change: Chang
     current={evaluation.data?.evaluation ?? null} change={change} version={version} changeVersion={setVersion} />;
 }
 
+export function ReportContext({ job, back, title, onBack }: {
+  job: Job; back: '내 의뢰' | 'AI 검색'; title: string; onBack: () => void;
+}) {
+  const { busy, dataPrefix } = usePortal();
+  return <nav className="pp-reader-context" aria-label="현재 위치">
+    <button disabled={busy} onClick={onBack}
+      aria-label={back + (back === '내 의뢰' ? '로' : '으로') + ' 돌아가기'}>
+      <AppIcon name="arrow-left" size={18} />{back}
+    </button>
+    <span className="pp-chevron pp-chevron-right" aria-hidden="true" />
+    <strong>{title}</strong>
+    {dataPrefix && <span className="pp-demo-label">데모</span>}
+    <span className="pp-reader-identity">
+      <span className="pp-reader-number">{numberText(job.applicationNumber)}</span>
+      {job.versionLabel && <span className="pp-reader-version">{job.versionLabel}</span>}
+    </span>
+  </nav>;
+}
+
 export function Read({ view, go }: { view: Reader; go: Go }) {
-  const { busy, setDirty, dataPrefix } = usePortal();
+  const { busy, setDirty } = usePortal();
   const back = view.from === 'requests' ? '내 의뢰' : 'AI 검색';
   const [active, setActive] = useState(view.resultId);
   const [opened, setOpened] = useState([view.resultId]);
@@ -359,19 +383,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     setActive(id);
   }
   return <>
-    <nav className="pp-reader-context" aria-label="현재 위치">
-      <button disabled={busy} onClick={() => go({ page: view.from })}
-        aria-label={back + (back === '내 의뢰' ? '로' : '으로') + ' 돌아가기'}>
-        <AppIcon name="arrow-left" size={18} />{back}
-      </button>
-      <span className="pp-chevron pp-chevron-right" aria-hidden="true" />
-      <strong>AI 검색 결과</strong>
-      {dataPrefix && <span className="pp-demo-label">데모</span>}
-      <span className="pp-reader-identity">
-        <span className="pp-reader-number">{numberText(view.job.applicationNumber)}</span>
-        {view.job.versionLabel && <span className="pp-reader-version">{view.job.versionLabel}</span>}
-      </span>
-    </nav>
+    <ReportContext job={view.job} back={back} title="AI 검색 결과" onBack={() => go({ page: view.from })} />
     <div className="pp-reader-stage">
       <div className="pp-reader-heading">
         <h1>{view.title}</h1>

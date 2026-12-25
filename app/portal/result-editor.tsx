@@ -1,13 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import NoticeMarkdown from '@/app/components/notice-markdown';
+import { ReportMarkdown } from './report-reader';
 import { normalizeLiteratureDocuments } from '@/app/lib/evaluation';
 import { bibliographyFields, citationKey, citationText, hasStructuredData, normalizeCitation, type Citation } from '@/app/lib/portal/citations';
-import { problem } from './common';
+import { problem, usePortal } from './common';
 
-function Editor({ title, label, changed, save, close, children, error, busy = false, disabled = false }: {
+function Editor({ title, label, changed, save, close, children, error }: {
   title: string; label: string; changed: boolean; save: () => void; close: () => void; children: ReactNode;
-  error?: string; busy?: boolean; disabled?: boolean;
+  error?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -24,21 +24,21 @@ function Editor({ title, label, changed, save, close, children, error, busy = fa
     return () => window.removeEventListener('beforeunload', warn);
   }, [changed]);
   function cancel() {
-    if (!busy && (!changed || confirm('변경한 내용을 저장하지 않고 닫을까요?'))) close();
+    if (!changed || confirm('변경한 내용을 저장하지 않고 닫을까요?')) close();
   }
   return <dialog ref={dialog} className="pp-work-dialog pp-result-edit" aria-labelledby={id}
     onCancel={e => { e.preventDefault(); cancel(); }}>
     <header className="pp-head">
       <h2 id={id}>{title}</h2>
-      <button type="button" aria-label="닫기" disabled={busy} onClick={cancel}><AppIcon name="x" size={20} /></button>
+      <button type="button" aria-label="닫기" onClick={cancel}><AppIcon name="x" size={20} /></button>
     </header>
-    <form onSubmit={e => { e.preventDefault(); if (!busy && !disabled) save(); }}>
+    <form onSubmit={e => { e.preventDefault(); save(); }}>
       <div className="pp-result-fields pp-stack">{children}</div>
       <footer>
         {error && <p className="pp-result-error" role="alert">{error}</p>}
         <div className="pp-row">
-          <button type="button" disabled={busy} onClick={cancel}>취소</button>
-          <button className="pp-primary" disabled={busy || disabled}>{label}</button>
+          <button type="button" onClick={cancel}>취소</button>
+          <button className="pp-primary">{label}</button>
         </div>
       </footer>
     </form>
@@ -94,10 +94,11 @@ export function CitationEditor({ rank, entries, commit, close }: {
   }
   return <Editor title={original ? '문헌 ' + rank + ' 수정' : '문헌 추가'} label={original ? '변경 저장' : '목록에 추가'}
     close={close} save={save} changed={changed} error={error}>
+    <div className="pp-reader-tabs pp-citation-kind" role="group" aria-label="문헌 종류">
+      <button type="button" aria-pressed={patent} onClick={() => !patent && change({ kind: 'patent' })}>특허문헌</button>
+      <button type="button" aria-pressed={!patent} onClick={() => patent && change({ kind: 'npl' })}>비특허문헌</button>
+    </div>
     <div className="pp-source-fields">
-      <label>문헌 종류<select value={item.kind} onChange={e => change({ kind: e.target.value as Citation['kind'] })}>
-        <option value="patent">특허문헌</option><option value="npl">비특허문헌</option>
-      </select></label>
       {patent ? <label>특허 문헌번호
         <input data-first="" required maxLength={60} value={item.documentNumber || ''} placeholder="KR20100001234A"
           onChange={e => change({ documentNumber: e.target.value })} />
@@ -106,9 +107,9 @@ export function CitationEditor({ rank, entries, commit, close }: {
       </label>}
     </div>
     <div className="pp-grid">
-      <label>원문 URL (선택)<input type="url" maxLength={2048} placeholder="https://" value={item.url || ''}
+      <label><span>원문 URL <small>(선택)</small></span><input type="url" maxLength={2048} placeholder="https://" value={item.url || ''}
         onChange={e => change({ url: e.target.value })} /></label>
-      <label>관련 청구항 (선택)<input placeholder="1, 2, 3" pattern="[0-9]+(, *[0-9]+)*" value={claims}
+      <label><span>관련 청구항 <small>(선택)</small></span><input placeholder="1, 2, 3" pattern="[0-9]+(, *[0-9]+)*" value={claims}
         onChange={e => { setClaims(e.target.value); setChanged(true); setError(''); }} /></label>
     </div>
     {patent && original?.kind === 'patent' && original.title !== original.documentNumber &&
@@ -116,7 +117,7 @@ export function CitationEditor({ rank, entries, commit, close }: {
     {patent && original?.kind === 'patent' && original.publicationDate &&
       <label>공개일 (선택)<input type="date" value={item.publicationDate || ''} onChange={e => change({ publicationDate: e.target.value })} /></label>}
     {!patent && <fieldset>
-      <legend>서지정보 (선택)</legend>
+      <legend>서지정보 <small>(선택)</small></legend>
       {legacy && <label>기존 서지정보<textarea rows={2} value={item.bibliography || ''} maxLength={3000}
         onChange={e => change({ bibliography: e.target.value })} /></label>}
       {legacy && item.bibliography?.trim() && <p>항목별로 입력하려면 기존 서지정보를 비워 주세요.</p>}
@@ -133,42 +134,51 @@ export function CitationEditor({ rank, entries, commit, close }: {
   </Editor>;
 }
 
-export function ReportEditor({ name, original, limit, commit, close }: {
-  name: string; original: string; limit: number; commit: (text: string) => void; close: () => void;
+export function ReportEditor({ rank, text, change }: {
+  rank: number; text: string; change: (text: string) => void;
 }) {
-  const [text, setText] = useState(original);
-  const [preview, setPreview] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = usePortal();
+  const [preview, setPreview] = useState(!!text.trim());
   const [error, setError] = useState('');
-  async function read(file?: File) {
+  const name = rank ? '문헌 ' + rank + ' 보고서' : '종합 보고서';
+  const limit = rank ? 30000 : 120000;
+
+  function read(file?: File) {
     if (!file || (text.trim() && !confirm('작성한 본문을 파일 내용으로 바꿀까요?'))) return;
-    setBusy(true);
     setError('');
-    try {
+    void run(async () => {
       if (file.size > 1_000_000 || !/\.(md|markdown)$/i.test(file.name)) throw new Error('1MB 이하의 Markdown 파일을 선택하세요.');
       const body = await file.text();
+      if (!body.trim()) throw new Error('파일에 보고서 내용이 없습니다.');
       if (body.length > limit) throw new Error(limit.toLocaleString('ko-KR') + '자까지 입력할 수 있습니다.');
-      setText(body); setPreview(false);
-    } catch (cause) { setError(problem(cause)); }
-    finally { setBusy(false); }
+      change(body);
+      setPreview(true);
+    }, undefined, setError);
   }
-  const removing = !!original && !text.trim();
-  return <Editor title={name} close={close} label={removing ? '보고서 삭제' : '저장'} busy={busy}
-    disabled={original === text.trim()} changed={original !== text} error={error} save={() => {
-      if (!removing || confirm(name + ' 내용을 삭제할까요?')) commit(text.trim());
-    }}>
-    <div className="pp-row pp-md-tools">
-      <small>{text.length.toLocaleString('ko-KR')} / {limit.toLocaleString('ko-KR')}자</small>
-      <label className="pp-upload">MD 불러오기
-        <input type="file" aria-label={name + ' MD 불러오기'} accept=".md,.markdown,text/markdown" disabled={busy}
-          onChange={e => { void read(e.target.files?.[0]); e.target.value = ''; }} />
-      </label>
-      <button type="button" className="pp-small" disabled={!text.trim() || busy} onClick={() => setPreview(!preview)}>
-        {preview ? '편집' : '미리보기'}
-      </button>
+
+  return <section className="pp-report-editor">
+    <div className="pp-head">
+      <h2>{rank ? '문헌별 보고서' : '종합보고서'}{!text.trim() && <small>(선택)</small>}</h2>
+      <div className="pp-row">
+        <label className="pp-upload">MD 불러오기
+          <input type="file" aria-label={name + ' MD 불러오기'} accept=".md,.markdown,text/markdown" disabled={busy}
+            onChange={e => { read(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        <button type="button" className="pp-small" disabled={!text.trim() || busy} onClick={() => setPreview(!preview)}>
+          {preview ? '편집' : '미리보기'}
+        </button>
+      </div>
     </div>
-    {preview ? <div className="pp-result-preview"><NoticeMarkdown markdown={text} tableLabel={name + ' 표'} /></div>
-      : <textarea data-first="" aria-label={name} rows={12} disabled={busy} value={text} maxLength={limit}
-        onChange={e => { setText(e.target.value); setError(''); }} placeholder="Markdown" />}
-  </Editor>;
+    {error && <p className="pp-result-error" role="alert">{error}</p>}
+    {preview ? <ReportMarkdown markdown={text.trim()} tableLabel={name + ' 표'} /> : <>
+      <textarea aria-label={name} rows={10} disabled={busy} value={text} maxLength={limit}
+        onChange={e => { change(e.target.value); setError(''); }} placeholder="Markdown으로 작성하거나 붙여넣기" />
+      <div className="pp-row pp-report-counter">
+        {text.trim() && <button type="button" disabled={busy} onClick={() => {
+          if (confirm(name + ' 내용을 삭제할까요?')) { change(''); setError(''); }
+        }}>보고서 삭제</button>}
+        <small>{text.length.toLocaleString('ko-KR')} / {limit.toLocaleString('ko-KR')}자</small>
+      </div>
+    </>}
+  </section>;
 }
