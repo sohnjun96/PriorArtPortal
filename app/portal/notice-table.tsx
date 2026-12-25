@@ -1,13 +1,26 @@
 import { useId, useState } from 'react';
 import type { NoticeCases, NoticeCounts } from '@/app/lib/portal/notice-stats';
-import { Data, modelText, numberText, usePortal } from './common';
+import { call, Data, modelText, numberText, usePortal } from './common';
 import { percent, unknownBasis, type Row, type Stats, type Table } from './statistics-report';
 
 type Selection = {model:string; reason:'unresolved'|'basis'};
 
 function Cases({selection,filter,close}:{selection:Selection;filter:string;close:()=>void}) {
-  const {dataPrefix}=usePortal();
+  const {bureau,dataPrefix,busy,run,refresh}=usePortal();
   const [page,setPage]=useState(1);
+  const [checking,setChecking]=useState<string>();
+  function checkBasis(item:NoticeCases['items'][number]) {
+    const {requestId,checked}=item;
+    if (!requestId || !checked) return;
+    run(async()=>{
+      setChecking(requestId);
+      try {
+        const path=(item.demo ? '/admin/deliveries' : '')+'/requests/'+encodeURIComponent(requestId)+'/utilization?mode=after&basis=1';
+        await call(item.demo ? bureau : item.bureau,path,'POST',{checked});
+        refresh();
+      } finally { setChecking(undefined); }
+    },'첫 통지서의 진보성 여부를 통계에 반영했습니다. 기존 활용 등급은 유지했습니다.');
+  }
   const params=new URLSearchParams(filter);
   params.set('detail','notice-cases');
   params.set('reason',selection.reason);
@@ -22,7 +35,12 @@ function Cases({selection,filter,close}:{selection:Selection;filter:string;close
     <Data<NoticeCases> path={dataPrefix+'/stats/monthly?'+params}>{result=><>
       {result.items.length ? <ul>{result.items.map((item,i)=><li key={i}>
         <div><b>{numberText(item.applicationNumber)}</b> <small>{item.bureau} · 의뢰 {item.requested}</small></div>
-        <div><small>{item.dispatch}</small><p>{item.reason}</p></div>
+        <div><small>{item.dispatch}</small><p>{item.reason}</p>
+          {selection.reason==='basis' && item.requestId && item.checked &&
+            <button type="button" className="pp-small" disabled={busy} onClick={()=>checkBasis(item)}>
+              {checking===item.requestId ? '확인 중…' : '진보성 확인'}
+            </button>}
+        </div>
       </li>)}</ul> : <p>현재 조건에 해당하는 건이 없습니다.</p>}
       {(page>1 || result.hasMore) && <div className="pp-row pp-pager">
         <button type="button" disabled={page===1} onClick={()=>setPage(page-1)}>이전</button>
@@ -56,8 +74,8 @@ export function NoticeTable({table,stats,filter,details}:{
     const unknown=unknownBasis(counts);
     function link(reason:Selection['reason'],label:string) {
       const expanded=selection?.model===model && selection.reason===reason;
-      const description=reason==='basis' ? '세부 구분 미확인' : '미판정 사유';
-      return <button className="pp-case-link" type="button" aria-label={values[0]+' '+description+' '+label}
+      const description=reason==='basis' ? '전부활용 세부 '+label : '미판정 사유 '+label;
+      return <button className="pp-case-link" type="button" aria-label={values[0]+' '+description}
         aria-expanded={expanded} aria-controls={region}
         onClick={()=>setSelection(expanded ? undefined : {model,reason})}>{label}</button>;
     }

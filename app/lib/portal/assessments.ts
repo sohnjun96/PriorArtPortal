@@ -1,11 +1,11 @@
-import { iso, PortalError, required } from './common';
+import { conflict, iso, PortalError, required } from './common';
 import { deliveryRevisionSql as revision, notFound, type Ctx } from './store';
 import { koreaDate } from './prompts';
 import { examinationHistory, examinationNoticePdf, examinationNotices } from './kipris';
 import { readNoticePdf } from './notice-pdf';
 import { evaluate, selectHistory, type Assessment, type AssessmentMode, type AssessmentSummary, type Delivered, type DeliveredCitation } from './utilization';
 import { claimCheck, missingBodyReason, paceNoticeCall, retryBodyReason, type NoticeOutcome } from './notice-checks';
-import { analyzeNotice } from './notice-analysis';
+import { analyzeNotice, inventiveStep } from './notice-analysis';
 import { noticeInterpreter } from './notice-openai';
 import { examples, sampleHistory, isPracticeAssessment } from './assessment-sample';
 
@@ -77,11 +77,18 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
     return {stale,assessment};
   }
   const batch = c.query.get('batch')==='1';
+  const basis = c.query.has('basis');
+  if (basis) {
+    c.allow(c.manager || c.demo);
+    required(c.query.get('basis')==='1' && !batch && mode==='after' && !c.query.has('retry'),
+      '진보성 확인은 의뢰 후 첫 통지 한 건씩만 가능합니다.');
+  }
   if (batch) required(mode==='after','일괄 조회는 의뢰 후 첫 통지 기준으로만 가능합니다.');
   if (c.query.has('retry')) required(batch && c.query.get('retry')==='review','확인 필요 건의 재평가 요청을 확인해 주세요.');
   const token = await claimCheck(c,requestId,batch);
   if (!token) return {outcome:'skipped'};
   try {
+    if (basis) return await checkInventiveStep(c,requestId,row,token);
     const assessment = await assess(c,requestId,row,mode,token);
     if (!batch) return {assessment,stale:false};
     const outcome:NoticeOutcome = assessment.grade==='pending' || !assessment.history.some(e=>e.date>assessment.requested)
@@ -90,6 +97,44 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
   } finally {
     await c.sql('DELETE FROM portal_notice_checks WHERE request_id=? AND token=?',requestId,token).run();
   }
+}
+
+// Fill just the missing ground of a confirmed first notice. The saved assessment
+// pins the dispatch and the exercise scenario, never a selection sent by the client.
+async function checkInventiveStep(c:Ctx,requestId:string,row:RequestInfo,token:string) {
+  const saved=await c.first<{assessment:string;checked:string}>(`SELECT assessment,checked FROM portal_utilization
+    WHERE request_id=? AND mode='after' AND delivery_revision=?`,requestId,row.revision);
+  if (!saved || saved.checked!==c.body.checked) throw conflict();
+  const result:Assessment=JSON.parse(saved.assessment);
+  const first=result.notices[0];
+  if (result.grade!=='full' || first?.kind!=='cited' || first.event.kind!=='notice' ||
+      !first.event.sendNumber || first.event.sendNumber!==result.selected[0] || first.inventiveStep!=null) throw conflict();
+  const requested=koreaDate(Date.parse(row.created));
+  if (requested!==result.requested) throw conflict();
+  const pace=(send:()=>Promise<Response>)=>paceNoticeCall(c.db,send);
+  const fixture=isPracticeAssessment(c) ? sampleHistory(result.example ?? 'sequence',requested) : null;
+  const history=fixture ? fixture.history : await examinationHistory(row.number,pace);
+  const target=selectHistory(history,'after',requested).selected[0];
+  if (target?.kind!=='notice' || target.sendNumber!==first.event.sendNumber || target.date!==first.event.date)
+    throw new PortalError(502,'저장된 첫 통지서와 발송 이력이 달라 기존 판정을 유지했습니다.','NOTICE_RECHECK_FAILED');
+  let source=fixture ? fixture.texts.find(t=>t.event===target) : (await examinationNotices(row.number,[target],pace))[0];
+  if (!fixture && source && !source.reasons.trim() && inventiveStep(source)!==true) {
+    const bytes=await examinationNoticePdf(row.number,target,pace);
+    source=bytes ? await readNoticePdf(bytes,row.number,source).catch(()=>undefined) : undefined;
+  }
+  const found=source && inventiveStep(source);
+  if (found==null || !found && !source?.reasons.trim())
+    throw new PortalError(502,'이 통지서의 진보성 여부를 확인할 수 없어 기존 판정을 유지했습니다.','NOTICE_BASIS_UNAVAILABLE');
+  await c.commit([
+    c.sql(`UPDATE portal_utilization SET assessment=json_set(assessment,'$.notices[0].inventiveStep',json(?))
+      WHERE request_id=? AND mode='after' AND delivery_revision=? AND checked=?
+        AND json_extract(assessment,'$.notices[0].inventiveStep') IS NULL
+        AND EXISTS (SELECT 1 FROM portal_requests r JOIN portal_notice_checks t ON t.request_id=r.id
+          WHERE r.id=? AND r.bureau=? AND r.cancelled IS NULL AND ${revision}=? AND t.token=?)`,
+      JSON.stringify(found),requestId,row.revision,saved.checked,requestId,c.bureau,row.revision,token),
+    c.guard(),c.event(requestId,'after/inventiveStep/'+found),
+  ],'판정이나 납품본이 변경됐습니다. 화면을 새로고침해 주세요.');
+  return {inventiveStep:found};
 }
 
 async function assess(c:Ctx, requestId:string, row:RequestInfo, mode:AssessmentMode, token:string) {

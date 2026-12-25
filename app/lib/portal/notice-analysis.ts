@@ -52,7 +52,7 @@ const sourceText = (s:NoticeSource) => [s.laws,s.reasons,s.attachments].join('\n
 
 // Classify the grounds of this notice independently of which references a model found.
 // A novelty citation does not rule out a separate inventive-step rejection.
-function inventiveStep(s:NoticeSource):boolean|null {
+export function inventiveStep(s:NoticeSource):boolean|null {
   const article = /(?<!\d)29조(?:제?1항(?:제?\d+호)?(?:및|과|,|·|ㆍ|\/))?(?:제?2항|\(2\))/;
   const rejection = /진보성(?:이|을|의|은)?(?:없|부정|결여|위반|인정되지|인정할수없)|(?:쉽게|용이하게)발명할수있/;
   const excluded = /진보성(?:이|은|을)?(?:인정되(?!지)|인정됩|있|미통지|부정할수없|부정되지않)|(?:거절이유|진보성)(?:가|를|이)?(?:해소|철회)|(?:해당|적용)하지않/;

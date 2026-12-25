@@ -36,7 +36,9 @@ function Novelty({hit,grade}:{hit:boolean | null; grade:Grade}) {
 
 function Notice({notice}:{notice:Assessment['notices'][number]}) {
   return <div className="pp-util-notice">
-    <small>발송번호 {notice.event.sendNumber} · {notice.source==='pdf' && '통지서 PDF · '}{methods[notice.method]}</small>
+    <small>발송번호 {notice.event.sendNumber} · {notice.source==='pdf' && '통지서 PDF · '}{methods[notice.method]}
+      {notice.kind==='cited' && notice.inventiveStep!=null && (notice.inventiveStep ? ' · 진보성 통지' : ' · 진보성 미통지')}
+    </small>
     {notice.findings.map((ref,i) => <div key={i} className="pp-util-ref">
       <div>
         <b>{ref.label || '인용문헌 ' + (i+1)}</b>

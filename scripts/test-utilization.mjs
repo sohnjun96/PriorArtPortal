@@ -41,6 +41,10 @@ const inventiveOnly=await score('inventive');
 assert.deepEqual([inventiveOnly.grade,inventiveOnly.novelty,inventiveOnly.notices[0].inventiveStep],['full',false,true]);
 const noveltyOnly=await score('novelty');
 assert.deepEqual([noveltyOnly.grade,noveltyOnly.novelty,noveltyOnly.notices[0].inventiveStep],['full',true,false]);
+for (const mode of ['after','latest']) {
+  const combined=await score('mixed',mode);
+  assert.deepEqual([combined.grade,combined.novelty,combined.notices[0].inventiveStep],['full',true,true]);
+}
 assert.equal((await score('sequence','latest')).grade,'full');
 assert.equal((await score('sequence','latest',paper)).grade,'full');
 assert.equal((await score('before')).grade,'review');

@@ -566,6 +566,25 @@ async function run(sandbox) {
           if (recovery==='grounds') assert.equal(a.novelty,true);
         }
       }
+      // Simulate the pre-inventiveStep schema in this temporary sample only.
+      // Check the real manual action without modifying grades or calling the model again.
+      const before=(await examiner(path+'after')).assessment;
+      const calls=models.size;
+      await db.prepare("UPDATE portal_utilization SET assessment=json_remove(assessment,'$.notices[0].inventiveStep') WHERE request_id=?")
+        .bind(req.requestId).run();
+      const missing='/stats/monthly?detail=notice-cases&reason=basis';
+      const targets=(await worker(missing)).items;
+      assert.equal(targets.length,1);
+      assert.equal(targets[0].requestId,req.requestId);
+      assert.equal((await worker('/stats/monthly?detail=notice-targets&retry=review')).items.length,0);
+      assert.deepEqual(await worker(path+'after&basis=1','POST',{checked:targets[0].checked}),{inventiveStep:true});
+      assert.deepEqual((await examiner(path+'after')).assessment,before);
+      assert.equal(models.size,calls);
+      assert.equal((await worker(missing)).items.length,0);
+      const counts=(await worker('/stats/monthly')).noticeStats.total;
+      assert.deepEqual([counts.fullMatch,counts.noInventive,counts.novelty,counts.primaryMatch],
+        [1,0,Number(before.novelty),1]);
+      log('PASS manual ground repair','full match',counts.fullMatch,'novelty',counts.novelty,'primary',counts.primaryMatch);
     }
     if (references) {
       // Construct two artificial deliveries from the public notice, only in the temporary DB.

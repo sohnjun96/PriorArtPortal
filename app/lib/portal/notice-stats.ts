@@ -8,12 +8,24 @@ export type NoticeCounts = {
 };
 export type NoticeCases = {
   page:number; hasMore:boolean;
-  items:{ applicationNumber:string; bureau:string; requested:string; dispatch:string; reason:string }[];
+  items:{ applicationNumber:string; bureau:string; requested:string; dispatch:string; reason:string;
+    requestId?:string; checked?:string; demo?:boolean }[];
 };
+
+// Grounds belong to a dispatch. A later manual evaluation in the other mode can
+// supply the flag only when it analyzed that exact same notice of this request.
+const firstGround=`coalesce(json_extract(a.assessment,'$.notices[0].inventiveStep'),CASE
+  WHEN json_extract(a.assessment,'$.notices[0].event.kind')='notice'
+    AND json_extract(l.assessment,'$.notices[0].event.kind')='notice'
+    AND json_extract(l.assessment,'$.notices[0].kind')='cited'
+    AND nullif(json_extract(a.assessment,'$.notices[0].event.sendNumber'),'')=json_extract(l.assessment,'$.notices[0].event.sendNumber')
+    AND json_extract(a.assessment,'$.notices[0].event.date')=json_extract(l.assessment,'$.notices[0].event.date')
+    AND json_extract(a.assessment,'$.example') IS json_extract(l.assessment,'$.example')
+  THEN json_extract(l.assessment,'$.notices[0].inventiveStep') END)`;
 
 // Match the number printed in the notice, regardless of finding order or the AI's ranking.
 // Use the same numbered reference labels as notice-analysis, including e.g. 인용문헌 제1.
-const firstCitationModels = `CASE WHEN json_extract(a.assessment,'$.notices[0].inventiveStep')=1 THEN (
+const firstCitationModels = `CASE WHEN ${firstGround}=1 THEN (
   SELECT json_group_array(DISTINCT json_extract(hit.value,'$.model'))
   FROM json_each(a.assessment,'$.notices[0].findings') f JOIN json_each(f.value,'$.matches') hit
   WHERE replace(replace(replace(replace(replace(json_extract(f.value,'$.label'),
@@ -37,9 +49,8 @@ function scoredRequests(singleModel:boolean) {
       CASE
         WHEN json_array_length(a.assessment,'$.notices')=0 AND json_extract(a.assessment,'$.grade')='full'
           AND json_extract(a.assessment,'$.history[0].kind')='grant' THEN 'grant'
-        WHEN json_extract(a.assessment,'$.notices[0].kind')='defect'
-          OR json_extract(a.assessment,'$.notices[0].inventiveStep')=0 THEN 'noInventive'
-        WHEN json_extract(a.assessment,'$.notices[0].inventiveStep')=1 THEN 'matched'
+        WHEN json_extract(a.assessment,'$.notices[0].kind')='defect' THEN 'noInventive'
+        ELSE CASE ${firstGround} WHEN 0 THEN 'noInventive' WHEN 1 THEN 'matched' END
       END AS basis
     FROM delivered_requests r ${historyJoins}
   ), by_model AS (
@@ -91,12 +102,15 @@ export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:bo
     WHERE s.model IS ? AND (${missing ? "started AND grade='full' AND basis IS NULL" : unresolved})
     ORDER BY r.created DESC,r.id LIMIT ? OFFSET ?
   ) SELECT r.number AS applicationNumber,r.bureau,date(r.created,'+9 hours') AS requested,
+    ${missing ? "r.id AS requestId,a.checked," : ''}
     (SELECT json_extract(h.value,'$.date')||' '||json_extract(h.value,'$.title')
      FROM json_each(CASE WHEN a.request_id IS NULL OR l.checked>a.checked THEN l.assessment ELSE a.assessment END,'$.history') h
      WHERE json_extract(h.value,'$.date')>date(r.created,'+9 hours')
      ORDER BY json_extract(h.value,'$.date') LIMIT 1) AS dispatch,
     CASE
-      WHEN s.grade='full' THEN '저장된 판정에 진보성 거절이유 정보가 없습니다.'
+      WHEN s.grade='full' AND json_type(a.assessment,'$.notices[0].inventiveStep') IS NULL
+        THEN '이전 평가에 진보성 여부가 저장되지 않았습니다. 활용 등급은 유지됩니다.'
+      WHEN s.grade='full' THEN '첫 통지서에서 진보성 여부를 판별하지 못했습니다. 활용 등급은 유지됩니다.'
       WHEN a.request_id IS NULL THEN '마지막 결정만 평가했습니다. 의뢰 후 첫 통지 기준으로 평가해 주세요.'
       WHEN NOT s.current_delivery THEN '평가 후 납품본이 변경됐습니다. 최신 문헌으로 다시 평가해 주세요.'
       WHEN json_extract(a.assessment,'$.grade')='pending' THEN '새 발송 이력이 있습니다. 의뢰 후 첫 통지 기준으로 다시 평가해 주세요.'
@@ -106,5 +120,6 @@ export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:bo
     END AS reason
     FROM selected s JOIN portal_requests r ON r.id=s.id ${historyJoins} ORDER BY r.created DESC,r.id`,
     ...args,model,size+1,(page-1)*size);
-  return {page,hasMore:rows.length>size,items:rows.slice(0,size)};
+  const items=rows.slice(0,size).map(row=>row.bureau===c.demoBureau ? {...row,demo:true} : row);
+  return {page,hasMore:rows.length>size,items};
 }

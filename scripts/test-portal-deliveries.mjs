@@ -546,7 +546,54 @@ async function checkCatalog(admin, worker) {
   const legacy=(await frontier('/stats/monthly')).noticeStats.total;
   assert.deepEqual([legacy.full,legacy.fullMatch,legacy.noInventive,report.unknownBasis(legacy)],[2,0,1,1]);
   assert.equal(legacy.primaryMatch,0);
-  assert.equal((await frontier('/stats/monthly?detail=notice-cases&reason=basis')).items.length,1);
+  const missingPath='/stats/monthly?detail=notice-cases&reason=basis';
+  const missing=await frontier(missingPath);
+  assert.equal(missing.items.length,1);
+  const basis=url+'after&basis=1';
+  const {checked,requestId}=missing.items[0];
+  assert.equal(requestId,pinnedRequest.requestId);
+  const previous=(await frontier(url+'after')).assessment;
+  assert.equal(previous.notices[0].inventiveStep,undefined);
+  await frontier(basis,'POST',{checked:'stale'},409);
+  await frontier(basis+'&batch=1','POST',{checked},400);
+  await frontier(url+'latest&basis=1','POST',{checked},400);
+  const changeStoredNotice=async assessment=>db.prepare("UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode='after'")
+    .bind(JSON.stringify(assessment),requestId).run();
+  for (const changed of ['sendNumber','date']) {
+    const mismatch=structuredClone(previous);
+    if (changed==='sendNumber') mismatch.selected[0]=mismatch.notices[0].event.sendNumber='연습-다른-통지';
+    else mismatch.notices[0].event.date='2025-01-01';
+    await changeStoredNotice(mismatch);
+    assert.equal((await frontier(basis,'POST',{checked},502)).code,'NOTICE_RECHECK_FAILED');
+    assert.deepEqual((await frontier(url+'after')).assessment,mismatch);
+  }
+  await changeStoredNotice(previous);
+  assert.deepEqual(await frontier(basis,'POST',{checked}),{inventiveStep:true});
+  previous.notices[0].inventiveStep=true;
+  assert.deepEqual((await frontier(url+'after')).assessment,previous);
+  assert.equal((await frontier(missingPath)).items.length,0);
+  await frontier(basis,'POST',{checked},409);
+  const updated=(await frontier('/stats/monthly')).noticeStats.total;
+  assert.deepEqual([updated.full,updated.fullMatch,updated.primaryMatch],[2,1,1]);
+  const cleared=async()=>db.prepare("UPDATE portal_utilization SET assessment=json_remove(assessment,'$.notices[0].inventiveStep') WHERE request_id=? AND mode='after'")
+    .bind(requestId).run();
+  const both=(await frontier(url+'after','POST',{example:'mixed'})).assessment;
+  await cleared();
+  assert.equal((await frontier(missingPath)).items.length,1);
+  assert.deepEqual(await frontier(basis,'POST',{checked:both.checked}),{inventiveStep:true});
+  assert.deepEqual((await frontier(url+'after')).assessment,both);
+  const mixedCounts=(await frontier('/stats/monthly')).noticeStats.total;
+  assert.deepEqual([mixedCounts.fullMatch,mixedCounts.novelty,mixedCounts.primaryMatch],[1,1,1]);
+  await cleared();
+  await frontier(url+'latest','POST',{example:'mixed'});
+  assert.equal((await frontier(missingPath)).items.length,0);
+  assert.equal((await frontier('/stats/monthly')).noticeStats.total.fullMatch,1);
+  assert.equal((await frontier(url+'after')).assessment.notices[0].inventiveStep,undefined);
+  const noveltyOnly=(await frontier(url+'after','POST',{example:'novelty'})).assessment;
+  await cleared();
+  assert.deepEqual(await frontier(basis,'POST',{checked:noveltyOnly.checked}),{inventiveStep:false});
+  assert.deepEqual((await frontier(url+'after')).assessment,noveltyOnly);
+  console.log('Passed manual ground checks, unchanged grades, same-dispatch reuse and simultaneous novelty and inventive step.');
   console.log('Passed combined AI coverage, filtered versions, exclusion of undelivered models and stale grades.');
 }
 

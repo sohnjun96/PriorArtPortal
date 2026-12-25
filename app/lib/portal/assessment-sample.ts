@@ -7,6 +7,7 @@ export function isPracticeAssessment({demo,bureau}:{demo:boolean; bureau:string}
 export const examples = {
   sequence:'1차 일부 일치 · 2차 모두 일치', none:'일치 문헌 없음', defect:'기재불비만 통지',
   inventive:'진보성 부정 · 모두 일치', novelty:'신규성만 부정 · 모두 일치',
+  mixed:'신규성·진보성 함께 통지',
   grant:'착수 등록', before:'의뢰 전 통지 후 등록', refusal:'의뢰 전 통지 후 거절결정',
   pending:'통지 전', sameDay:'의뢰 당일 통지', unconfirmed:'거절이유 본문 누락',
 };
@@ -38,6 +39,11 @@ export function sampleHistory(example:keyof typeof examples, requested:string, f
     case 'none': notice(12,[other]); break;
     case 'inventive': notice(12,[provided],true); break;
     case 'novelty': notice(12,[provided]); break;
+    case 'mixed':
+      notice(12,[provided]);
+      texts[0].laws+=' 및 제29조 제2항';
+      texts[0].reasons+='\n청구항 2는 인용발명 1로부터 쉽게 발명할 수 있어 특허법 제29조 제2항에 해당합니다.';
+      break;
     case 'defect': notice(12,[]); break;
     case 'grant': add('grant',12); break;
     case 'before': notice(-10,[provided]); add('grant',12); break;
