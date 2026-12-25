@@ -1,11 +1,14 @@
 import { bibliographyFields } from './citations';
 import { id, integer, iso, object, required } from './common';
+import { jobPublication } from './jobs';
 import { deliver } from './results';
 import { notFound, type Ctx } from './store';
 
 const capacity = 5;
 // Find active jobs first so the cost of polling does not grow with delivery history.
 const active = `a.id IN (SELECT lease FROM portal_jobs WHERE state='in_progress' AND assignee=?)`;
+const from = `FROM portal_pc_assignments a JOIN portal_requests r ON r.id=a.request_id`;
+const scope = `a.key_id=? AND r.bureau=? AND r.cancelled IS NULL AND ${active}`;
 
 type Assigned = {
   assignmentId:string; requestId:string; applicationNumber:string; requestedAt:string;
@@ -26,15 +29,13 @@ function requestInput(row:InputRow) {
 
 // One D1 batch serializes the capacity check, FIFO selection and all model claims.
 // A retry reconciles the key's active set instead of claiming another N requests.
-export async function syncAssignments(c:Ctx, keyId:string) {
+export async function syncAssignments(c:Ctx, keyId:string, origin:string) {
   const {limit:requested=capacity, knownAssignmentIds:known=[]} = c.body;
   const limit = integer(requested,0,capacity);
   required(Array.isArray(known) && known.length<=capacity &&
     known.every(v => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v)) &&
     Object.keys(c.body).every(k => k === 'limit' || k === 'knownAssignmentIds'),'동기화 옵션을 확인해 주세요.');
   const batch = id(), time = iso();
-  const from = `FROM portal_pc_assignments a JOIN portal_requests r ON r.id=a.request_id`;
-  const scope = `a.key_id=? AND r.bureau=? AND r.cancelled IS NULL AND ${active}`;
   const args = [keyId,c.bureau,c.actor.id];
   const writes = limit ? [
     c.sql(`INSERT INTO portal_pc_assignments(id,request_id,key_id,batch_id,created)
@@ -75,11 +76,28 @@ export async function syncAssignments(c:Ctx, keyId:string) {
     const row = group[0];
     return {
       assignmentId,requestId:row.requestId,applicationNumber:row.applicationNumber,requestedAt:row.requestedAt,
+      publicationUrl:`${origin}/api/v2/assignments/${assignmentId}/publication?${new URLSearchParams({bureau:c.bureau})}`,
       models:group.map(m=>({jobId:m.jobId,name:m.model,state:m.state,assigned:!!m.assigned})),
       input:inputs.get(assignmentId),
     };
   });
   return {limit,items};
+}
+
+export async function assignmentPublication(c:Ctx, keyId:string, assignmentId:string) {
+  // The client cannot supply an arbitrary application number or a provider URL.
+  const current = () => c.first<{number:string}>(`SELECT r.number ${from}
+    JOIN portal_api_keys k ON k.id=a.key_id AND k.revoked_at IS NULL
+    WHERE a.id=? AND ${scope}`,assignmentId,keyId,c.bureau,c.actor.id);
+  const assignment = await current();
+  if (!assignment) throw notFound();
+  const response = await jobPublication(c.bureau,assignment.number);
+  // A recall, key revocation or final delivery may have occurred while fetching the PDF.
+  if (!await current()) {
+    await response.body?.cancel();
+    throw notFound();
+  }
+  return response;
 }
 
 const fields = new Set(['kind','number','title','url','relatedClaims','reportMarkdown',

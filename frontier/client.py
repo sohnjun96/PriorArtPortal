@@ -82,13 +82,16 @@ class Client:
         namespace = hashlib.sha256(encode(scope)).hexdigest()[:12]
         self.output = Path(output).resolve() / namespace
 
-    def api(self, path, body=None, *, pdf=False, query=None, replay=None, max_bytes=3_000_000):
-        url = self.url + path + '?' + urlencode({**(query or {}), 'bureau': self.bureau})
+    def api_url(self, path, query=None):
+        return self.url + path + '?' + urlencode({**(query or {}), 'bureau': self.bureau})
+
+    def api(self, path, body=None, *, pdf=False, query=None, replay=None, max_bytes=3_000_000, retry=True):
+        url = self.api_url(path, query)
         headers = {'Authorization': 'Bearer ' + self.key, 'Accept': 'application/pdf' if pdf else 'application/json'}
         if body is not None:
             headers.update({'Content-Type': 'application/json', 'Idempotency-Key': replay or str(uuid.uuid4())})
         req = Request(url, data=encode(body) if body is not None else None, headers=headers)
-        attempts = 3 if body is None or replay else 1
+        attempts = 3 if retry and (body is None or replay) else 1
         for attempt in range(attempts):
             try:
                 with self.http.open(req, timeout=45) as response:
@@ -96,6 +99,8 @@ class Client:
                     data = response.read(limit + 1)
                     require(len(data) <= limit, '응답 크기를 확인하세요.')
                     if pdf:
+                        expected = response.headers.get('Content-Length')
+                        require(not expected or int(expected) == len(data), '공개공보 PDF를 끝까지 받지 못했습니다.')
                         require(data.startswith(b'%PDF-'), '공개공보 PDF를 확인할 수 없습니다.')
                         return data
                     return json.loads(data)

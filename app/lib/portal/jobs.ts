@@ -83,12 +83,17 @@ function samplePdf(number:string) {
   return new Response(pdf,{headers:{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="sample-'+label+'.pdf"'}});
 }
 
+// Call only after checking the current job or PC assignment.
+export function jobPublication(bureau:string, number:string) {
+  return bureau === '샘플' ? samplePdf(number) : publicationPdf(number);
+}
+
 export async function jobDetails(c:Ctx,jobId:string,part?:string) {
   c.allow(c.staff);
   const row = await getJob(c,jobId), job = jobView(row,c.actor);
   if (!part) return job;
   c.allow(c.admin || (job.mine && job.state==='in_progress'));
-  if (part === 'publication') return c.bureau === '샘플' ? samplePdf(row.number) : publicationPdf(row.number);
+  if (part === 'publication') return jobPublication(c.bureau,row.number);
   const record = await c.first<{claims:string}>('SELECT claims FROM portal_requests WHERE id=?',row.request_id);
   if (!record) throw notFound();
   return {...JSON.parse(record.claims),searchReferenceDate:job.searchReferenceDate,searchNotes:job.searchNotes};

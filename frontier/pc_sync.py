@@ -14,6 +14,7 @@ from client import (Client, KEY_ENV, NPL_FIELDS, PortalError, encode, identifier
                     read, require, validate, write)
 
 MAX_ACTIVE = 5
+PDF_FILE = 'publication.pdf'
 LOCAL_ERRORS = (OSError, ValueError, KeyError, TypeError, PortalError)
 
 
@@ -83,9 +84,11 @@ def warn(item, error):
 
 
 class Queue:
-    def __init__(self, client, limit=MAX_ACTIVE):
+    def __init__(self, client, limit=MAX_ACTIVE, *, download_pdf=True):
         self.client = client
         self.limit = limit
+        self.download_pdf = download_pdf
+        self.pdf_retries = {}
         self.root = client.output
         self.index = self.root / 'queue.json'
         self.outbox = self.root / 'outbox'
@@ -111,6 +114,31 @@ class Queue:
             folder = main
         require(folder.resolve() == folder, '연결된 폴더는 작업 폴더로 사용할 수 없습니다.')
         return folder
+
+    def publication(self, item, folder):
+        """Download once per assignment, even if several models use this publication."""
+        aid = assignment_id(item['assignmentId'])
+        path = folder / PDF_FILE
+        require(not path.is_symlink(), '공개공보 파일 경로를 확인하세요.')
+        if path.is_file():
+            with path.open('rb') as saved:
+                if saved.read(5) == b'%PDF-':
+                    item['publicationFile'] = PDF_FILE
+                    self.pdf_retries.pop(aid, None)
+                    return False
+        retry_at, delay = self.pdf_retries.get(aid, (0, 60))
+        if not self.download_pdf or time.monotonic() < retry_at:
+            return False
+        # Always send the bearer key to the configured portal, never to a URL supplied in JSON.
+        try:
+            data = self.client.api(f'/assignments/{aid}/publication', pdf=True, retry=False)
+            write(path, data)
+        except LOCAL_ERRORS:
+            self.pdf_retries[aid] = (time.monotonic() + delay, min(delay * 2, 900))
+            raise
+        self.pdf_retries.pop(aid, None)
+        item['publicationFile'] = PDF_FILE
+        return True
 
     def stage(self, row):
         """Only the exact model filename for an assigned job triggers a submission."""
@@ -204,7 +232,9 @@ class Queue:
         items = page['items']
         require(isinstance(items, list) and len(items) <= MAX_ACTIVE and
                 len({r['requestId'] for r in items}) == len(items), '서버의 의뢰 목록을 확인하세요.')
-        downloaded = 0
+        downloaded = pdfs = 0
+        active_ids = {item['assignmentId'] for item in items}
+        self.pdf_retries = {aid: retry for aid, retry in self.pdf_retries.items() if aid in active_ids}
         for item in items:
             aid = assignment_id(item['assignmentId'])
             if aid in previous:
@@ -213,6 +243,16 @@ class Queue:
                         '기존 배정과 의뢰 정보가 다릅니다.')
             folder = self.folder(previous.get(aid, item))
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            item['publicationFile'] = None
+            if item.get('publicationUrl'):
+                item['publicationUrl'] = self.client.api_url(f'/assignments/{aid}/publication')
+                try:
+                    pdfs += int(self.publication(item, folder))
+                except LOCAL_ERRORS as err:
+                    if isinstance(err, PortalError) and err.status in (401, 403):
+                        raise
+                    warn(str(folder.relative_to(self.root) / PDF_FILE), err)
+                    errors += 1
             for model in item['models']:
                 identifier(model['jobId'])
                 model['resultFile'] = result_name(model['name'])
@@ -229,7 +269,7 @@ class Queue:
                 source = read(path)
                 require(source['requestId'] == item['requestId'] and source['assignmentId'] == aid,
                         '서버 배정과 폴더가 일치하지 않습니다.')
-                source['models'] = item['models']
+                source.update(item)
             data = encode(source)
             if not path.exists() or path.read_bytes() != data:
                 write(path, data)
@@ -237,7 +277,7 @@ class Queue:
             item['inputDigest'] = hashlib.sha256(data).hexdigest()
         # Only this ordered list is authoritative. Old folders stay available for review.
         write(self.index, {'items': items})
-        return {'active': len(items), 'downloaded': downloaded, 'uploaded': uploaded, 'errors': errors}
+        return {'active': len(items), 'downloaded': downloaded, 'pdfs': pdfs, 'uploaded': uploaded, 'errors': errors}
 
 
 def main():
@@ -249,13 +289,14 @@ def main():
                         help='최대 진행 의뢰 수. 0이면 새 의뢰는 받지 않음')
     parser.add_argument('--interval', type=int, default=60, help='동기화 주기(초), 기본 60초')
     parser.add_argument('--once', action='store_true', help='한 번 동기화하고 종료')
+    parser.add_argument('--no-pdf', action='store_true', help='공개공보 링크만 받고 PDF 자동 다운로드 생략')
     args = parser.parse_args()
     if not args.url or not args.bureau or args.interval < 10:
         parser.error('--url 포털주소 --bureau 심사국과 10초 이상의 동기화 주기를 지정하세요.')
     key = os.environ.get(KEY_ENV) or getpass.getpass('포털 자동화 API 키: ')
     client = Client(args.url, args.bureau, key, args.out, version='v2')
     with exclusive(client.output):
-        queue = Queue(client, args.limit)
+        queue = Queue(client, args.limit, download_pdf=not args.no_pdf)
         print('진행 목록', queue.index, flush=True)
         while True:
             try:

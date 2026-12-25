@@ -8,6 +8,7 @@ import { usePortal } from './common';
 
 const endpoints = [
   ['POST', '/api/v2/assignments/sync', 'PC 의뢰 동기화', 'limit(0~5)에서 진행 중인 의뢰 수를 뺀 만큼 배정합니다. 모델별 작업과 청구범위를 받습니다. 0이면 신규 배정 없이 조회합니다.'],
+  ['GET', '/api/v2/assignments/{assignmentId}/publication', 'PC 공개공보 받기', '동기화 응답의 publicationUrl에 같은 PC 키로 요청하면 PDF를 받습니다. 현재 이 키로 조사 중인 의뢰에만 사용할 수 있습니다.'],
   ['POST', '/api/v2/assignments/{assignmentId}/jobs/{jobId}/deliveries', 'PC 결과 납품', '모델별로 documents 배열을 보냅니다. 종합 보고서 overallReportMd는 선택 항목입니다. ZIP의 examples 폴더에 JSON 예시가 있습니다.'],
   ['GET', '/api/v1/jobs', '작업 목록', 'q(출원번호·발명의 명칭), state, model, limit(1~80)으로 조회합니다. includeModels=1이면 모델 목록도 받습니다. 다음 페이지는 cursor에 nextCursor 값을 넣으세요.'],
   ['GET', '/api/v1/jobs/{jobId}', '작업 상세', '모델, 청구범위 ID, 최대 문헌 수, 작업 상태'],
@@ -141,7 +142,8 @@ async function downloadSyncTool() {
 
 function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
   const { run, busy } = usePortal();
-  const command = `python -X utf8 .\\pc_sync.py --url '${origin}' --bureau '${bureau}' --interval 60`;
+  const [includePdf, setIncludePdf] = useState(true);
+  const command = `python -X utf8 .\\pc_sync.py --url '${origin}' --bureau '${bureau}' --interval 60${includePdf ? '' : ' --no-pdf'}`;
   return <>
     <div className="pp-head">
       <h2>PC 자동 동기화</h2>
@@ -155,9 +157,18 @@ function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
       <li>PC마다 키를 하나씩 발급하세요. 같은 키를 쓰면 의뢰 목록도 같습니다.</li>
       <li>Python 3.10 이상이 설치된 PC에 ZIP을 풀고, 해당 폴더의 PowerShell에서 아래 명령을 실행한 뒤 키를 입력하세요.</li>
     </ol>
+    <label className="pp-check">
+      <input type="checkbox" checked={includePdf} onChange={event => setIncludePdf(event.target.checked)} />
+      공개공보 PDF도 출원번호 폴더에 자동 저장
+    </label>
     <Example label="PC 동기화 실행" code={command} />
     <p>실행 직후 의뢰가 배정됩니다. <code>queue.json</code>의 <code>inputFile</code> 경로를 따라 출원번호 폴더에서 <code>input.json</code>을 열면
       선택한 청구범위의 모든 청구항과 모델 목록을 볼 수 있습니다.</p>
+    <p>포털이 서버의 KIPRIS 키로 공보를 가져옵니다. {includePdf
+      ? <>여러 모델이 같은 <code>publication.pdf</code>를 사용합니다.</>
+      : <>위 명령의 <code>--no-pdf</code> 옵션을 사용하면 공보 링크만 받습니다.</>}
+      {' '}<code>queue.json</code>과 <code>input.json</code>의 <code>publicationUrl</code>은 조사 중에 같은 PC 키로 요청하세요.
+      공개 이후 보정된 청구항은 <code>input.json</code>을 기준으로 조사하세요.</p>
     <p>예를 들어 <code>10-2024-0000001</code> 폴더에 <code>chatgpt.json</code>과 <code>claude.json</code>을 각각 저장하면
       다음 동기화 때 완성된 결과부터 자동으로 납품됩니다. 접수증은 <code>chatgpt.receipt.json</code>처럼 같은 폴더에 생성됩니다.</p>
     <UploadExamples />

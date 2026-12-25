@@ -23,13 +23,26 @@ const upload = (item,index=0)=>'/v2/assignments/'+item.assignmentId+'/jobs/'+ite
 function client(key) {
   let cookie;
   return async (path,body,expected=200,method=body?'POST':'GET',replay=crypto.randomUUID())=>{
-    const url = new URL('/api'+path,'http://localhost');
-    url.searchParams.set('bureau',bureau);
+    const link = !path.startsWith('/');
+    const url = link ? new URL(path) : new URL('/api'+path,'http://localhost');
+    if (!link) url.searchParams.set('bureau',bureau);
+    assert.equal(url.origin,'http://localhost');
+    assert.deepEqual(url.searchParams.getAll('bureau'),[bureau]);
     const headers = {'Content-Type':'application/json','Idempotency-Key':replay};
     if (key) headers.Authorization='Bearer '+key;
     if (cookie) headers.Cookie=cookie;
     const response = await sandbox.dispatchFetch(url,{method,headers,body:JSON.stringify(body)});
     if (response.headers.has('set-cookie')) cookie=response.headers.get('set-cookie').split(';')[0];
+    if (expected===200 && link) {
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('content-type'),'application/pdf');
+      assert.match(response.headers.get('content-disposition'),/^attachment; .*\.pdf"/);
+      assert.match(response.headers.get('cache-control'), /no-store/);
+      assert(!response.headers.has('location'));
+      const pdf = Buffer.from(await response.arrayBuffer());
+      assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+      return pdf;
+    }
     const data = await response.json();
     assert.equal(response.status,expected,path+' '+response.status+' '+(data.code||'')+' '+(data.error||''));
     return data;
@@ -41,25 +54,38 @@ async function pythonClient(key, requests) {
   assert.equal(hostname,'127.0.0.1');
   const out = await mkdtemp(join(tmpdir(),'portal-pc-'));
   const json = async path => JSON.parse(await readFile(path,'utf8'));
-  const cycle = async (limit=1) => {
+  const cycle = async (limit=1, skipPdf=false) => {
     const {stdout} = await promisify(execFile)('python',['-B','-X','utf8','frontier/pc_sync.py',
-      '--url',origin,'--bureau',bureau,'--out',out,'--once','--limit',String(limit)],
+      '--url',origin,'--bureau',bureau,'--out',out,'--once','--limit',String(limit),...(skipPdf ? ['--no-pdf'] : [])],
     {env:{...process.env,PRIOR_ART_API_KEY:key,NO_PROXY:hostname}});
     assert(!stdout.includes(key));
     const [folder] = await readdir(out);
     const root = join(out,folder);
     const page = await json(join(root,'queue.json'));
     assert(!JSON.stringify(page).includes(key));
-    return {root,items:page.items};
+    const counts = stdout.trim().split('\n').at(-1);
+    return {root,items:page.items,pdfs:JSON.parse(counts.slice(counts.indexOf('{'))).pdfs};
   };
   try {
     assert.deepEqual((await cycle(0)).items,[]);
-    const {root,items} = await cycle();
+    const links = await cycle(1,true);
+    assert.equal(links.items[0].publicationFile,null);
+    assert.equal(links.pdfs,0);
+    const beforeDownload = await readdir(dirname(join(links.root,links.items[0].inputFile)));
+    assert(!beforeDownload.includes('publication.pdf'));
+    const {root,items,pdfs} = await cycle();
+    assert.equal(pdfs,1);
     assert.equal(items.length,1);
     const item = items[0], folder = join(root,item.applicationNumber);
     assert.equal(item.requestId,requests[0].requestId);
     assert.equal(item.inputFile, item.applicationNumber+'/input.json');
     const input = await json(join(root,item.inputFile));
+    assert.equal(item.publicationUrl,origin+'/api/v2/assignments/'+item.assignmentId+'/publication?bureau='+encodeURIComponent(bureau));
+    assert.equal(input.publicationUrl,item.publicationUrl);
+    assert.equal(item.publicationFile,'publication.pdf');
+    assert.equal(input.publicationFile,item.publicationFile);
+    const publication = await readFile(join(folder,input.publicationFile));
+    assert(publication.toString().startsWith('%PDF-') && publication.includes(item.applicationNumber));
     assert.deepEqual(input.models.map(m=>m.name),['chatgpt','claude']);
     assert.deepEqual(input.models.map(m=>m.resultFile),['chatgpt.json','claude.json']);
     assert(!('targetClaimNumbers' in input || 'prompts' in input));
@@ -69,11 +95,13 @@ async function pythonClient(key, requests) {
     await copyFile('frontier/examples/upload.json',join(folder,first.resultFile));
     await writeFile(join(folder,last.resultFile+'.tmp'),'{}');
     const partial = await cycle();
+    assert.equal(partial.pdfs,0);
     assert.equal(partial.items[0].assignmentId,item.assignmentId);
     assert.deepEqual(partial.items[0].models.map(m=>m.assigned),[false,true]);
     assert.equal((await json(join(folder,'chatgpt.receipt.json'))).jobId,first.jobId);
     await copyFile('frontier/examples/upload-empty.json',join(folder,last.resultFile));
     const refilled = await cycle();
+    assert.equal(refilled.pdfs,1);
     assert.equal(refilled.items.length,1);
     assert.equal(refilled.items[0].requestId,requests[1].requestId);
     assert.equal((await json(join(folder,'claude.receipt.json'))).jobId,last.jobId);
@@ -105,6 +133,7 @@ try {
   await a(sync,{limit:null},400);
   await a(sync,{knownAssignmentIds:['wrong']},400);
   await a(sync,{keyId:second.id},400);
+  await a(sync,undefined,404,'GET');
   assert.deepEqual((await a(sync,{})).items,[]);
   const policy = '/v1/admin/bureaus/'+encodeURIComponent(bureau)+'/policy';
   const prompt = {model:'chatgpt',version:'v1',modelVersion:'test',content:'샘플 원문',selected:true,effectiveDate:''};
@@ -127,6 +156,14 @@ try {
   const ids = page=>page.items.map(item=>item.requestId);
   assert.deepEqual(ids(one),requests.slice(0,5).map(r=>r.requestId));
   const saved = one.items[0];
+  const pdfUrl=saved.publicationUrl;
+  assert.equal(pdfUrl,'http://localhost/api/v2/assignments/'+saved.assignmentId+'/publication?bureau='+encodeURIComponent(bureau));
+  assert((await a(pdfUrl)).includes(saved.applicationNumber));
+  await a(pdfUrl,{},404);
+  await client()(pdfUrl,undefined,401);
+  await front(pdfUrl,undefined,403);
+  await b(pdfUrl,undefined,404);
+  await a(pdfUrl+'&number=10-2024-0000002',undefined,400);
   assert.equal(saved.applicationNumber,requests[0].applicationNumber);
   assert.equal(saved.input.claimSetId,requests[0].claimSetId);
   assert(!('prompts' in saved.input || 'targetClaimNumbers' in saved.input));
@@ -138,6 +175,7 @@ try {
   assert(one.items.every(r=>r.models.every(m=>m.assigned&&m.state==='in_progress')));
   const knownAssignmentIds=one.items.map(item=>item.assignmentId);
   const cached = await a(sync,{knownAssignmentIds});
+  assert.equal(cached.items[0].publicationUrl,pdfUrl);
   assert(cached.items.every(item=>!item.input));
   assert.deepEqual(ids(cached),ids(one));
   assert.deepEqual(ids(await a(sync,{limit:0,knownAssignmentIds})),ids(one));
@@ -166,7 +204,9 @@ try {
   const partial = await a(sync,{knownAssignmentIds});
   assert.deepEqual(ids(partial),ids(one));
   assert.deepEqual(partial.items[0].models.map(m=>m.assigned),[false,true]);
+  assert((await a(pdfUrl)).includes(saved.applicationNumber));
   await a(upload(saved,1),{documents:[]},201);
+  await a(pdfUrl,undefined,404);
   const refill = await a(sync,{knownAssignmentIds});
   assert.deepEqual(ids(refill),[...ids(one).slice(1),requests[10].requestId]);
   assert.deepEqual(refill.items.map(item=>!!item.input),[false,false,false,false,true]);
@@ -179,10 +219,14 @@ try {
   const renewed=(await a(sync,{})).items[0];
   assert.equal(renewed.requestId,released.requestId);
   assert.notEqual(renewed.assignmentId,released.assignmentId);
+  await a(released.publicationUrl,undefined,404);
+  assert((await a(renewed.publicationUrl)).includes(released.applicationNumber));
   await a(upload(released),{documents:[]},409);
   await front('/v1/me/api-keys/'+second.id,{},200,'DELETE');
   await b(sync,{},401);
+  await b(next.items[0].publicationUrl,undefined,401);
   await pythonClient((await issue()).key,requests.slice(11));
+  console.log('Passed scoped publication links, active assignment checks, PDF opt-out, download and reuse.');
   const remaining = [await submit(14),await submit(15)];
   const pcs = [client((await issue()).key),client((await issue()).key)];
   const race = await Promise.all(pcs.map(pc=>pc(sync,{limit:1})));

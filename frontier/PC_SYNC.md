@@ -21,6 +21,7 @@ python -X utf8 .\pc_sync.py --url 'http://localhost:8790' --bureau '샘플' --on
 | `--interval 60` | 동기화가 끝나면 지정한 초만큼 기다립니다. 최소 10초입니다. |
 | `--limit 5` | PC가 맡을 의뢰 수를 0~5 사이로 정합니다. 줄여도 이미 맡은 의뢰를 반납하지 않습니다. |
 | `--limit 0` | 완료 파일과 기존 배정만 동기화합니다. 키 교체 전에 기존 의뢰를 마칠 때 사용하세요. |
+| `--no-pdf` | 공개공보 링크를 받고 자동 다운로드를 생략합니다. 이미 저장된 PDF는 유지합니다. |
 | `--once` | 한 번 실행 후 종료합니다. 오류가 있으면 종료 코드가 0이 아닙니다. |
 | `--out 경로` | 기본값은 사용자 홈의 `PriorArtPortal`입니다. 주소·심사국·키마다 하위 폴더를 구분합니다. |
 
@@ -39,6 +40,7 @@ python -X utf8 .\pc_sync.py --url 'http://localhost:8790' --bureau '샘플' --on
 queue.json
 10-2024-0000001/
   input.json             ← 동기화 도구가 받은 의뢰
+  publication.pdf        ← 같은 의뢰의 모든 모델이 함께 쓰는 공개공보
   chatgpt.json           ← 조사 프로그램이 작성한 결과
   chatgpt.receipt.json   ← 포털 접수 후 자동 생성
   claude.json
@@ -49,6 +51,39 @@ outbox/
 - 결과 파일명은 모델명의 영문을 소문자로 바꾸고 `.json`을 붙입니다. `input`, Windows 예약 이름, 접수증 이름과 충돌하는 모델에는 앞에 `_`를 붙입니다. 조사 프로그램에서는 `resultFile` 값을 그대로 사용하세요.
 - 같은 출원번호가 다른 의뢰로 다시 배정되면 기존 파일과 섞이지 않도록 `repeat/<새 배정 ID>/<출원번호>/`에 받습니다. 작업 위치는 항상 `queue.json`의 `inputFile`을 따르세요.
 - 이전 버전에서 업그레이드하면 진행 중인 의뢰를 출원번호 폴더에 다시 받습니다. 기존 배정 ID 폴더는 보존합니다. 옛 폴더에 아직 보내지 않은 결과가 있으면 배정 ID와 모델을 확인하고 새 폴더에 해당 모델명으로 저장하세요. 이미 전송 대기 중인 `outbox` 파일은 자동으로 재시도합니다.
+
+## 공개공보 PDF 받기
+
+기본 설정에서는 포털 서버가 사이트의 KIPRIS 키로 공개공보를 가져오고, 동기화 도구가 의뢰별로 한 번씩 `input.json` 옆에 `publication.pdf`를 저장합니다. **공개 이후 보정된 청구항은 `input.json`의 `claims`를 기준으로 조사하세요.** PDF는 조사에 참고하는 원문이며 결과와 함께 올리지 않습니다.
+
+- `queue.json`의 각 항목과 `input.json`에 `publicationUrl`과 `publicationFile`이 있습니다. `publicationFile`은 `input.json`과 같은 폴더에 있는 파일 이름입니다. 아직 받지 못했으면 `null`입니다.
+- 포털에서 **공개공보 PDF도 출원번호 폴더에 자동 저장**을 해제하고 실행 명령을 복사하면 `--no-pdf`가 붙습니다. 나중에 이 옵션을 빼고 실행하면 이미 배정된 의뢰의 누락된 PDF도 받습니다.
+- `publicationUrl`에는 키가 없습니다. 같은 PC의 포털 키를 인증 헤더에 넣어야 합니다. 이 키로 맡은 모델이 하나라도 조사 중일 때만 받을 수 있습니다. 마지막 모델 납품, 배정 회수, 키 폐기 후에는 다시 받을 수 없습니다. PC에 저장된 파일은 남습니다.
+- 공보를 받지 못해도 의뢰와 청구항은 저장하고 결과를 납품할 수 있습니다. 연속 실행 중에는 1분부터 최대 15분까지 대기 시간을 늘리며 동기화할 때 재시도합니다. 한 번에 최대 32 MiB까지 받습니다. `pdfs`는 이번에 새로 저장한 공보 수입니다.
+
+링크만 받아 둔 경우, 아래 Python 예시로 진행 목록 첫 의뢰의 공보를 별도로 받을 수 있습니다. ZIP을 푼 폴더에서 실행하며, 동기화에 사용한 포털 주소·심사국·PC 키를 각각 환경변수에 설정합니다. 저장 위치를 바꿨다면 `Path.home() / "PriorArtPortal"`도 같은 `--out` 경로로 바꾸세요.
+
+```python
+import os
+from pathlib import Path
+from client import Client, read, write
+from pc_sync import Queue, assignment_id
+
+pc = Client(os.environ["PRIOR_ART_URL"], os.environ["PRIOR_ART_BUREAU"],
+            os.environ["PRIOR_ART_API_KEY"], Path.home() / "PriorArtPortal", version="v2")
+items = read(pc.output / "queue.json")["items"]
+if items:
+    item = items[0]
+    path = f"/assignments/{assignment_id(item['assignmentId'])}/publication"
+    if item["publicationUrl"] != pc.api_url(path):
+        raise ValueError("포털 주소와 배정 정보를 확인하세요.")
+    target = Queue(pc).folder(item) / "publication.pdf"
+    if not target.exists():
+        write(target, pc.api(path, pdf=True, retry=False))
+    print(target)
+```
+
+동기화 도구가 다음 주기에 파일을 확인하고 `publicationFile`을 갱신합니다. 조사 프로그램이 파일만 읽는다면 기본 자동 저장을 사용하고 포털 키는 동기화 도구에서만 관리하세요.
 
 ## 업로드용 JSON 예시
 
@@ -100,9 +135,10 @@ ZIP의 `examples` 폴더에는 아래 세 파일이 있습니다. 파일 이름�
 
 ## 직접 연동할 때
 
-두 경로 모두 `POST`이며 헤더에 `Authorization: Bearer <API 키>`, `Content-Type: application/json`을 지정합니다. 아래는 로컬 샘플용 경로입니다. 심사국은 URL 인코딩합니다.
+모든 요청에 `Authorization: Bearer <PC용 포털 API 키>` 헤더를 넣습니다. JSON을 전송하는 `POST` 요청에는 `Content-Type: application/json`도 지정합니다. 아래는 로컬 샘플용 경로입니다. 심사국은 URL 인코딩합니다.
 
 | 경로 | 본문과 응답 |
 | --- | --- |
-| `/api/v2/assignments/sync?bureau=샘플` | `{"limit":5,"knownAssignmentIds":[]}`로 배정과 조회를 함께 요청합니다. 응답 `items`의 각 항목에 `assignmentId`, `requestId`, `requestedAt`, `applicationNumber`, `models`, `input`이 있습니다. 로컬에 저장된 배정 ID를 알려 주면 그 항목의 `input`만 생략합니다. |
-| `/api/v2/assignments/{assignmentId}/jobs/{jobId}/deliveries?bureau=샘플` | 위 결과 JSON을 전송합니다. 납품마다 고유한 `Idempotency-Key` 헤더를 넣고 재시도 시 같은 키와 본문을 보냅니다. HTTP 201 응답의 `deliveryId`, `version`, `deliveredAt`을 보관합니다. |
+| `POST /api/v2/assignments/sync?bureau=샘플` | `{"limit":5,"knownAssignmentIds":[]}`로 배정과 조회를 함께 요청합니다. 응답 `items`의 각 항목에 `assignmentId`, `requestId`, `requestedAt`, `applicationNumber`, `publicationUrl`, `models`, `input`이 있습니다. 로컬에 저장된 배정 ID를 알려 주면 그 항목의 `input`만 생략합니다. |
+| `GET /api/v2/assignments/{assignmentId}/publication?bureau=샘플` | `publicationUrl`에 해당합니다. 본문 없이 요청하고 HTTP 200 응답의 `application/pdf` 데이터를 저장합니다. 샘플에서는 연습용 PDF를 받습니다. |
+| `POST /api/v2/assignments/{assignmentId}/jobs/{jobId}/deliveries?bureau=샘플` | 위 결과 JSON을 전송합니다. 납품마다 고유한 `Idempotency-Key` 헤더를 넣고 재시도 시 같은 키와 본문을 보냅니다. HTTP 201 응답의 `deliveryId`, `version`, `deliveredAt`을 보관합니다. |

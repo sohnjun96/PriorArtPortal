@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from client import Client, PortalError, read, write
 from pc_sync import Queue, exclusive, result_name
@@ -37,6 +37,48 @@ class PcSyncTests(unittest.TestCase):
 
     def receipt(self, index):
         return {'assignmentId': self.aid, 'jobId': self.jobs[index], 'deliveryId': 'version1'}
+
+    def test_publication_failure_keeps_claims_and_uploads_and_backs_off(self):
+        def linked():
+            page = self.page()
+            row = page['items'][0]
+            del row['input']  # Input was saved before the portal supplied PDF links.
+            row['publicationUrl'] = 'https://example.invalid/untrusted'
+            return page
+
+        pdf = b'%PDF-1.4\n%%EOF'
+        path = f'/assignments/{self.aid}/publication'
+        self.client.api.side_effect = [linked(), PortalError('다운로드 실패', 502), self.receipt(0),
+                                       linked(), linked(), pdf, linked()]
+        with patch('pc_sync.time.monotonic', return_value=500) as clock:
+            self.assertEqual(self.queue.sync()['errors'], 1)
+            self.client.api.assert_called_with(path, pdf=True, retry=False)
+            source = read(self.folder / 'input.json')
+            self.assertEqual(source['publicationUrl'], self.client.api_url(path))
+            self.assertNotIn(self.client.key, source['publicationUrl'])
+            self.assertEqual(source['claims'][0]['text'], '청구항')
+            self.assertIsNone(source['publicationFile'])
+            self.assertFalse((self.folder / 'publication.pdf').exists())
+            write(self.files[0], self.result)
+            self.assertEqual(self.queue.sync()['uploaded'], 1)
+            self.assertEqual(self.client.api.call_count, 4)
+            clock.return_value += 61
+            self.assertEqual(self.queue.sync()['pdfs'], 1)
+            self.assertEqual(read(self.queue.index)['items'][0]['publicationFile'], 'publication.pdf')
+            self.assertEqual((self.folder / 'publication.pdf').read_bytes(), pdf)
+            self.assertEqual(Queue(self.client).sync()['pdfs'], 0)
+
+    def test_publication_rejects_error_page_and_truncated_bytes(self):
+        for body, length in [(b'<html></html>', '13'), (b'%PDF-1.', '200')]:
+            response = io.BytesIO(body)
+            response.headers = {'Content-Length': length}
+            with patch.object(self.client.http, 'open', return_value=response) as fetch:
+                with self.assertRaises(PortalError):
+                    Client.api(self.client, f'/assignments/{self.aid}/publication', pdf=True, retry=False)
+                fetch.assert_called_once()
+                request = fetch.call_args.args[0]
+                self.assertNotIn(self.client.key, request.full_url)
+                self.assertEqual(request.get_header('Authorization'), 'Bearer ' + self.client.key)
 
     def test_lost_ack_persists_beyond_last_model_and_restart(self):
         write(self.files[0], self.result)

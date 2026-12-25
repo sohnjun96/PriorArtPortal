@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AI 선행기술조사 포털 PC 동기화 API
-  version: '2.0.0'
+  version: '2.1.0'
   description: PC마다 담당 심사국의 자동화 키를 하나씩 사용합니다. JSON 본문은 UTF-8 기준 1,750,000바이트까지 받습니다.
 servers:
   - url: /api/v2
@@ -46,6 +46,29 @@ paths:
                     type: array
                     maxItems: 5
                     items: {$ref: '#/components/schemas/Assignment'}
+        default: {$ref: '#/components/responses/Error'}
+  /assignments/{assignmentId}/publication:
+    get:
+      operationId: assignmentPublication
+      summary: 이 PC에 배정된 의뢰의 공개공보 원문 받기
+      description: |
+        동기화할 때 사용한 같은 PC 키를 Authorization 헤더에 넣습니다. 포털 서버가 KIPRIS에 요청합니다.
+        해당 키로 조사 중인 모델이 하나 이상 남아 있어야 합니다. 샘플에서는 연습용 PDF를 반환합니다.
+        공개 이후 보정된 청구항은 동기화 응답의 input.claims를 기준으로 조사하세요.
+      parameters:
+        - $ref: '#/components/parameters/Bureau'
+        - name: assignmentId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/AssignmentId'}
+      responses:
+        '200':
+          description: 공개공보 PDF
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        '502':
+          description: KIPRIS에서 공개공보를 받지 못했습니다. 청구범위 조회와 결과 납품은 계속할 수 있습니다.
         default: {$ref: '#/components/responses/Error'}
   /assignments/{assignmentId}/jobs/{jobId}/deliveries:
     post:
@@ -127,12 +150,16 @@ components:
     AssignmentId: {type: string, pattern: '^[a-f0-9]{32}$'}
     Assignment:
       type: object
-      required: [assignmentId, requestId, requestedAt, applicationNumber, models]
+      required: [assignmentId, requestId, requestedAt, applicationNumber, publicationUrl, models]
       properties:
         assignmentId: {$ref: '#/components/schemas/AssignmentId'}
         requestId: {type: string, description: 의뢰 식별자}
         requestedAt: {type: string, format: date-time}
         applicationNumber: {type: string}
+        publicationUrl:
+          type: string
+          format: uri
+          description: 공개공보 다운로드 주소입니다. input이 생략되어도 제공합니다. 키는 포함하지 않습니다.
         models:
           type: array
           minItems: 1
