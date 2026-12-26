@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { AdminCase, AdminReference, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
+import { utilizationLabels } from '@/app/lib/portal/utilization';
 import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalContext, problem, RequestEvaluationCells, Status, useData, usePortal } from './common';
 import { ReportDocument } from './report-reader';
 import { RecordDialog } from './admin-dialog';
@@ -15,7 +16,7 @@ type Open = (report: Report) => void;
 const names = { cases: '의뢰 목록', literature: 'AI 선행기술 목록' };
 const requestDate = new Intl.DateTimeFormat('ko-KR', { year:'numeric', month:'2-digit', day:'2-digit', timeZone:'Asia/Seoul' });
 const extra = { division:'', examiner:'', model:'', kind:'' };
-const initial = { ...extra, month:'', state:'', citation:'', score:'', q:'' };
+const initial = { ...extra, month:'', state:'', utilization:'', citation:'', score:'', q:'' };
 const labels = { division:'심사과', examiner:'심사관 ID', model:'AI 모델', kind:'문헌 종류' };
 const kinds = { patent:'특허', npl:'비특허' };
 function filterText(field: keyof typeof extra, value: string) {
@@ -31,29 +32,37 @@ const citedText = (cited: number | boolean | null) => cited == null ? '미확정
 const owner = (item: RecordOwner) => [!item.demo && item.bureau, item.division, item.examiner].filter(Boolean).join(' · ');
 const dateText = (item: RecordOwner) => requestDate.format(new Date(item.requestedAt)).replace(/\. /g, '.').replace(/\.$/, '');
 
-const qualityScores = ['5','4','3','2','1'];
-function ScoreFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+const multiFilters = {
+  score: { name:'품질점수', options:['5','4','3','2','1'].map(score => [score, score + '점']) },
+  utilization: { name:'활용여부', options:Object.entries(utilizationLabels) },
+};
+function MultiFilter({ field, value, onChange }: {
+  field: keyof typeof multiFilters; value: string; onChange: (value: string) => void;
+}) {
   const id = useId();
+  const { name, options } = multiFilters[field];
   const selected = value ? value.split(',') : [];
-  const label = selected.map(score => score + '점').join(', ');
-  function toggle(score: string, checked: boolean) {
-    const next = qualityScores.filter(item => item === score ? checked : selected.includes(item));
-    onChange(next.join(','));
+  const label = options.filter(([key]) => selected.includes(key)).map(([,text]) => text).join(', ');
+  const caption = field === 'utilization' && selected.length > 1 ? name + ' ' + selected.length + '개'
+    : field === 'score' && selected.length > 3 ? selected.join('·') + '점' : label || name + ' 전체';
+  function toggle(key: string, checked: boolean) {
+    const next = options.filter(([item]) => item === key ? checked : selected.includes(item));
+    onChange(next.map(([item]) => item).join(','));
   }
   return <>
-    <button type="button" className="pp-score-filter" popoverTarget={id} data-active={!!value}
-      aria-label={'품질점수 ' + (label || '전체')}>
-      {selected.length > 3 ? selected.join('·') + '점' : label || '품질점수 전체'}
+    <button type="button" className="pp-multi-filter" popoverTarget={id} data-active={!!value}
+      aria-label={name + ' ' + (label || '전체')}>
+      {caption}
       <span className="pp-chevron" aria-hidden="true" />
     </button>
-    <div id={id} popover="auto" className="pp-score-options" role="group" aria-label="품질점수">
+    <div id={id} popover="auto" className="pp-multi-options" role="group" aria-label={name}>
       <div>
-        <strong>품질점수</strong>
+        <strong>{name}</strong>
         <button type="button" disabled={!value} onClick={() => onChange('')}>선택 해제</button>
       </div>
-      {qualityScores.map(score => <label key={score} className="pp-check">
-        <input type="checkbox" checked={selected.includes(score)} onChange={e => toggle(score, e.target.checked)} />
-        {score}점
+      {options.map(([key,text]) => <label key={key} className="pp-check">
+        <input type="checkbox" checked={selected.includes(key)} onChange={e => toggle(key, e.target.checked)} />
+        {text}
       </label>)}
     </div>
   </>;
@@ -126,7 +135,7 @@ function CaseDetails({ item, open }: { item: AdminCase; open: Open }) {
         </tr>;
       })}</tbody>
     </table>
-    {!!item.delivered && <Utilization item={item} />}
+    {item.state === 'evaluated' && <Utilization item={item} />}
   </div>;
 }
 
@@ -172,9 +181,7 @@ function RecordTable({ section, items, select, open, showUsage }: {
             <RequestEvaluationCells evaluation={evaluation} />
             <td className="pp-record-state"><Status state={item.state} /></td>
             <td className="pp-record-usage">
-              {item.delivered && item.state !== 'cancelled'
-                ? <UtilizationBadge item={item} number={number} open={() => showUsage(item)} />
-                : '—'}
+              {item.state === 'evaluated' && <UtilizationBadge item={item} number={number} open={() => showUsage(item)} />}
             </td>
           </> : <>
             <td className="pp-record-cited" data-label="인용여부" data-cited={item.cited === 1}>
@@ -218,10 +225,13 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
   const error = result.error || (!draft && options.error);
   const hasFilters = Object.values(filters).some(Boolean);
   const active = (Object.keys(extra) as (keyof typeof extra)[]).filter(field => filters[field]);
+  const selectedUsage = filters.utilization ? filters.utilization.split(',') : [];
 
   function apply(patch: Partial<typeof initial>) {
     setPage(1);
     const next = { ...filters, q: query.trim(), ...patch };
+    if (patch.state && patch.state !== 'evaluated') next.utilization = '';
+    if (patch.utilization && next.state !== 'evaluated') next.state = '';
     if (patch.state === 'waiting') {
       next.citation = '';
       next.score = '';
@@ -276,21 +286,30 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
       <select aria-label={literature ? '평가 상태' : '의뢰 상태'} value={filters.state} onChange={e => apply({state:e.target.value})}>
         <option value="">전체 상태</option>{Object.entries(states[section]).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
       </select>
-      {literature && <>
+      {literature ? <>
         <select aria-label="인용 여부" value={filters.citation} onChange={e => apply({citation:e.target.value})}>
           <option value="">인용 여부 전체</option>
           <option value="cited">인용</option>
           <option value="uncited">미인용</option>
           <option value="undecided">인용 미확정</option>
         </select>
-        <ScoreFilter value={filters.score} onChange={score => apply({score})} />
-      </>}
-      <button type="button" aria-haspopup="dialog" onClick={() => setDraft({
-        division:filters.division, examiner:filters.examiner, model:filters.model, kind:filters.kind,
-      })}>상세 필터</button>
-      {(literature || hasFilters) && <button className="pp-record-reset" type="reset" disabled={!hasFilters}>초기화</button>}
+        <MultiFilter field="score" value={filters.score} onChange={score => apply({score})} />
+      </> : <MultiFilter field="utilization" value={filters.utilization} onChange={utilization => apply({utilization})} />}
+      <div className="pp-record-actions">
+        <button type="button" aria-haspopup="dialog" onClick={() => setDraft({
+          division:filters.division, examiner:filters.examiner, model:filters.model, kind:filters.kind,
+        })}>상세 필터</button>
+        <button className="pp-record-reset" type="reset" disabled={!hasFilters}>초기화</button>
+      </div>
     </form>
-    {!!active.length && <div className="pp-row pp-record-applied">
+    {(!!active.length || selectedUsage.length > 1) && <div className="pp-row pp-record-applied">
+      {selectedUsage.length > 1 && selectedUsage.map(key => {
+        const label = utilizationLabels[key as keyof typeof utilizationLabels];
+        return <button type="button" key={key} aria-label={'활용여부 ' + label + ' 필터 해제'}
+          onClick={() => apply({utilization:selectedUsage.filter(item => item !== key).join(',')})}>
+          <span>{label}</span><AppIcon name="x" size={15} />
+        </button>;
+      })}
       {active.map(field => {
         const value = filterText(field, filters[field]);
         return <button type="button" key={field} aria-label={labels[field] + ' ' + value + ' 필터 해제'}

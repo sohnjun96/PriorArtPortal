@@ -17,6 +17,18 @@ function showSourceStatus(item:Pick<AssessmentSummary,'grade'|'reason'>) {
   item.reason=retryBodyReason;
 }
 
+// The (request_id, mode) index puts 'after' before 'latest'. Match the visible
+// badge, including saved verdicts predating grant and missing-body recovery.
+export const primaryUtilizationSql = `coalesce((
+  SELECT CASE
+    WHEN a.delivery_revision<>${revision} THEN 'stale'
+    WHEN ${grantDispatch} IS NOT NULL THEN 'full'
+    WHEN json_extract(a.assessment,'$.grade')='review'
+      AND json_extract(a.assessment,'$.reason')='${missingBodyReason}' THEN 'awaiting'
+    ELSE json_extract(a.assessment,'$.grade') END
+  FROM portal_utilization a WHERE a.request_id=r.id ORDER BY a.mode LIMIT 1
+),'unchecked')`;
+
 // IDs must come from the caller's already authorized page, including any allowed demo rows.
 export async function assessmentSummaries(c:Ctx, ids:string[]) {
   const result = new Map<string,AssessmentSummary[]>();

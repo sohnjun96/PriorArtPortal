@@ -114,6 +114,17 @@ async function checkNoticeStats(admin, items, db) {
       if (example==='sequence') await admin(url+'latest','POST',{example});
     }
   }
+  const byUsage = async query => (await admin(cases + '?includeDemo=1&utilization=' + query)).items.map(r => r.requestId);
+  const ids = (...indices) => indices.map(i => items[i].requestId);
+  assert.deepEqual(await byUsage('full'),ids(3,4,7)); // Includes the latest-only grant.
+  assert.deepEqual(await byUsage('review,none,pending'),ids(5,6,8));
+  assert.deepEqual(await byUsage('pending&utilization=none&utilization=pending'),ids(5,8));
+  assert.deepEqual(await byUsage('unchecked'),ids(9));
+  assert.deepEqual(await byUsage('partial,full&state=waiting'),[]);
+  assert.deepEqual(await byUsage('full,none&state=evaluated&model=claude'),ids(4));
+  assert.deepEqual(await byUsage('full,none&q=' + items[5].applicationNumber),ids(5));
+  assert.equal((await admin(cases + '?utilization=full')).total,0);
+  for (const invalid of ['constructor','full,unknown']) await admin(cases + '?utilization=' + invalid,'GET',undefined,400);
   const stats = await admin(path);
   const {total,models} = stats.noticeStats;
   const divisions = stats.divisionPerformance;
@@ -301,6 +312,11 @@ async function checkNoticeStats(admin, items, db) {
   await saveHistory(legacy.history);
   assert.deepEqual((await admin(url)).assessment,grant);
   assert.deepEqual(await summary(),{mode:'after',grade:'full',novelty:false,stale:false});
+  assert.deepEqual(await byUsage('full'),ids(3,4,7));
+  await db.prepare("UPDATE portal_utilization SET delivery_revision=0 WHERE request_id=? AND mode='after'").bind(requestId).run();
+  assert.deepEqual(await byUsage('stale'),[requestId]);
+  assert.deepEqual(await byUsage('full'),ids(3,4));
+  await db.prepare("UPDATE portal_utilization SET delivery_revision=1 WHERE request_id=? AND mode='after'").bind(requestId).run();
   assert.deepEqual((await admin(path)).noticeStats,stats.noticeStats);
   assert.deepEqual((await admin(path+'?model=chatgpt')).noticeStats.total,{...models[0],model:null});
   assert.equal((await admin(details+'&model=chatgpt')).items.length,0);
@@ -321,6 +337,14 @@ async function checkNoticeStats(admin, items, db) {
   assert.equal(review.assessment.grade,'awaiting');
   assert.match(review.assessment.reason,/거절이유 본문/);
   assert.equal((await summary()).reason,review.assessment.reason);
+  assert.deepEqual(await byUsage('awaiting'),[requestId]);
+  const replaceReview = data => db.prepare("UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode='after'")
+    .bind(JSON.stringify(data),requestId).run();
+  await replaceReview({...review.assessment,grade:'review',reason:'거절이유 본문이 없어 원문 확인이 필요합니다.'});
+  assert.equal((await summary()).grade,'awaiting');
+  assert.deepEqual(await byUsage('awaiting'),[requestId]);
+  assert.deepEqual(await byUsage('review'),ids(6));
+  await replaceReview(review.assessment);
   const body={example:'inventive',lastChecked:review.assessment.checked};
   assert.equal((await admin(path)).noticeStats.retryable,1);
   assert.equal((await admin(path)).noticeStats.awaiting,1);
@@ -414,9 +438,13 @@ async function checkAdminRecords(admin) {
   assert.equal(latest.grade,'full');
   assert.equal(latest.selected[0],after.notices[1].event.sendNumber);
   assert.deepEqual((await admin(endpoint + 'after')).assessment,after);
-  const summaries = (await admin(rootPath + '/cases')).items[0].assessments;
+  // Saved assessments are only visible in the admin list after all models are rated.
+  assert.equal(first.state,'waiting');
+  assert.ok(!('assessments' in (await admin(rootPath + '/cases')).items[0]));
+  assert.equal((await admin(rootPath + '/cases?utilization=partial,full')).total,0);
+  assert.equal((await admin(rootPath + '/cases?utilization=unchecked')).total,7);
+  const summaries = (await admin(rootPath + '/requests')).items[0].assessments;
   assert.deepEqual(summaries.map(s => [s.mode,s.grade,s.novelty]),[['after','partial',true],['latest','full',true]]);
-  assert.deepEqual((await admin(rootPath + '/requests')).items[0].assessments,summaries);
   for (const path of ['/requests?overview=1&includeDemo=1',rootPath + '/requests?overview=1']) {
     const personal = (await admin(path)).items;
     assert.deepEqual(evaluations(personal),evaluations(demos.items));
@@ -811,11 +839,13 @@ async function checkCatalog(admin, worker) {
     const before = await readCase();
     assert.equal(before.state,index ? 'rating' : 'partial');
     assert.equal(before.evaluation,undefined);
+    assert.equal((await frontier(cases + '?' + caseQuery + '&utilization=unchecked')).total,0);
     assert.equal((await readMine()).evaluation,undefined);
     await admin(result + '/evaluation','PUT',{resultVersionId,ratings});
   }
   const completed = await readCase();
   assert.equal(completed.state,'evaluated');
+  assert.equal((await frontier(cases + '?' + caseQuery + '&utilization=unchecked')).total,1);
   assert.deepEqual(completed.evaluation,{documents:8,cited:3,avgScore:3.13});
   assert.deepEqual(completed.jobs.map(j => j.avgScore),[3.33,3]);
   const reviewed=await frontier(ratingsPath);
@@ -1059,6 +1089,10 @@ try {
   assert.equal(completed.comment,'');
   assert.deepEqual(completed.ratings,undecided);
   assert.equal((await admin(summary)).complete,8);
+  const assessed = (await admin(rootPath + '/cases?utilization=partial')).items;
+  assert.deepEqual(assessed.map(item=>item.requestId),[items[0].requestId]);
+  assert.deepEqual(assessed[0].assessments.map(s=>s.grade),['partial','full']);
+  assert.equal((await admin(rootPath + '/cases?utilization=full&q=' + items[0].applicationNumber)).total,0);
   const mixed = [ratings[0], ratings[1], undecided[2]];
   await admin(evaluation,'PUT',{resultVersionId,ratings:mixed,comment:''});
   assert.deepEqual((await admin(evaluation)).evaluation.ratings,mixed);
@@ -1078,6 +1112,15 @@ try {
   await db.prepare('INSERT INTO portal_policies(bureau,version,policy) VALUES(?,?,?)')
     .bind('샘플', legacy.version, JSON.stringify(legacy)).run();
   await checkCatalog(admin,worker);
+  // Multiple pages of sample requests must be filtered before LIMIT, including counts.
+  for (let i=0;i<4;i++) {
+    await db.batch(deliverySql('sample').map(sql=>db.prepare(sql.replaceAll('delivery-demo-sample-',`filter-${i}-`))));
+  }
+  const filtered = rootPath + '/cases?utilization=unchecked,partial';
+  const pages = await Promise.all([1,2].map(n=>admin(filtered+'&page='+n)));
+  assert.deepEqual(pages.map(p=>[p.total,p.pages,p.items.length]),[[30,2,25],[30,2,5]]);
+  assert.equal(new Set(pages.flatMap(p=>p.items.map(item=>item.requestId))).size,30);
+  console.log('Passed utilization filters, evaluation visibility, saved grades and pagination.');
   assert.equal((await db.prepare("SELECT count(*) AS n FROM portal_events WHERE detail LIKE '%샘플 검색 지시문%'").first()).n,0);
 } finally {
   await sandbox.dispose();

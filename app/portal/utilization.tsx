@@ -1,12 +1,11 @@
 import { useId, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { examples } from '@/app/lib/portal/assessment-sample';
-import type { Assessment, AssessmentMode, AssessmentSummary, Grade } from '@/app/lib/portal/utilization';
+import { utilizationLabels as grades, type Assessment, type AssessmentMode, type AssessmentSummary, type Grade } from '@/app/lib/portal/utilization';
 import { call, modelText, problem, timeText, useData, usePortal } from './common';
 
 type Item = { requestId:string; bureau:string; demo?:boolean; assessments?:AssessmentSummary[] };
 type ResponseData = { assessment:Assessment | null; stale:boolean };
-const grades = {full:'전부활용', partial:'일부활용', none:'미활용', review:'확인 필요', pending:'발송 대기', awaiting:'원문 대기'};
 const modes = {after:'의뢰 후 첫 통지', latest:'최근 통지'};
 const methods = {rules:'규칙 분석', openai:'ChatGPT 분석', unavailable:'분석 보류'};
 
@@ -17,7 +16,7 @@ function primaryAssessment(item: Item) {
 export function UtilizationBadge({item,number,open}:{item:Item; number:string; open:()=>void}) {
   const summary = primaryAssessment(item);
   const grade = summary?.stale ? 'stale' : summary?.grade ?? 'unchecked';
-  const label = grade === 'stale' ? '재평가 필요' : grade === 'unchecked' ? '미조회' : grades[grade];
+  const label = grades[grade];
   return <button type="button" className="pp-util-link" aria-haspopup="dialog"
     aria-label={number + ' 활용여부 ' + label + ' 상세 보기'} onClick={open}>
     <span data-grade={grade}>{label}<span className="pp-chevron pp-chevron-right" aria-hidden="true" /></span>

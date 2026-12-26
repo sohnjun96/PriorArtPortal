@@ -2,9 +2,9 @@ import { integer, required, value } from './common';
 import { reportScope, requestMonth } from './stats';
 import { selectedScores } from './rating-stats';
 import { versionSql, type Ctx } from './store';
-import { assessmentSummaries } from './assessments';
+import { assessmentSummaries, primaryUtilizationSql } from './assessments';
 import { evaluationSummary, ratingJoins, ratingTotals, type RatingTotals, type RequestEvaluation } from './request-evaluation';
-import type { AssessmentSummary } from './utilization';
+import { utilizationLabels, type AssessmentSummary } from './utilization';
 
 export type RecordOwner = {
   requestId:string; applicationNumber:string; title:string; bureau:string; division:string;
@@ -136,6 +136,11 @@ export async function adminRecords(c:Ctx, literature:boolean) {
   }
 
   required(!state || caseStates.includes(state), '의뢰 상태를 확인해 주세요.');
+  const usage = [...new Set(c.query.getAll('utilization').flatMap(v => v ? v.split(',') : []))];
+  required(usage.every(key => Object.hasOwn(utilizationLabels,key)), '활용여부를 확인해 주세요.');
+  // Apply the badge filter once per request, before counting and paginating.
+  const having = usage.length ? `HAVING (${caseStatus})='evaluated' AND ${primaryUtilizationSql} IN (SELECT value FROM json_each(?))` : '';
+  if (usage.length) args.push(JSON.stringify(usage));
   type Row = Omit<AdminCase,'jobs'|'cpc'|'demo'> & { total:number; cpc:string };
   const rows = await c.all<Row>(`WITH cases AS (
     SELECT ${common},r.cpc,json_extract(r.claims,'$.versionLabel') AS versionLabel,
@@ -143,7 +148,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
       ${caseStatus} AS state
     FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id
     LEFT JOIN portal_evaluations e ON e.result_id=j.result_id LEFT JOIN portal_org_logins l ON l.user_id=r.owner
-    WHERE ${filters.join(' AND ')} GROUP BY r.id
+    WHERE ${filters.join(' AND ')} GROUP BY r.id ${having}
   ) SELECT *,count(*) OVER() AS total FROM cases WHERE (?='' OR state=?)
     ORDER BY requestedAt DESC,requestId DESC LIMIT ? OFFSET ?`, ...args,state,state,size,offset);
   type JobRow = Omit<RecordJob,'avgScore'> & RatingTotals;
@@ -156,7 +161,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     WHERE j.request_id IN (SELECT value FROM json_each(?)) GROUP BY j.id ORDER BY j.rowid`,
     JSON.stringify(rows.map(row => row.requestId))) : [];
   const total = rows[0]?.total ?? 0;
-  const summaries = await assessmentSummaries(c,rows.map(row => row.requestId));
+  const summaries = await assessmentSummaries(c,rows.filter(row => row.state==='evaluated').map(row => row.requestId));
   const items = rows.map(row => {
     const requestJobs:RecordJob[] = [];
     let documents = 0, cited = 0, points = 0, ratings = 0;

@@ -19,6 +19,10 @@ export type Analysis = {
   kind: 'cited' | 'defect' | 'review'; reason: string; findings: Finding[];
 };
 export type Grade = 'full' | 'partial' | 'none' | 'review' | 'pending' | 'awaiting';
+export const utilizationLabels = {
+  full:'전부활용', partial:'일부활용', none:'미활용', pending:'발송 대기', review:'확인 필요',
+  awaiting:'원문 대기', stale:'재평가 필요', unchecked:'미조회',
+} satisfies Record<Grade | 'stale' | 'unchecked', string>;
 export type AssessmentSummary = { mode: AssessmentMode; grade: Grade; novelty: boolean | null; stale: boolean; reason?:string };
 type Plan = { history: ExamEvent[]; selected: ExamEvent[]; grade?: 'full' | 'review' | 'pending'; reason: string };
 
