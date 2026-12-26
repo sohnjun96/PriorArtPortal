@@ -220,7 +220,7 @@ export async function monthlyStats(c:Ctx) {
     ] : []),
   ]);
   const noticeStats = {
-    waiting:0,retryable:0,awaiting:0,
+    targets:0,waiting:0,retryable:0,awaiting:0,
     models:[] as Record<string,unknown>[],
     total:{
       model:null,delivered:0,checked:0,started:0,full:0,partial:0,none:0,unresolved:0,
@@ -228,11 +228,12 @@ export async function monthlyStats(c:Ctx) {
     } as Record<string,unknown>,
   };
   const groupNotices = new Map<string,Record<string,unknown>>();
-  for (const {waiting,retryable,awaiting,bureau,division,cpc4,...row} of notices.results) {
+  for (const {targets,waiting,retryable,awaiting,bureau,division,cpc4,...row} of notices.results) {
     if (bureau!==null || cpc4!==null) groupNotices.set(JSON.stringify([bureau,division,cpc4]),row);
     else if (row.model!==null) noticeStats.models.push(row);
     else {
       noticeStats.total=row;
+      noticeStats.targets=Number(targets);
       noticeStats.waiting=Number(waiting);
       noticeStats.retryable=Number(retryable);
       noticeStats.awaiting=Number(awaiting);

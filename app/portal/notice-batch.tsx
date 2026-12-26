@@ -98,7 +98,7 @@ export function useNoticeBatch(filter:string) {
 
 type BatchProps = {stats:Stats['noticeStats']; batch:ReturnType<typeof useNoticeBatch>};
 export function pendingNotices(stats:Stats['noticeStats']) {
-  return stats.total.delivered - stats.total.checked + stats.waiting;
+  return stats.targets;
 }
 
 function batchInfo({stats,batch}:BatchProps) {
@@ -135,8 +135,7 @@ export function NoticeBatch({stats,batch}:BatchProps) {
       {retry && <button type="button" className="pp-small" disabled={batch.busy}
         onClick={()=>batch.start(retry.review,retry.targets)}>실패 {retry.targets.length}건만 재조회</button>}
       {stats.retryable>0 && <button type="button" className="pp-small" disabled={running || batch.busy}
-        onClick={()=>batch.start(true)}>{stats.awaiting===stats.retryable ? '원문 대기 '+stats.awaiting+'건 재조회'
-          : (stats.awaiting ? '미판정 ' : '확인 필요 ')+stats.retryable+'건 재평가'}</button>}
+        onClick={()=>batch.start(true)}>조회 오류 {stats.retryable}건 재조회</button>}
       {batch.sample ? <label>가상 심사이력
         <select value={batch.example} disabled={batch.busy} onChange={e=>batch.setExample(e.target.value)}>
           {Object.entries(examples).map(([key,label])=><option key={key} value={key}>{label}</option>)}

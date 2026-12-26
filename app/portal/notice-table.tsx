@@ -86,7 +86,8 @@ export function NoticeCaseList({reason,model,total,filter,inspect=false}:{
             </button>}
           {!manual && item.requestId && <button type="button" className="pp-small"
             aria-expanded={evidence===item.requestId} onClick={()=>setEvidence(evidence===item.requestId ? undefined : item.requestId ?? undefined)}>
-            {evidence===item.requestId ? '인용문헌 대조 접기' : '인용문헌 대조'}
+            {item.manual ? (evidence===item.requestId ? '인용발명 접기' : '인용발명 보기')
+              : (evidence===item.requestId ? '인용문헌 대조 접기' : '인용문헌 대조')}
           </button>}
         </div>
         {evidence && item.requestId===evidence && <NoticeEvidence item={{...item,requestId:evidence}} />}

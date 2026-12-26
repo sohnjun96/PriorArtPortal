@@ -44,3 +44,5 @@ verify('migrations/0014_evaluation_work.sql', 'Keep private citation memos and e
   statements('EVALUATION_WORK', 'app/lib/portal/schema.ts'));
 verify('migrations/0015_request_memos.sql', 'Keep a private overall memo for each completed request.',
   statements('REQUEST_MEMOS', 'app/lib/portal/schema.ts'));
+verify('migrations/0016_manual_utilization.sql', 'Store request-level utilization decisions separately from automatic assessments.',
+  statements('MANUAL_UTILIZATION', 'app/lib/portal/schema.ts'));

@@ -1,10 +1,12 @@
 import { useId, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { examples } from '@/app/lib/portal/assessment-sample';
-import { utilizationLabels as grades, type Assessment, type AssessmentMode, type AssessmentSummary, type Grade } from '@/app/lib/portal/utilization';
+import { utilizationLabels as grades, type Assessment, type AssessmentMode, type AssessmentSummary, type Grade, type ManualGrade } from '@/app/lib/portal/utilization';
+import { ManualEvidence, UtilizationPanel } from './manual-utilization';
 import { call, modelText, problem, timeText, useData, usePortal } from './common';
 
-type Item = { requestId:string; bureau:string; demo?:boolean; assessments?:AssessmentSummary[] };
+type Item = { requestId:string; bureau:string; demo?:boolean; assessments?:AssessmentSummary[]; manualGrade?:ManualGrade };
+const endpoint = (item:Item) => (item.demo ? '/admin/deliveries' : '') + '/requests/' + encodeURIComponent(item.requestId) + '/utilization';
 type ResponseData = { assessment:Assessment | null; stale:boolean };
 const modes = {after:'의뢰 후 첫 통지', latest:'최근 통지'};
 const methods = {rules:'규칙 분석', openai:'ChatGPT 분석', unavailable:'분석 보류'};
@@ -15,10 +17,11 @@ function primaryAssessment(item: Item) {
 
 export function UtilizationBadge({item,number,open}:{item:Item; number:string; open:()=>void}) {
   const summary = primaryAssessment(item);
-  const grade = summary?.stale ? 'stale' : summary?.grade ?? 'unchecked';
+  const grade = item.manualGrade ?? (summary?.stale ? 'stale' : summary?.grade ?? 'unchecked');
   const label = grades[grade];
   return <button type="button" className="pp-util-link" aria-haspopup="dialog"
-    aria-label={number + ' 활용여부 ' + label + ' 상세 보기'} onClick={open}>
+    title={item.manualGrade ? '직권 판정' : undefined}
+    aria-label={number + ' 활용여부 ' + label + (item.manualGrade ? ' 직권 판정' : '') + ' 상세 보기'} onClick={open}>
     <span data-grade={grade}>{label}<span className="pp-chevron pp-chevron-right" aria-hidden="true" /></span>
   </button>;
 }
@@ -31,7 +34,7 @@ function Novelty({hit,grade}:{hit:boolean | null; grade:Grade}) {
   if (grade==='pending' || grade==='awaiting' || (grade==='review' && hit===null)) return null;
   return <span className="pp-util-novelty" data-hit={hit}>
     {hit && <span className="pp-tick" aria-hidden="true" />}
-    신규성 {hit === null ? '확인 필요' : hit ? '일치' : '일치 없음'}
+    신규성 {hit === null ? '미확인' : hit ? '일치' : '일치 없음'}
   </span>;
 }
 
@@ -44,7 +47,7 @@ function Notice({notice}:{notice:Assessment['notices'][number]}) {
       <div>
         <b>{ref.label || '인용문헌 ' + (i+1)}</b>
         {ref.novelty === true && <span>제29조 제1항</span>}
-        {ref.novelty === null && <span>신규성 확인 필요</span>}
+        {ref.novelty === null && <span>신규성 미확인</span>}
       </div>
       <div>{ref.name}</div>
       {ref.matches.length ? ref.matches.map(m => <strong key={m.model + '/' + m.rank}>
@@ -58,10 +61,11 @@ function Notice({notice}:{notice:Assessment['notices'][number]}) {
   </div>;
 }
 
-export function NoticeEvidence({ item }: { item: Item }) {
+export function NoticeEvidence({ item }: { item: Item & {manual?:number} }) {
   const { bureau, revision } = usePortal();
-  const path = (item.demo ? '/admin/deliveries' : '') + '/requests/' + encodeURIComponent(item.requestId) + '/utilization?mode=after';
-  const { data, error } = useData<ResponseData>(item.demo ? bureau : item.bureau, path, revision);
+  const scope = item.demo ? bureau : item.bureau;
+  const { data, error } = useData<ResponseData>(scope,item.manual ? '' : endpoint(item)+'?mode=after',revision);
+  if (item.manual) return <ManualEvidence bureau={scope} path={endpoint(item)+'/manual'} />;
   if (error) return <p role="alert">{problem(error)}</p>;
   if (!data) return <p role="status">판정 근거 불러오는 중</p>;
   const first = data.assessment?.notices[0];
@@ -163,13 +167,16 @@ export function Utilization({item,standalone=false}:{item:Item; standalone?:bool
   const [mode,setMode] = useState<AssessmentMode>(standalone ? primaryAssessment(item)?.mode ?? 'after' : 'after');
   const id = useId();
   const bureau = item.demo ? portal.bureau : item.bureau;
-  const path = (item.demo ? '/admin/deliveries' : '') + '/requests/' + encodeURIComponent(item.requestId) + '/utilization?mode=' + mode;
-  const form = <AssessmentForm key={bureau + path} bureau={bureau} path={path} mode={mode} change={setMode}
-    sample={!!item.demo || bureau === '샘플'} standalone={standalone} />;
-  if (standalone) return <section className="pp-util pp-util-detail" aria-label="AI 활용 자동평가">{form}</section>;
-  return <section className="pp-util" aria-label="AI 활용 자동평가">
+  const base = endpoint(item);
+  const path = base + '?mode=' + mode;
+  const form = <UtilizationPanel key={bureau + base} bureau={bureau} path={base+'/manual'}>
+    <AssessmentForm key={path} bureau={bureau} path={path} mode={mode} change={setMode}
+      sample={!!item.demo || bureau === '샘플'} standalone={standalone} />
+  </UtilizationPanel>;
+  if (standalone) return <section className="pp-util pp-util-detail" aria-label="AI 활용 평가">{form}</section>;
+  return <section className="pp-util" aria-label="AI 활용 평가">
     <button className="pp-util-toggle" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-      <AppIcon name="receipt-search" size={20} />AI 활용 자동평가
+      <AppIcon name="receipt-search" size={20} />AI 활용 평가
       <span className="pp-chevron" aria-hidden="true" />
     </button>
     <div id={id} hidden={!open}>

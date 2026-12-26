@@ -3,8 +3,9 @@ import { reportScope, requestMonth } from './stats';
 import { selectedScores } from './rating-stats';
 import { versionSql, type Ctx } from './store';
 import { assessmentSummaries, primaryUtilizationSql } from './assessments';
+import { manualJoin } from './notice-checks';
 import { evaluationSummary, ratingJoins, ratingTotals, type RatingTotals, type RequestEvaluation } from './request-evaluation';
-import { utilizationLabels, type AssessmentSummary } from './utilization';
+import { utilizationLabels, type AssessmentSummary, type ManualGrade } from './utilization';
 
 export type RecordOwner = {
   requestId:string; applicationNumber:string; title:string; bureau:string; division:string;
@@ -19,6 +20,7 @@ export type AdminCase = RecordOwner & {
   delivered:number; evaluated:number; jobs:RecordJob[];
   evaluation?:RequestEvaluation;
   assessments?:AssessmentSummary[];
+  manualGrade?:ManualGrade;
 };
 export type AdminReference = RecordOwner & {
   jobId:string; version:number; model:string; modelVersion:string; promptVersion:string; author:string;
@@ -136,17 +138,20 @@ export async function adminRecords(c:Ctx, literature:boolean) {
   }
 
   required(!state || caseStates.includes(state), '의뢰 상태를 확인해 주세요.');
-  const usage = [...new Set(c.query.getAll('utilization').flatMap(v => v ? v.split(',') : []))];
+  const usage = [...new Set(c.query.getAll('utilization').flatMap(v => v ? v.split(',') : [])
+    .flatMap(key => key === 'error' ? ['review','awaiting'] : [key]))];
   required(usage.every(key => Object.hasOwn(utilizationLabels,key)), '활용여부를 확인해 주세요.');
   // Apply the badge filter once per request, before counting and paginating.
-  const having = usage.length ? `HAVING (${caseStatus})='evaluated' AND ${primaryUtilizationSql} IN (SELECT value FROM json_each(?))` : '';
+  const having = usage.length ? `HAVING (${caseStatus})='evaluated'
+    AND coalesce(manualGrade,${primaryUtilizationSql}) IN (SELECT value FROM json_each(?))` : '';
   if (usage.length) args.push(JSON.stringify(usage));
   type Row = Omit<AdminCase,'jobs'|'cpc'|'demo'> & { total:number; cpc:string };
   const rows = await c.all<Row>(`WITH cases AS (
     SELECT ${common},r.cpc,json_extract(r.claims,'$.versionLabel') AS versionLabel,
       r.reference_date AS referenceDate,r.notes,count(j.result_id) AS delivered,count(e.result_id) AS evaluated,
-      ${caseStatus} AS state
+      ${caseStatus} AS state,json_extract(mu.decision,'$.grade') AS manualGrade
     FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id
+    ${manualJoin}
     LEFT JOIN portal_evaluations e ON e.result_id=j.result_id LEFT JOIN portal_org_logins l ON l.user_id=r.owner
     WHERE ${filters.join(' AND ')} GROUP BY r.id ${having}
   ) SELECT *,count(*) OVER() AS total FROM cases
@@ -177,6 +182,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     }
     return { ...row, demo:row.bureau === c.demoBureau, cpc:JSON.parse(row.cpc),
       assessments:summaries.get(row.requestId), jobs:requestJobs,
+      manualGrade:row.state==='evaluated' ? row.manualGrade ?? undefined : undefined,
       evaluation:row.state === 'evaluated' ? evaluationSummary({documents,cited,points,ratings}) : undefined };
   });
   return { items, page, total, pages:Math.ceil(total/size) } satisfies RecordPage<AdminCase>;

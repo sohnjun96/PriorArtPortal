@@ -12,6 +12,7 @@ import { monthlyStats } from '@/app/lib/portal/stats';
 import { adminRecords } from '@/app/lib/portal/admin-records';
 import { noticeEndpoint } from '@/app/lib/portal/notice';
 import { utilizationEndpoint } from '@/app/lib/portal/assessments';
+import { manualUtilization } from '@/app/lib/portal/manual-utilization';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +38,10 @@ async function route(request:Request) {
   if (path==='/notice' && (method==='GET' || method==='PUT')) return noticeEndpoint(c);
   const records = /^\/admin\/(?:deliveries\/)?(cases|literature)$/.exec(path);
   if (method==='GET' && records) return adminRecords(c, records[1] === 'literature');
-  const assessment = /^\/requests\/([^/]+)\/utilization$/.exec(c.demo ? path.slice('/admin/deliveries'.length) : path);
+  const requestPath = c.demo ? path.slice('/admin/deliveries'.length) : path;
+  const manual = /^\/requests\/([^/]+)\/utilization\/manual$/.exec(requestPath);
+  if (manual && ['GET','PUT','DELETE'].includes(method)) return manualUtilization(c,manual[1]);
+  const assessment = /^\/requests\/([^/]+)\/utilization$/.exec(requestPath);
   if (assessment && (method==='GET' || method==='POST')) return utilizationEndpoint(c,assessment[1]);
   const review = /^\/requests\/([^/]+)\/evaluation$/.exec(c.demo ? path.slice('/admin/deliveries'.length) : path);
   if (review && ['GET','PUT','POST'].includes(method)) return evaluationResults(c,review[1]);

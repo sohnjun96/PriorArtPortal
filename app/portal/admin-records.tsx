@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { AdminCase, AdminReference, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
-import { utilizationLabels } from '@/app/lib/portal/utilization';
+import { utilizationFilters } from '@/app/lib/portal/utilization';
 import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalContext, problem, RequestEvaluationCells, Status, useData, usePortal } from './common';
 import { ReportDocument } from './report-reader';
 import { RecordDialog } from './admin-dialog';
@@ -34,7 +34,7 @@ const dateText = (item: RecordOwner) => requestDate.format(new Date(item.request
 
 const multiFilters = {
   score: { name:'품질점수', options:['5','4','3','2','1'].map(score => [score, score + '점']) },
-  utilization: { name:'활용여부', options:Object.entries(utilizationLabels) },
+  utilization: { name:'활용여부', options:Object.entries(utilizationFilters) },
 };
 function MultiFilter({ field, value, onChange }: {
   field: keyof typeof multiFilters; value: string; onChange: (value: string) => void;
@@ -304,7 +304,7 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
     </form>
     {(!!active.length || selectedUsage.length > 1) && <div className="pp-row pp-record-applied">
       {selectedUsage.length > 1 && selectedUsage.map(key => {
-        const label = utilizationLabels[key as keyof typeof utilizationLabels];
+        const label = utilizationFilters[key as keyof typeof utilizationFilters];
         return <button type="button" key={key} aria-label={'활용여부 ' + label + ' 필터 해제'}
           onClick={() => apply({utilization:selectedUsage.filter(item => item !== key).join(',')})}>
           <span>{label}</span><AppIcon name="x" size={15} />

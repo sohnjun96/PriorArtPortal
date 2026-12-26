@@ -10,7 +10,7 @@ export type NoticeCases = {
   page:number; hasMore:boolean;
   items:{ applicationNumber:string; title:string; bureau:string; division:string; requested:string; dispatch:string; reason:string;
     category:'directGrant'|'noInventive'|'fullMatch'|'basis'|'partial'|'none'|'unresolved';
-    requestId?:string|null; checked?:string; demo?:boolean }[];
+    requestId?:string|null; checked?:string; demo?:boolean; manual?:number }[];
 };
 
 // Grounds belong to a dispatch. A later manual evaluation in the other mode can
@@ -34,6 +34,18 @@ const firstCitationModels = `CASE WHEN ${firstGround}=1 THEN (
     IN ('인용발명1','인용문헌1','인용고안1','인용자료1','인용발명문헌1')
 ) END`;
 
+// An override never establishes novelty. In a partial decision, intersect the
+// confirmed first-notice matches with the selected references, by model AND rank.
+const selectedNoveltyModels = `CASE
+  WHEN mu.request_id IS NOT NULL AND a.delivery_revision IS NOT mu.delivery_revision THEN '[]'
+  WHEN json_extract(mu.decision,'$.grade')='partial' THEN (
+    SELECT json_group_array(DISTINCT json_extract(hit.value,'$.model'))
+    FROM json_each(a.assessment,'$.notices[0].findings') f JOIN json_each(f.value,'$.matches') hit
+    JOIN json_each(mu.decision,'$.models') m ON json_extract(m.value,'$.model')=json_extract(hit.value,'$.model')
+    JOIN json_each(m.value,'$.ranks') rank ON rank.value=json_extract(hit.value,'$.rank')
+    WHERE json_extract(f.value,'$.novelty')=1
+  ) END`;
+
 // Use the same representative post-request notice for all grades, grounds and citation counts.
 function scoredRequests(singleModel:boolean) {
   return `, delivered_requests AS (
@@ -41,35 +53,48 @@ function scoredRequests(singleModel:boolean) {
   ), evidence AS MATERIALIZED (
     SELECT r.id, (a.request_id IS NOT NULL OR l.request_id IS NOT NULL) AS checked,
       ${started} AS started, ${decided} AS decided, ${retryable} AS retryable,
-      CASE WHEN a.request_id IS NOT NULL THEN a.delivery_revision=${deliveryRevisionSql} END AS current_delivery,
-      json_extract(a.assessment,'$.grade') AS combined_grade,
-      json_extract(a.assessment,'$.grade')='review' AND json_extract(a.assessment,'$.reason')='${missingBodyReason}' AS missing_body,
+      CASE WHEN mu.request_id IS NOT NULL THEN 1
+        WHEN a.request_id IS NOT NULL THEN a.delivery_revision=${deliveryRevisionSql} END AS current_delivery,
+      coalesce(json_extract(mu.decision,'$.grade'),json_extract(a.assessment,'$.grade')) AS combined_grade,
+      mu.request_id IS NULL AND json_extract(a.assessment,'$.grade')='review'
+        AND json_extract(a.assessment,'$.reason')='${missingBodyReason}' AS missing_body,
       json_extract(a.assessment,'$.novelty') AS combined_novelty,
       json_extract(a.assessment,'$.models') AS model_grades,
-      ${firstCitationModels} AS first_models,
+      mu.decision AS manual, ${selectedNoveltyModels} AS selected_novelty,
+      CASE WHEN json_extract(mu.decision,'$.grade')='partial' THEN json_extract(mu.decision,'$.primaryModels')
+        WHEN mu.request_id IS NOT NULL AND a.delivery_revision IS NOT mu.delivery_revision THEN NULL
+        ELSE ${firstCitationModels} END AS first_models,
       CASE
+        WHEN mu.request_id IS NOT NULL THEN json_extract(mu.decision,'$.basis')
         WHEN ${grantDispatch} IS NOT NULL THEN 'directGrant'
         WHEN json_extract(a.assessment,'$.notices[0].kind')='defect' THEN 'noInventive'
         ELSE CASE ${firstGround} WHEN 0 THEN 'noInventive' WHEN 1 THEN 'fullMatch' END
       END AS basis
     FROM delivered_requests r ${historyJoins}
   ), by_model AS (
-    SELECT e.id,j.model,json_extract(m.value,'$.grade') AS grade,json_extract(m.value,'$.novelty') AS novelty,
+    SELECT e.id,j.model,coalesce(json_extract(mm.value,'$.grade'),json_extract(m.value,'$.grade')) AS grade,
+      CASE WHEN e.selected_novelty IS NULL THEN json_extract(m.value,'$.novelty')
+        ELSE EXISTS(SELECT 1 FROM json_each(e.selected_novelty) WHERE value=j.model) END AS novelty,
       EXISTS(SELECT 1 FROM json_each(e.first_models) WHERE value=j.model) AS first_match
     FROM jobs j JOIN evidence e ON e.id=j.request_id
     LEFT JOIN json_each(e.model_grades) m ON json_extract(m.value,'$.model')=j.model
+    LEFT JOIN json_each(e.manual,'$.models') mm ON json_extract(mm.value,'$.model')=j.model
     WHERE j.result_id IS NOT NULL
   ), grades AS (
     SELECT * FROM by_model UNION ALL
     ${singleModel ? 'SELECT id,NULL,grade,novelty,first_match FROM by_model'
-      : 'SELECT id,NULL,combined_grade,combined_novelty,json_array_length(first_models)>0 FROM evidence'}
+      : 'SELECT id,NULL,combined_grade,coalesce(json_array_length(selected_novelty)>0,combined_novelty),json_array_length(first_models)>0 FROM evidence'}
   ), scored AS (
     SELECT g.id,g.model,e.checked,e.started,e.decided,e.retryable,e.current_delivery,e.basis,
       CASE WHEN e.current_delivery THEN
         CASE WHEN e.basis='directGrant' THEN 'full' WHEN e.missing_body THEN 'awaiting' ELSE g.grade END
       END AS grade,
-      e.current_delivery AND g.novelty AS novelty,
-      e.current_delivery AND (g.novelty OR g.first_match) AS primary_match
+      e.current_delivery AND g.novelty AND (e.manual IS NULL OR
+        (g.grade<>'none' AND e.basis IS NOT 'directGrant')) AS novelty,
+      CASE WHEN e.manual IS NULL THEN e.current_delivery AND (g.novelty OR g.first_match)
+        WHEN e.combined_grade='partial' THEN g.first_match
+        WHEN e.combined_grade='full' AND e.basis<>'directGrant' THEN g.novelty OR (e.basis='fullMatch' AND g.first_match)
+        ELSE 0 END AS primary_match
     FROM grades g JOIN evidence e ON e.id=g.id
   ) `;
 }
@@ -102,6 +127,7 @@ export function noticeStatsSql(singleModel:boolean, grouped:boolean) {
     ${grouped ? `UNION ALL SELECT s.*,g.bureau,g.division,g.cpc4 FROM scored s
       JOIN request_groups g ON g.request_id=s.id WHERE s.model IS NULL` : ''}
   ) SELECT model,bureau,division,cpc4,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
+    COUNT(*) FILTER (WHERE NOT started AND NOT decided) AS targets,
     COUNT(*) FILTER (WHERE checked AND NOT started AND NOT decided) AS waiting,
     COUNT(*) FILTER (WHERE started AND retryable) AS retryable,
     COUNT(*) FILTER (WHERE started AND retryable AND grade='awaiting') AS awaiting,
@@ -133,16 +159,25 @@ export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:bo
     WHERE s.model IS ? AND (${match})
     ORDER BY r.created DESC,r.id LIMIT ? OFFSET ?
   ) SELECT r.number AS applicationNumber,r.title,r.bureau,r.division,date(r.created,'+9 hours') AS requested,
+    mu.request_id IS NOT NULL AS manual,
     CASE WHEN s.grade='full' THEN coalesce(s.basis,'basis') WHEN s.classified THEN s.grade ELSE 'unresolved' END AS category,
     ${missing ? "r.id AS requestId,a.checked," :
-      "CASE WHEN s.classified AND json_array_length(a.assessment,'$.notices[0].findings')>0 THEN r.id END AS requestId,"}
+      `CASE WHEN mu.request_id IS NOT NULL THEN CASE WHEN s.grade='partial' THEN r.id END
+        WHEN s.classified AND json_array_length(a.assessment,'$.notices[0].findings')>0 THEN r.id END AS requestId,`}
     (SELECT json_extract(h.value,'$.date')||' '||json_extract(h.value,'$.title')
-     FROM json_each(CASE WHEN NOT s.classified AND (a.request_id IS NULL OR l.checked>a.checked)
+     FROM json_each(CASE WHEN (mu.request_id IS NOT NULL OR NOT s.classified) AND (a.request_id IS NULL OR l.checked>a.checked)
        THEN l.assessment ELSE a.assessment END,'$.history') h
      WHERE json_extract(h.value,'$.date')>date(r.created,'+9 hours')
-       AND (NOT s.classified OR s.basis='directGrant' OR json_extract(h.value,'$.sendNumber')=json_extract(a.assessment,'$.selected[0]'))
+       AND (mu.request_id IS NOT NULL OR NOT s.classified OR s.basis='directGrant'
+         OR json_extract(h.value,'$.sendNumber')=json_extract(a.assessment,'$.selected[0]'))
      ORDER BY json_extract(h.value,'$.date') LIMIT 1) AS dispatch,
     CASE
+      WHEN mu.request_id IS NOT NULL THEN '직권 판정 · ' || CASE
+        WHEN s.grade='none' THEN '미활용'
+        WHEN s.grade='partial' THEN '일부활용 · 인용발명 '||json_array_length(mu.decision,'$.citationIds')||'건 선택'
+        WHEN s.basis='directGrant' THEN '착수등록'
+        WHEN s.basis='noInventive' THEN '진보성 인정(기재불비 통지 등)'
+        ELSE '진보성 통지' END
       WHEN s.grade='full' AND s.basis IS NULL AND json_type(a.assessment,'$.notices[0].inventiveStep') IS NULL
         THEN '이전 평가에 진보성 여부가 저장되지 않았습니다. 활용 등급은 유지됩니다.'
       WHEN s.grade='full' AND s.basis IS NULL THEN '첫 통지서에서 진보성 여부를 판별하지 못했습니다. 활용 등급은 유지됩니다.'

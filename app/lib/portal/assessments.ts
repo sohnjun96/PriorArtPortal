@@ -113,7 +113,7 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
       '진보성 확인은 의뢰 후 첫 통지 한 건씩만 가능합니다.');
   }
   if (batch) required(mode==='after','일괄 조회는 의뢰 후 첫 통지 기준으로만 가능합니다.');
-  if (c.query.has('retry')) required(batch && c.query.get('retry')==='review','확인 필요 건의 재평가 요청을 확인해 주세요.');
+  if (c.query.has('retry')) required(batch && c.query.get('retry')==='review','조회 오류 건의 재평가 요청을 확인해 주세요.');
   const token = await claimCheck(c,requestId,batch);
   if (!token) return {outcome:'skipped'};
   try {

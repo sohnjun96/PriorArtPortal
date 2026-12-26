@@ -345,6 +345,8 @@ async function checkNoticeStats(admin, items, db) {
   assert.match(review.assessment.reason,/거절이유 본문/);
   assert.equal((await summary()).reason,review.assessment.reason);
   assert.deepEqual(await byUsage('awaiting'),[requestId]);
+  assert.deepEqual(await byUsage('error'),ids(6,7));
+  assert.deepEqual(await byUsage('error,pending'),ids(6,7,8));
   const replaceReview = data => db.prepare("UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode='after'")
     .bind(JSON.stringify(data),requestId).run();
   await replaceReview({...review.assessment,grade:'review',reason:'거절이유 본문이 없어 원문 확인이 필요합니다.'});
@@ -615,6 +617,106 @@ async function checkMonthlyQuotas(admin, db) {
   await admin('/requests/'+accepted.requestId+'/cancel','POST',{});
   await checkUsage(0);
   console.log('Passed Korean calendar boundaries, monthly personal and bureau quotas, and cancellation by request month.');
+}
+
+async function checkManualUsage({admin,frontier,examiner,worker,request,readCase,model,second}) {
+  const path='/requests/'+request.requestId+'/utilization';
+  const manual=path+'/manual', auto=path+'?mode=after';
+  const stats=async()=> (await frontier('/stats/monthly')).noticeStats;
+  const detail=async(reason,filter='')=>(await frontier('/stats/monthly?detail=notice-cases&reason='+reason+filter))
+    .items.find(item=>item.applicationNumber===request.applicationNumber);
+  const matches=async grade=>(await frontier(cases+'?q='+request.applicationNumber+'&utilization='+grade)).total;
+  const original=await stats();
+  let current=await frontier(manual);
+  assert.equal(current.decision,null);
+  assert.equal(current.started,false);
+  assert.equal(current.documents.length,8);
+  const [a,b]=[model,second].map(name=>current.documents.find(d=>d.sources[0].model===name).citationId);
+  const version=()=>({revision:current.revision,deliveryRevision:current.deliveryRevision});
+  const save=async choice=>{current=await frontier(manual,'PUT',{...version(),...choice});};
+  for (const actor of [examiner,worker]) {
+    await actor(manual,'GET',undefined,403);
+    await actor(manual,'PUT',{...version(),grade:'none'},403);
+    await actor(manual,'DELETE',version(),403);
+  }
+  for (const choice of [{grade:'full'},{grade:'full',basis:'constructor'},{grade:'review'},
+    {grade:'none',basis:'directGrant'},{grade:'none',citationIds:[a]},{grade:'partial'},
+    {grade:'partial',citationIds:[a,a]},{grade:'partial',citationIds:['foreign-id']}])
+    await frontier(manual,'PUT',{...version(),...choice},400);
+  const prior=version();
+  await save({grade:'full',basis:'fullMatch'});
+  assert.equal((await admin(manual)).decision.grade,'full');
+  assert.ok(current.decision.models.every(m=>m.grade==='full'));
+  await admin(manual,'PUT',{...prior,grade:'none'},409);
+  await frontier(manual,'DELETE',prior,409);
+  assert.equal((await readCase()).manualGrade,'full');
+  assert.equal(await matches('full'),1);
+  assert.equal(await matches('unchecked'),0);
+  // No simulated dispatch or history check is created by an override.
+  const before=await stats();
+  assert.deepEqual(before.total,original.total);
+  assert.equal(before.targets,original.targets-1);
+  assert.deepEqual(await frontier(auto+'&batch=1','POST',{lastChecked:''}),{outcome:'skipped'});
+  await frontier(auto,'POST',{example:'pending'});
+  assert.equal((await stats()).total.started,original.total.started);
+  assert.equal((await readCase()).manualGrade,'full');
+  const saved=await frontier(auto,'POST',{example:'unconfirmed'});
+  assert.equal(saved.assessment.grade,'awaiting');
+  assert.equal(await matches('error'),0);
+  assert.equal((await stats()).retryable,original.retryable);
+  assert.deepEqual(await frontier(auto+'&batch=1&retry=review','POST',{lastChecked:saved.assessment.checked}),{outcome:'skipped'});
+  for (const basis of ['fullMatch','directGrant','noInventive']) {
+    await save({grade:'full',basis});
+    const counts=await stats();
+    assert.equal(counts.total.started,original.total.started+1);
+    assert.equal(counts.total[basis],original.total[basis]+1);
+    assert.equal(counts.total.full,original.total.full+1);
+    for (const m of counts.models) assert.equal(m.full,original.models.find(prev=>prev.model===m.model).full+1);
+    const item=await detail('full');
+    assert.equal(item.category,basis);
+    assert.match(item.reason,/직권 판정/);
+    assert.ok(item.dispatch);
+  }
+  await save({grade:'partial',citationIds:[b,a]});
+  assert.deepEqual((await frontier(manual)).decision.citationIds,[b,a]);
+  assert.deepEqual(current.decision.primaryModels,[second]);
+  assert.equal((await detail('primaryMatch')).requestId,request.requestId);
+  assert.equal((await detail('primaryMatch','&model='+second)).requestId,request.requestId);
+  assert.equal(await detail('primaryMatch','&noticeModel='+model),undefined);
+  assert.equal((await stats()).total.primaryMatch,original.total.primaryMatch+1);
+  await save({grade:'partial',citationIds:[a]});
+  assert.equal(await matches('partial'),1);
+  assert.equal((await detail('primaryMatch','&noticeModel='+model)).requestId,request.requestId);
+  assert.equal(await detail('primaryMatch','&model='+second),undefined);
+  const notUsed=await detail('none','&model='+second);
+  assert.equal(notUsed.category,'none');
+  assert.equal(notUsed.requestId,null);
+  await save({grade:'none'});
+  assert.equal(await matches('none'),1);
+  assert.equal((await stats()).total.primaryMatch,original.total.primaryMatch);
+  assert.equal((await stats()).total.none,original.total.none+1);
+  assert.equal((await frontier(manual,'DELETE',version())).decision,null);
+  assert.deepEqual(await frontier(auto),saved);
+  assert.equal(await matches('error'),1);
+  assert.equal((await stats()).retryable,original.retryable+1);
+  assert.equal((await readCase()).manualGrade,undefined);
+  // Only the selected reference, not every hit from the same model, can be credited for novelty.
+  const hit=await frontier(auto,'POST',{example:'novelty'});
+  assert.equal(hit.assessment.novelty,true);
+  current=await frontier(manual);
+  const other=current.documents.find(d=>d.sources.some(s=>s.model===model && s.rank===2)).citationId;
+  await save({grade:'partial',citationIds:[other]});
+  assert.equal((await stats()).total.novelty,original.total.novelty);
+  assert.equal(await detail('novelty','&model='+model),undefined);
+  await save({grade:'partial',citationIds:[b,a]});
+  assert.equal((await stats()).total.novelty,original.total.novelty+1);
+  assert.equal((await detail('novelty','&model='+model)).requestId,request.requestId);
+  assert.equal(await detail('primaryMatch','&model='+model),undefined);
+  assert.equal((await detail('primaryMatch','&model='+second)).requestId,request.requestId);
+  await save({grade:'none'});
+  assert.equal((await stats()).total.novelty,original.total.novelty);
+  await frontier(manual,'DELETE',version());
+  console.log('Passed scoped manual decisions, ordered references, real dispatch gating, model totals, batch protection and restore.');
 }
 
 async function checkCatalog(admin, worker) {
@@ -899,6 +1001,8 @@ async function checkCatalog(admin, worker) {
     const before = await readCase();
     assert.equal(before.state,index ? 'rating' : 'partial');
     assert.equal((await frontier(inProgress + '&' + caseQuery)).total,index ? 0 : 1);
+    await frontier('/requests/'+automatic.requestId+'/utilization/manual','GET',undefined,409);
+    await frontier('/requests/'+automatic.requestId+'/utilization/manual','PUT',{grade:'none'},409);
     assert.equal(before.evaluation,undefined);
     assert.equal((await frontier(cases + '?' + caseQuery + '&utilization=unchecked')).total,0);
     assert.equal((await readMine()).evaluation,undefined);
@@ -1048,6 +1152,7 @@ async function checkCatalog(admin, worker) {
   assert.deepEqual((await frontier(url+'after')).assessment,noveltyOnly);
   console.log('Passed manual ground checks, unchanged grades, same-dispatch reuse and simultaneous novelty and inventive step.');
   console.log('Passed combined AI coverage, filtered versions, exclusion of undelivered models and stale grades.');
+  await checkManualUsage({admin,frontier,examiner,worker,request:automatic,readCase,model,second});
 }
 
 try {

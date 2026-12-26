@@ -19,11 +19,30 @@ export type Analysis = {
   kind: 'cited' | 'defect' | 'review'; reason: string; findings: Finding[];
 };
 export type Grade = 'full' | 'partial' | 'none' | 'review' | 'pending' | 'awaiting';
+export const utilizationFilters = {
+  full:'전부활용', partial:'일부활용', none:'미활용', pending:'미착수', error:'조회 오류',
+  stale:'재평가 필요', unchecked:'미조회',
+};
 export const utilizationLabels = {
-  full:'전부활용', partial:'일부활용', none:'미활용', pending:'발송 대기', review:'확인 필요',
-  awaiting:'원문 대기', stale:'재평가 필요', unchecked:'미조회',
-} satisfies Record<Grade | 'stale' | 'unchecked', string>;
+  ...utilizationFilters, review:utilizationFilters.error, awaiting:utilizationFilters.error,
+};
 export type AssessmentSummary = { mode: AssessmentMode; grade: Grade; novelty: boolean | null; stale: boolean; reason?:string };
+export const manualReasons = {
+  fullMatch:'진보성 통지', directGrant:'착수등록', noInventive:'진보성 인정(기재불비 통지 등)',
+};
+export type ManualGrade = 'full' | 'partial' | 'none';
+export type ManualReference = {
+  citationId:string; documentNumber:string; title:string;
+  sources:{model:string;rank:number}[];
+};
+export type ManualDecision = {
+  grade:ManualGrade; basis:keyof typeof manualReasons | null; citationIds:string[];
+  primaryModels:string[]; models:{model:string;grade:ManualGrade;ranks:number[]}[];
+};
+export type ManualState = {
+  deliveryRevision:number; revision:string|null; updated:string|null; started:boolean;
+  decision:ManualDecision|null; documents:ManualReference[];
+};
 type Plan = { history: ExamEvent[]; selected: ExamEvent[]; grade?: 'full' | 'review' | 'pending'; reason: string };
 
 export const afterGrantReason = '의뢰일 이후 의견제출통지나 거절결정 없이 등록결정만 발송되어 착수등록으로 판정했습니다.';

@@ -2,8 +2,9 @@ import { conflict, id, iso, PortalError, required, value } from './common';
 import { deliveryRevisionSql, type Ctx } from './store';
 
 // r is the request. Reuse these predicates for the counts, the work list and the final atomic claim.
+export const manualJoin = `LEFT JOIN portal_manual_utilization mu ON mu.request_id=r.id AND mu.delivery_revision=${deliveryRevisionSql}`;
 export const historyJoins = `LEFT JOIN portal_utilization a ON a.request_id=r.id AND a.mode='after'
-  LEFT JOIN portal_utilization l ON l.request_id=r.id AND l.mode='latest'`;
+  LEFT JOIN portal_utilization l ON l.request_id=r.id AND l.mode='latest' ${manualJoin}`;
 // A saved check predating the PDF lookup can be displayed without rechecking KIPRIS.
 export const missingBodyReason = '거절이유 본문이 없어 원문 확인이 필요합니다.';
 export const retryBodyReason = '지난 조회에서 거절이유 본문을 받지 못했습니다. KIPRIS Plus에서 원문을 다시 조회해 주세요.';
@@ -30,10 +31,10 @@ export const grantDispatch = `CASE WHEN a.mode='after'
 export const confirmedAssessment = `CASE WHEN json_extract(a.assessment,'$.grade') IN ('full','partial','none')
   THEN 1 ELSE ${grantDispatch} IS NOT NULL END`;
 const latestDecided = `coalesce(json_extract(l.assessment,'$.grade'),'') IN ('full','partial','none')`;
-export const decided = `(${confirmedAssessment} OR ${latestDecided})`;
+export const decided = `(mu.request_id IS NOT NULL OR ${confirmedAssessment} OR ${latestDecided})`;
 // Only an unresolved first notice can benefit from running the extractor again.
 // Exclude same-day ambiguity and decisions without a notice.
-export const retryable = `(json_extract(a.assessment,'$.grade') IN ('review','awaiting')
+export const retryable = `(mu.request_id IS NULL AND json_extract(a.assessment,'$.grade') IN ('review','awaiting')
   AND json_extract(a.assessment,'$.notices[0].event.kind')='notice'
   AND a.delivery_revision=${deliveryRevisionSql} AND NOT (${latestDecided}))`;
 function targetCondition(c:Ctx) {

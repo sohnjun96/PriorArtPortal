@@ -18,7 +18,7 @@ export type ScoreBand = typeof scoreBands[number];
 type Scores = Record<ScoreBand['key'], number> & { points: number; ratings: number };
 export type Stats = Progress & {
   asOf: string;
-  noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; waiting:number; retryable:number; awaiting:number };
+  noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; targets:number; waiting:number; retryable:number; awaiting:number };
   divisions?: Division[];
   divisionPerformance?: (Performance & Pick<Division, 'bureau' | 'division'>)[];
   cpcPerformance?: (Performance & { cpc4: string })[];
