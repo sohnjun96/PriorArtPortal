@@ -3,13 +3,15 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runInThisContext } from 'node:vm';
 import { Miniflare } from 'miniflare';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as jsxRuntime from 'react/jsx-runtime';
 import ts from 'typescript';
 import { deliverySql } from './portal-delivery-demo.mjs';
 
 // Run the same prompt controls and report formatter as the portal, without a browser.
 async function loadModule(file, resolve) {
   const compiled = ts.transpileModule(await readFile(file, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
   runInThisContext('(function(require,exports){' + compiled + '\n})')(resolve, exports);
@@ -20,6 +22,26 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.equal(id, './common');
   return { modelText: String, numberText: String, timeText: String };
 });
+
+// Numbered navigation is shared by the work lists, admin records and report details.
+{
+  const { Pager, detailPages } = await loadModule('app/portal/pager.tsx', id => {
+    assert.equal(id, 'react/jsx-runtime');
+    return jsxRuntime;
+  });
+  const render = (page, pages) => renderToStaticMarkup(jsxRuntime.jsx(Pager, { label: '의뢰 목록', page, pages }));
+  const labels = (page, pages) => render(page, pages).replace(/<[^>]*>/g, ' ').trim().replace(/\s+/g, ' ');
+  assert.equal(render(1, 0), '');
+  assert.equal(render(1, 1), '');
+  assert.equal(labels(1, 10), '1 2 3 4 5 6 7 8 9 10');
+  assert.equal(labels(10, 23), '1 2 3 4 5 6 7 8 9 10 다음');
+  assert.equal(labels(11, 23), '이전 11 12 13 14 15 16 17 18 19 20 다음');
+  assert.equal(labels(23, 23), '이전 21 22 23');
+  assert.match(render(17, 23), /aria-current="page"[^>]*>17<\/button>/);
+  assert.equal(detailPages(643, {page:1, items:Array(30), hasMore:true}), 22);
+  assert.equal(detailPages(643, {page:22, items:Array(13), hasMore:false}), 22);
+  console.log('Passed ten-page groups, current page, last partial group and report page counts.');
+}
 
 // Check the dashboard with tied, missing and zero values as well as different sample sizes.
 {
@@ -339,6 +361,16 @@ async function checkCatalog(admin, worker) {
   await examiner(policyPath,'GET',undefined,403);
   await examiner(policyPath,'PUT',limits,403);
   const other = await submitRequest(examiner,'10-2024-8100002');
+  const filteredJobs = '/jobs?includeModels=1&state=queued&model=' + encodeURIComponent(model) + '&limit=1';
+  const firstJob = await frontier(filteredJobs);
+  assert.equal((await frontier(filteredJobs + '&page=1')).pages,2);
+  const secondJob = await frontier(filteredJobs + '&page=2');
+  assert.equal(secondJob.pages,2);
+  assert.deepEqual(secondJob.items,(await frontier(filteredJobs + '&cursor=' + encodeURIComponent(firstJob.nextCursor))).items);
+  assert.deepEqual(secondJob.models,firstJob.models);
+  assert.equal((await frontier(filteredJobs + '&q=8100002&page=1')).pages,1);
+  assert.equal((await frontier(filteredJobs + '&q=8100003&page=1')).pages,0);
+  await frontier(filteredJobs + '&page=0','GET',undefined,400);
   const utilize = '/requests/' + mine.requestId + '/utilization?mode=after';
   await examiner(utilize,'GET',undefined,404);
   await examiner(utilize,'POST',{},404);
@@ -701,6 +733,11 @@ try {
   assert.equal(second.items.length,1);
   assert.deepEqual(second.counts,first.counts);
   assert.ok(first.items.every(item => item.requestId !== second.items[0].requestId));
+  const numbered = await admin(browse + '&status=waiting&limit=2&page=2');
+  assert.equal(numbered.pages,2);
+  assert.deepEqual(numbered.items,second.items);
+  assert.equal((await admin(browse + '&limit=1&page=10')).items[0].requestId,items[9].requestId);
+  await admin(browse + '&page=2&cursor=' + encodeURIComponent(first.nextCursor),'GET',undefined,400);
   const match = items.at(-1);
   const byNumber = await admin(browse + '&q=' + match.applicationNumber.replace(/-/g,''));
   assert.equal(byNumber.counts.all,1);
@@ -720,6 +757,9 @@ try {
   const page1 = await admin(combined + '&limit=4');
   const page2 = await admin(combined + '&cursor=' + encodeURIComponent(page1.nextCursor));
   assert.deepEqual([...page1.items,...page2.items],items);
+  const lastPage = await admin(combined + '&limit=4&page=3');
+  assert.equal(lastPage.pages,3);
+  assert.deepEqual(lastPage.items,items.slice(8));
   assert.ok(items.every(item => item.demo));
   assert.equal(page1.used,before.used);
   await admin('/jobs?includeDemo=1','GET',undefined,403);

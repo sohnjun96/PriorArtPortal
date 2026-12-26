@@ -1,24 +1,32 @@
 import { conflict, id, value } from './common';
-import { getJob, jobSelect, jobView, notFound, pageSize, type Ctx, type JobRow } from './store';
+import { getJob, jobSelect, jobView, listPagination, notFound, type Ctx, type JobRow } from './store';
 import { publicationPdf } from './kipris';
 
 export async function listJobs(c:Ctx) {
   c.allow(c.staff);
   const state = c.query.get('state') || '', model = c.query.get('model') || '';
-  const cursor = c.query.get('cursor') || '', size = pageSize(c);
+  const {size,cursor,numbered,offset} = listPagination(c);
   const q = value(c.query.get('q'), 120, true);
   const number = q.replace(/[\s-]/g, '');
-  const rows = await c.all<JobRow>(jobSelect() + ` WHERE r.bureau=? AND (?='' OR j.model=?)
+  const filter = ` WHERE r.bureau=? AND (?='' OR j.model=?)
     AND (?='' OR j.state=?)
-    ${q ? "AND (instr(lower(r.title),lower(?))>0 OR (?<>'' AND instr(replace(r.number,'-',''),?)>0))" : ''}
-    AND (?='' OR r.created||j.id>?) ORDER BY r.created,j.id LIMIT ?`,
-    c.bureau,model,model,state,state,...(q ? [q,number,number] : []),cursor,cursor,size+1);
+    ${q ? "AND (instr(lower(r.title),lower(?))>0 OR (?<>'' AND instr(replace(r.number,'-',''),?)>0))" : ''}`;
+  const args = [c.bureau,model,model,state,state,...(q ? [q,number,number] : [])];
+  const rows = await c.all<JobRow>(jobSelect() + filter + `
+    AND (?='' OR r.created||j.id>?) ORDER BY r.created,j.id LIMIT ? OFFSET ?`,...args,cursor,cursor,size+1,offset);
+  let pages: number | undefined;
+  if (numbered) {
+    const total = rows.length <= size && (rows.length || !offset) ? offset + rows.length
+      : (await c.first<{n:number}>(
+        'SELECT COUNT(*) AS n FROM portal_jobs j JOIN portal_requests r ON r.id=j.request_id' + filter,...args))!.n;
+    pages = Math.ceil(total/size);
+  }
   // Model names must cover this bureau's full history, even after the policy or page changes.
   const models = c.query.get('includeModels') === '1'
     ? (await c.all<{model:string}>(`SELECT DISTINCT j.model FROM portal_jobs j
         JOIN portal_requests r ON r.id=j.request_id WHERE r.bureau=? ORDER BY j.model COLLATE NOCASE`, c.bureau)).map(row => row.model)
     : undefined;
-  return {items:rows.slice(0,size).map(row=>jobView(row,c.actor)), models,
+  return {items:rows.slice(0,size).map(row=>jobView(row,c.actor)), models, pages,
     nextCursor:rows.length>size ? rows[size-1].created+rows[size-1].id : undefined};
 }
 

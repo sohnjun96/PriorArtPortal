@@ -1,16 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { NoticePanel } from './notice';
+import { Pager } from './pager';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
 import { BureauPicker, call, dateText, Download, Empty, evaluationColumns, Heading, modelText, numberText, problem, RequestEvaluationCells, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
-
-function Pager({ stack, update, next }: { stack: string[]; update: (value: string[]) => void; next?: string }) {
-  return (next || stack.length > 0) && <div className="pp-row pp-pager">
-    <button disabled={!stack.length} onClick={() => update(stack.slice(0, -1))}>이전</button>{stack.length + 1}
-    <button disabled={!next} onClick={() => next && update(stack.concat(next))}>다음</button>
-  </div>;
-}
 
 type Case = RequestRow | Job;
 type Action = (job: Job, op: 'claim' | 'release' | 'failure' | 'retry' | 'recall', success: string, reason?: string) => void;
@@ -128,7 +122,7 @@ function SearchField({ value, change }: { value: string; change: (value: string)
   </label>;
 }
 
-type ListFilters = { q: string; stack: string[] };
+type ListFilters = { q: string; page: number };
 type ListProps<T extends ListFilters> = {
   go: Go; actor: Actor; filters: T; setFilters: (value: T) => void; returnTo?: string;
 };
@@ -138,11 +132,15 @@ function useWorkList<T extends ListFilters>({ filters, setFilters, returnTo }: L
   const pending = useRef(returnTo);
   useEffect(() => {
     if (search === filters.q) return;
-    const timer = setTimeout(() => setFilters({ ...filters, q: search, stack: [] }), 250);
+    const timer = setTimeout(() => setFilters({ ...filters, q: search, page: 1 }), 250);
     return () => clearTimeout(timer);
   }, [search, filters, setFilters]);
   function filter(patch: Partial<T>) {
-    setFilters({ ...filters, q: search, stack: [], ...patch });
+    setFilters({ ...filters, q: search, page: 1, ...patch });
+  }
+  function changePage(page: number) {
+    setFilters({ ...filters, page });
+    window.scrollTo(0, 0);
   }
   function reset(initial: T) {
     setSearch('');
@@ -157,37 +155,36 @@ function useWorkList<T extends ListFilters>({ filters, setFilters, returnTo }: L
     row.querySelector<HTMLButtonElement>('.pp-work-action button:enabled, .pp-case-open:enabled')?.focus({ preventScroll: true });
     row.scrollIntoView({ block: 'nearest' });
   }
-  return { search, setSearch, filter, reset, restore };
+  return { search, setSearch, filter, reset, restore, changePage };
 }
 
 const tabs = [
   ['all', '전체'], ['searching', '조사 중'], ['waiting', '평가 대기'], ['evaluated', '평가 완료'],
 ] as const;
 type Tab = typeof tabs[number][0];
-type Filters = { tab: Tab; q: string; month: string; stack: string[] };
-export const initialFilters: Filters = { tab: 'all', q: '', month: '', stack: [] };
+type Filters = ListFilters & { tab: Tab; month: string };
+export const initialFilters: Filters = { tab: 'all', q: '', month: '', page: 1 };
 type Overview = RequestQuota & {
-  items: RequestRow[]; nextCursor?: string;
+  items: RequestRow[]; pages: number;
   counts: Record<Tab, number>; months: string[];
 };
 
 export function Requests(props: ListProps<Filters>) {
   const { go, actor, filters, setFilters } = props;
-  const { search, setSearch, filter, reset, restore } = useWorkList(props);
+  const { search, setSearch, filter, reset, restore, changePage } = useWorkList(props);
   const { busy, refresh, revision, bureau } = usePortal();
   const canRequest = actor.bureau === bureau || actor.role === 'admin';
   const [selected, setSelected] = useState<RequestRow>();
-  const { q, tab, month, stack } = filters;
-  const query = new URLSearchParams({ overview: '1' });
+  const { q, tab, month, page } = filters;
+  const query = new URLSearchParams({ overview: '1', page: String(page) });
   if (q.trim()) query.set('q', q.trim());
   if (month) query.set('month', month);
   if (tab !== 'all') query.set('status', tab);
-  if (stack.length) query.set('cursor', stack.at(-1)!);
   const { data, previous, error } = useData<Overview>(bureau, '/requests?' + query, revision);
   const summary = data ?? previous;
   const availability = canRequest && summary ? requestAvailability(summary) : undefined;
   const months = new Set([...(summary?.months ?? []), ...(month ? [month] : [])]);
-  const filtered = q || month || tab !== 'all' || stack.length;
+  const filtered = q || month || tab !== 'all' || page > 1;
   return <>
     <NoticePanel />
     <Heading title="내 의뢰">
@@ -231,10 +228,10 @@ export function Requests(props: ListProps<Filters>) {
           </> : '의뢰 내역이 없습니다.'}</Empty>}
       </div>
     </div>
-    {data && <Pager stack={stack} update={stack => { setFilters({ ...filters, stack }); window.scrollTo(0, 0); }} next={data.nextCursor} />}
+    {data && <Pager label="내 의뢰" page={page} pages={data.pages} onChange={changePage} />}
     {selected && <RequestDetails item={selected} go={go} close={() => setSelected(undefined)} onCancelled={() => {
-      if (stack.length && data?.items.length === 1 && !data.nextCursor) {
-        setFilters({ ...filters, stack: stack.slice(0, -1) });
+      if (page > 1 && data?.items.length === 1 && page === data.pages) {
+        setFilters({ ...filters, page: page - 1 });
       }
       refresh();
     }} />}
@@ -312,19 +309,18 @@ function JobItem({ job, go, admin, act }: { job: Job; go: Go; admin: boolean; ac
   </CaseRow>;
 }
 
-export const initialJobFilters = { state: '', model: '', q: '', stack: [] as string[] };
+export const initialJobFilters = { state: '', model: '', q: '', page: 1 };
 
 export function Jobs(props: ListProps<typeof initialJobFilters>) {
-  const { go, actor, filters, setFilters } = props;
+  const { go, actor, filters } = props;
   const { run, busy, bureau, refresh, revision } = usePortal();
-  const { search, setSearch, filter, reset, restore } = useWorkList(props);
-  const { state, model, q, stack } = filters;
-  const query = new URLSearchParams({ includeModels: '1' });
+  const { search, setSearch, filter, reset, restore, changePage } = useWorkList(props);
+  const { state, model, q, page } = filters;
+  const query = new URLSearchParams({ includeModels: '1', page: String(page) });
   if (q.trim()) query.set('q', q.trim());
   if (state) query.set('state', state);
   if (model) query.set('model', model);
-  if (stack.length) query.set('cursor', stack.at(-1)!);
-  const { data, previous, error } = useData<{ items: Job[]; models?: string[]; nextCursor?: string }>(bureau, '/jobs?' + query, revision);
+  const { data, previous, error } = useData<{ items: Job[]; models?: string[]; pages: number }>(bureau, '/jobs?' + query, revision);
   const models = (data ?? previous)?.models ?? (model ? [model] : []);
   const act: Action = (job, op, success, reason) => run(async () => {
     const path = (op === 'retry' || op === 'recall' ? '/admin' : '') + '/jobs/' + job.jobId + '/' + op;
@@ -350,7 +346,7 @@ export function Jobs(props: ListProps<typeof initialJobFilters>) {
           <option value="failed">조사 실패</option><option value="delivered">납품 완료</option>
           <option value="cancelled">취소</option>
         </select>
-        <button disabled={busy || !(state || model || search || stack.length)} onClick={() => reset(initialJobFilters)}>
+        <button disabled={busy || !(state || model || search || page > 1)} onClick={() => reset(initialJobFilters)}>
           <AppIcon name="refresh" size={16} />초기화
         </button>
       </div>
@@ -360,6 +356,6 @@ export function Jobs(props: ListProps<typeof initialJobFilters>) {
           <JobItem key={job.jobId} job={job} go={go} admin={actor.role === 'admin'} act={act} />)}</WorkList>
         : <Empty>{state || model || q ? '조건에 맞는 작업이 없습니다.' : '검색 작업이 없습니다.'}</Empty>}
     </div>
-    {data && <Pager stack={stack} update={stack => { setFilters({ ...filters, stack }); window.scrollTo(0, 0); }} next={data.nextCursor} />}
+    {data && <Pager label="AI 검색" page={page} pages={data.pages} onChange={changePage} />}
   </>;
 }

@@ -6,7 +6,7 @@ import { maxBureauLimit, maxExaminerLimit, pausedMessage, requestAvailability, t
 import { lookupApplication, lookupByteLimit } from './kipris';
 import { assessmentSummaries } from './assessments';
 import { evaluationSummary, ratingJoins, ratingTotals, type RatingTotals, type RequestEvaluation } from './request-evaluation';
-import { defaultPolicy, jobSelect, jobView, notFound, pageSize, type Body, type Ctx, type JobRow, type Policy } from './store';
+import { defaultPolicy, jobSelect, jobView, listPagination, notFound, type Body, type Ctx, type JobRow, type Policy } from './store';
 
 type Snapshot = Awaited<ReturnType<typeof lookupApplication>>;
 type RequestRow = {
@@ -125,7 +125,7 @@ export async function createRequest(c:Ctx) {
 }
 
 // The tab totals use the same owner/demo scope as the list and ignore the page cursor.
-async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string, size:number) {
+async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string, size:number, offset:number) {
   const q = value(c.query.get('q'), 120, true);
   const number = q.replace(/[\s-]/g, '');
   const month = c.query.get('month') || '';
@@ -159,8 +159,9 @@ async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string
       r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label
     FROM grouped g JOIN portal_requests r ON r.id=g.id
     WHERE g.matches AND (?='' OR g.month=?) AND (?='' OR g.status=?) AND (?='' OR g.created||g.id < ?)
-    ORDER BY g.created DESC,g.id DESC LIMIT ?`,...bindings,month,month,status,status,cursor,cursor,size+1);
-  return {rows,counts,months:[...new Set(totals.map(row => row.month))]};
+    ORDER BY g.created DESC,g.id DESC LIMIT ? OFFSET ?`,...bindings,month,month,status,status,cursor,cursor,size+1,offset);
+  const total = status ? counts[status as keyof typeof counts] : counts.all;
+  return {rows,counts,total,months:[...new Set(totals.map(row => row.month))]};
 }
 
 // Only read ratings for completed requests on the owner's authorized page.
@@ -175,15 +176,15 @@ async function requestEvaluations(c:Ctx, ids:string[]) {
 }
 
 export async function requests(c:Ctx, requestId?:string) {
-  const size = pageSize(c), cursor = c.query.get('cursor') || '';
+  const {size,cursor,numbered,offset} = listPagination(c);
   const access = c.demo ? 'bureau=?' : c.includeDemo ? '((owner=? AND bureau=?) OR bureau=?)' : 'owner=? AND bureau=?';
   const scope = requestId ? access : access + ' AND cancelled IS NULL';
   const args = c.demo ? [c.bureau] : [c.actor.id, c.bureau, ...(c.includeDemo ? [c.demoBureau] : [])];
-  const overview = !requestId && c.query.get('overview') === '1' ? await requestOverview(c,scope,args,cursor,size) : null;
+  const overview = !requestId && c.query.get('overview') === '1' ? await requestOverview(c,scope,args,cursor,size,offset) : null;
   const rows = overview?.rows ?? await c.all<RequestRow>(`SELECT id,number,title,created,claim_id,bureau,division,reference_date,notes,cancelled,
     cpc,json_extract(claims,'$.versionLabel') AS version_label
     FROM portal_requests WHERE ${scope} AND (?='' OR id=?) AND (?='' OR created||id < ?)
-    ORDER BY created DESC,id DESC LIMIT ?`,...args,requestId||'',requestId||'',cursor,cursor,size+1);
+    ORDER BY created DESC,id DESC LIMIT ? OFFSET ?`,...args,requestId||'',requestId||'',cursor,cursor,size+1,requestId ? 0 : offset);
   if (requestId && !rows.length) throw notFound();
   const page = rows.slice(0,size);
   const jobs = page.length ? await c.all<JobRow>(jobSelect({metadataOnly:true}) + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
@@ -200,7 +201,14 @@ export async function requests(c:Ctx, requestId?:string) {
     assessments:summaries?.get(item.requestId), evaluation:evaluations.get(item.requestId) }));
   if (requestId) return items[0];
   const nextCursor = rows.length>size ? page[size-1].created + page[size-1].id : undefined;
-  const list = {items,nextCursor,...(overview && {counts:overview.counts,months:overview.months})};
+  let pages: number | undefined;
+  if (numbered) {
+    const total = overview?.total ?? (await c.first<{n:number}>(
+      `SELECT COUNT(*) AS n FROM portal_requests WHERE ${scope}`,...args))!.n;
+    pages = Math.ceil(total/size);
+  }
+  const list = {items,nextCursor,pages,
+    ...(overview && {counts:overview.counts,months:overview.months})};
   if (c.demo && !overview) return list;
   return {...list,...await requestQuota(c)};
 }

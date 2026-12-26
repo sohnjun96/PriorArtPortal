@@ -1,6 +1,6 @@
 import { managedBureaus } from '@/app/lib/bureaus';
 import type { Actor } from './auth';
-import { PortalError, conflict, digest, id, iso, required, value } from './common';
+import { PortalError, conflict, digest, id, integer, iso, required, value } from './common';
 import { activePrompt, koreaDate, type ModelPrompt } from './prompts';
 import type { IntakePolicy } from './quota';
 
@@ -151,8 +151,12 @@ export async function getJob(c:Ctx, jobId:string) {
   if (!row) throw notFound();
   return row;
 }
-export function pageSize(c:Ctx) {
+export function listPagination(c:Ctx) {
   const limit = Number(c.query.get('limit') ?? 30);
   required(Number.isInteger(limit) && limit >= 1 && limit <= 80,'목록 크기는 1~80으로 지정해 주세요.');
-  return limit;
+  const cursor = c.query.get('cursor') || '';
+  const numbered = c.query.has('page');
+  required(!numbered || !cursor, '페이지 번호와 커서는 함께 사용할 수 없습니다.');
+  const page = numbered ? integer(Number(c.query.get('page')), 1, 1_000_000) : 1;
+  return {size:limit,cursor,numbered,offset:(page-1)*limit};
 }

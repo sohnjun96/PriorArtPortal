@@ -3,6 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import type { AdminCase, AdminReference, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
 import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalContext, problem, RequestEvaluationCells, ScopePicker, Status, useData, usePortal } from './common';
 import { ReportDocument } from './report-reader';
+import { Pager } from './pager';
 import { Utilization, UtilizationSummary } from './utilization';
 import type { Evaluation, Result } from './types';
 
@@ -275,11 +276,8 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
           ? <button className="pp-small" onClick={() => setPage(1)}>첫 페이지로 돌아가기</button>
           : '조회 결과가 없습니다.'}</Empty>
       : <RecordTable section={section} items={data.items} select={select} open={open} />}
-    {data && data.pages > 1 && <nav className="pp-row pp-pager pp-record-pages" aria-label={names[section] + ' 페이지'}>
-      <button className="pp-small" disabled={page === 1} onClick={() => setPage(page - 1)}>이전</button>
-      {page} / {data.pages}
-      <button className="pp-small" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>다음</button>
-    </nav>}
+    {data && data.pages > 1 && <Pager label={names[section]} page={page} pages={data.pages}
+      onChange={next => { setPage(next); window.scrollTo(0, 0); }} />}
     {draft && <RecordDialog size="filters" title="상세 필터" close={() => setDraft(undefined)}>
       <form onSubmit={e => { e.preventDefault(); apply(draft); setDraft(undefined); }}>
         <div className="pp-record-options">

@@ -8,6 +8,7 @@ import { applicationTable, breakdowns, percent, performanceTable, reportTables, 
 import type { Actor, Go } from './types';
 import { useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
+import { detailPages, Pager } from './pager';
 import { Charts, Overview } from './statistics-charts';
 
 function Metrics({ stats: s }: { stats: Progress }) {
@@ -83,15 +84,12 @@ function Grid({ table, sortable = true }: { table: Table; sortable?: boolean }) 
 const applicationPath = (filter: string, page: number) =>
   '/stats/monthly?' + (filter && filter + '&') + 'detail=applications&page=' + page;
 
-function ApplicationDetails({ filter, all }: { filter: string; all: boolean }) {
+function ApplicationDetails({ filter, all, total }: { filter: string; all: boolean; total: number }) {
   const { dataPrefix } = usePortal();
   const [page, setPage] = useState(1);
   return <Data<Applications> path={dataPrefix + applicationPath(filter, page)}>{result => <>
     <Grid table={applicationTable(result.items, { all })} sortable={page === 1 && !result.hasMore} />
-    {(result.hasMore || page > 1) && <div className="pp-row pp-pager">
-      <button disabled={page === 1} onClick={() => setPage(page - 1)}>이전</button>{page}
-      <button disabled={!result.hasMore} onClick={() => setPage(page + 1)}>다음</button>
-    </div>}
+    <Pager label="출원별 내역" page={page} pages={detailPages(total, result)} onChange={setPage} />
   </>}</Data>;
 }
 
@@ -175,7 +173,7 @@ function Report({ stats: s, filter, all, choices, changeView, batch, chart, chan
       </>}
       {expanded && active === 'applications' && <>
         <h2 className="pp-stat-print">출원별 AI 문헌 평가</h2>
-        <ApplicationDetails key={filter} filter={filter} all={all} />
+        <ApplicationDetails key={filter} filter={filter} all={all} total={s.jobs} />
       </>}
       {assessed && (active !== 'quality' || view !== 'performance') && <div className="pp-stat-print">
         <h2>{tables.performance.name}</h2>

@@ -1,9 +1,10 @@
 import { useId, useState } from 'react';
 import type { NoticeCases } from '@/app/lib/portal/notice-stats';
 import { call, Data, modelText, numberText, usePortal } from './common';
+import { detailPages, Pager } from './pager';
 import { unknownBasis, type Row, type Stats, type Table } from './statistics-report';
 
-type Selection = {model:string; reason:'unresolved'|'basis'};
+type Selection = {model:string; reason:'unresolved'|'basis'; total:number};
 
 function Cases({selection,filter,close}:{selection:Selection;filter:string;close:()=>void}) {
   const {bureau,dataPrefix,busy,run,refresh}=usePortal();
@@ -42,11 +43,7 @@ function Cases({selection,filter,close}:{selection:Selection;filter:string;close
             </button>}
         </div>
       </li>)}</ul> : <p>현재 조건에 해당하는 건이 없습니다.</p>}
-      {(page>1 || result.hasMore) && <div className="pp-row pp-pager">
-        <button type="button" disabled={page===1} onClick={()=>setPage(page-1)}>이전</button>
-        {page}
-        <button type="button" disabled={!result.hasMore} onClick={()=>setPage(page+1)}>다음</button>
-      </div>}
+      <Pager label={label} page={page} pages={detailPages(selection.total,result)} onChange={setPage} />
     </>}</Data>
   </section>;
 }
@@ -66,7 +63,7 @@ export function NoticeTable({table,stats,filter}:{
       const description=reason==='basis' ? '전부활용 세부 '+label : '미판정 사유 ' + counts.unresolved + '건';
       return <button className="pp-case-link" type="button" aria-label={values[0]+' '+description}
         aria-expanded={expanded} aria-controls={region}
-        onClick={()=>setSelection(expanded ? undefined : {model,reason})}>{label}</button>;
+        onClick={()=>setSelection(expanded ? undefined : {model,reason,total:reason==='basis' ? unknown : counts.unresolved})}>{label}</button>;
     }
     return <tr key={model}>
       <th scope="row">{values[0]}</th>
