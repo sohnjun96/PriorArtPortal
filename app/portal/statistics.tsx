@@ -103,16 +103,12 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
   </details>;
 }
 
-function CountingRules({ section }: { section?: Section }) {
+function CountingRules() {
   return <details className="pp-stat-guide">
     <summary><AppIcon name="info-circle" size={17} />집계 기준<span className="pp-chevron" aria-hidden="true" /></summary>
     <dl>
-      {section !== 'notices' && <>
-        <dt>의뢰·납품·평가</dt><dd>출원번호별로 한 번씩 셉니다. 배정된 모든 AI의 납품 또는 평가가 끝나야 각각 완료로 집계합니다.</dd>
-        {section && <><dt>납품률·평가율</dt><dd>납품률은 의뢰 중 납품 완료 비율, 평가율은 납품 완료 중 평가 완료 비율입니다.</dd></>}
-        <dt>인용률·품질점수</dt><dd>인용 여부가 확정된 문헌 중 인용한 비율과 평가 문헌의 평균 점수(5점 만점)입니다.</dd>
-        {section === 'cpc' && <><dt>CPC</dt><dd>앞 네 자리가 같은 코드는 한 번만 셉니다. 여러 분류에 속하는 출원도 전체에서는 한 건입니다.</dd></>}
-      </>}
+      <dt>의뢰·납품·평가</dt><dd>출원번호별로 한 번씩 셉니다. 배정된 모든 AI의 납품 또는 평가가 끝나야 각각 완료로 집계합니다.</dd>
+      <dt>인용률·품질점수</dt><dd>인용 여부가 확정된 문헌 중 인용한 비율과 평가 문헌의 평균 점수(5점 만점)입니다.</dd>
       <dt>활용률</dt><dd>의뢰 후 첫 통지 기준으로 전부활용·일부활용·미활용 건수를 합쳐 각 비율을 계산합니다.</dd>
       <dt>착수·주인용발명</dt><dd>착수에는 미판정 건이, 주인용발명에는 신규성 부정 건이 포함됩니다.</dd>
     </dl>
@@ -265,7 +261,7 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       : <>
         <Overview stats={data} />
         <Charts stats={data} all={showAll} busy={busy} controls={{ view: chart, changeView: setChart, openBureau }} />
+        <CountingRules />
       </>}
-    {!!data?.requests && <CountingRules section={detailed ? active : undefined} />}
   </div>;
 }
