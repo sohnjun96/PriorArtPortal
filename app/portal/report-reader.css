@@ -68,6 +68,7 @@
 .pp :is(.pp-reader-overall,.pp-reader-paper) .notice-markdown > p > strong:first-child { color: var(--pp-blue); }
 .pp :is(.pp-reader-overall,.pp-reader-paper) .notice-markdown table { table-layout: auto; background: white; }
 .pp :is(.pp-reader-overall,.pp-reader-paper) .notice-markdown :is(th,td) { min-width: 64px; }
+.pp :is(.pp-reader-overall,.pp-reader-paper) .notice-markdown :is(th,td):not(:first-child) { border-left: 1px solid var(--ev-line, #cdd1d5); }
 .pp :is(.pp-reader-overall,.pp-reader-paper) .notice-markdown th { background: var(--pp-head); color: var(--pp-text); }
 .pp .pp-reader-facts { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px 12px; }
 .pp .pp-reader-facts dt { color: var(--pp-blue); font-size: 15px; font-weight: 600; line-height: 27px; }
