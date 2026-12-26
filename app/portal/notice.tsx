@@ -6,8 +6,8 @@ import { AdminDialog } from './admin-dialog';
 import { call, timeText, useData, usePortal } from './common';
 import './notice.css';
 
-function NoticeEditor({ notice, close }: { notice: PortalNotice; close: () => void }) {
-  const { bureau, busy } = usePortal();
+export function NoticeEditor({ bureau, notice, close }: { bureau: string; notice: PortalNotice; close: () => void }) {
+  const { busy } = usePortal();
   const [draft, setDraft] = useState(notice.markdown);
   const content = draft.trim();
   const changed = content !== notice.markdown;
@@ -33,28 +33,20 @@ function NoticeEditor({ notice, close }: { notice: PortalNotice; close: () => vo
   </AdminDialog>;
 }
 
-export function NoticePanel({ manage = false }: { manage?: boolean }) {
+export function NoticePanel() {
   const { bureau, busy, revision, refresh } = usePortal();
   const { data, error } = useData<PortalNotice>(bureau, '/notice', revision);
-  const [editing, edit] = useState(false);
   if (error) return <div className="pp-hint pp-alert" role="alert">
     공지사항을 불러오지 못했습니다. <button disabled={busy} onClick={refresh}>다시 시도</button>
   </div>;
-  if (!data || (!manage && !data.markdown)) return null;
+  if (!data?.markdown) return null;
   return <section className="pp-card pp-notice" aria-labelledby="pp-notice-title">
     <header className="pp-head">
       <div className="pp-row">
         <h2 id="pp-notice-title"><AppIcon name="notification" size={22} />{bureau} 공지사항</h2>
-        {manage && <span className="pp-admin-badge" data-role={data.markdown ? 'active' : 'inactive'}>
-          {data.markdown ? '게시 중' : '미게시'}
-        </span>}
-        {data.markdown && data.updatedAt && <small><time dateTime={data.updatedAt}>{timeText(data.updatedAt)} 수정</time></small>}
+        {data.updatedAt && <small><time dateTime={data.updatedAt}>{timeText(data.updatedAt)} 수정</time></small>}
       </div>
-      {manage && <button className="pp-small" disabled={busy} aria-haspopup="dialog" onClick={() => edit(true)}>
-        {data.markdown ? '공지 수정' : '공지 작성'}
-      </button>}
     </header>
-    {data.markdown && <NoticeMarkdown markdown={data.markdown} />}
-    {editing && <NoticeEditor notice={data} close={() => edit(false)} />}
+    <NoticeMarkdown markdown={data.markdown} />
   </section>;
 }

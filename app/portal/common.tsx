@@ -78,11 +78,11 @@ export function Heading({ title, info, children }: { title: string; info?: strin
   return <div className="pp-head"><div><h1>{title}</h1>{info && <p>{info}</p>}</div>{children}</div>;
 }
 
-export function BureauPicker({ label = '심사국', all, onChange }: {
-  label?: string; all?: boolean; onChange?: (all: boolean) => void;
+export function BureauPicker({ label = '심사국', all, onChange, showSingle }: {
+  label?: string; all?: boolean; onChange?: (all: boolean) => void; showSingle?: boolean;
 }) {
   const { bureau, bureaus, selectBureau, busy } = usePortal();
-  if (bureaus.length < 2) return null;
+  if (bureaus.length < 2 && !showSingle) return null;
   return <select aria-label={label} value={all ? '' : bureau} disabled={busy} onChange={event => {
     const name = event.target.value;
     if (name) selectBureau(name);

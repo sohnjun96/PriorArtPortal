@@ -3,11 +3,8 @@ import AppIcon from '@/app/components/app-icon';
 import type { Policy } from '@/app/lib/portal/store';
 import { AdminDialog } from './admin-dialog';
 import { Examiners } from './admin-examiners';
-import { IntakeOverview, Limits } from './intake';
-import { NoticePanel } from './notice';
 import { BureauPicker, call, Heading, modelText, problem, useData, usePortal } from './common';
 import { PromptVersions } from './prompt-versions';
-import type { Progress } from './statistics-report';
 import type { Actor } from './types';
 
 const sections = { examiners: '심사관 관리', models: 'AI 모델과 프롬프트' } as const;
@@ -105,7 +102,7 @@ function Models(props: PolicyProps) {
   </section>;
 }
 
-function PolicyPanel({ target, section, used }: { target: string; section: 'models' | 'admin'; used?: number }) {
+function PolicyPanel({ target }: { target: string }) {
   const { revision, refresh } = usePortal();
   const [filter, setFilter] = useState('');
   const path = '/admin/bureaus/' + encodeURIComponent(target) + '/policy';
@@ -113,27 +110,10 @@ function PolicyPanel({ target, section, used }: { target: string; section: 'mode
   if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>;
   if (!data) return <div className="pp-wait" role="status">불러오는 중</div>;
   const save = (next: Policy) => call<Policy>(target, path, 'PUT', next);
-  if (section !== 'models') return <Limits policy={data} target={target} used={used} />;
   return <>
     <Models policy={data} target={target} save={save} />
     <PromptVersions policy={data} target={target} filter={filter} setFilter={setFilter}
       save={prompts => call(target, path, 'PUT', { version: data.version, prompts })} />
-  </>;
-}
-
-export function OperationControls({ actor }: { actor: Actor }) {
-  const { bureau: target, bureaus, revision } = usePortal();
-  const admin = actor.role === 'admin';
-  const summary = useData<Progress>(target, admin ? '' : '/stats/monthly?summary=1', revision);
-  return <>
-    <div className="pp-head">
-      <p>접수 한도는 전체 기간의 의뢰 건수 기준입니다.</p>
-      {bureaus.length > 1 && <label className="pp-row">{admin ? '공지 심사국' : '적용 심사국'}
-        <BureauPicker label={admin ? '공지 심사국' : '적용 심사국'} />
-      </label>}
-    </div>
-    {admin ? <IntakeOverview /> : <PolicyPanel section="admin" target={target} used={summary.data?.requests} />}
-    <NoticePanel manage />
   </>;
 }
 
@@ -150,6 +130,6 @@ export function Administration({ actor, section }: { actor: Actor; section: Sect
     </Heading>
     {section === 'examiners'
       ? <Examiners actor={actor} />
-      : <PolicyPanel section="models" target={target} />}
+      : <PolicyPanel target={target} />}
   </>;
 }

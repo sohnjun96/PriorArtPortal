@@ -228,16 +228,21 @@ export async function cancelRequest(c:Ctx, requestId:string) {
 }
 
 export async function bureauIntake(c:Ctx):Promise<{items:BureauIntake[]}> {
-  c.allow(c.admin && c.manager);
+  const current = c.query.get('scope') === 'current';
+  c.allow(c.manager && (current || c.admin));
+  const bureaus = current ? [c.bureau] : managedBureaus(c.actor);
   const defaults = defaultPolicy();
-  // Start with the authorized bureaus so empty workspaces are included without loading prompt content.
-  const rows = await c.all<Omit<BureauIntake,'requestsPaused'> & {requestsPaused:number}>(`SELECT b.value AS bureau,
+  // Include empty bureaus and keep both prompt and notice bodies out of the overview.
+  type Row = Omit<BureauIntake,'requestsPaused'|'noticePublished'> & {requestsPaused:number; noticePublished:number};
+  const rows = await c.all<Row>(`SELECT b.value AS bureau,
     coalesce(json_extract(p.policy,'$.limit'),?) AS "limit", json_extract(p.policy,'$.bureauLimit') AS bureauLimit,
     coalesce(json_extract(p.policy,'$.requestsPaused'),?) AS requestsPaused, coalesce(p.version,?) AS version,
+    coalesce(n.markdown <> '',0) AS noticePublished,
     (SELECT count(*) FROM portal_requests r WHERE r.bureau=b.value AND r.cancelled IS NULL) AS bureauUsed
-    FROM json_each(?) b LEFT JOIN portal_policies p ON p.bureau=b.value ORDER BY b.key`,
-    defaults.limit, Number(defaults.requestsPaused), defaults.version, JSON.stringify(managedBureaus(c.actor)));
-  return {items:rows.map(row => ({...row, requestsPaused:!!row.requestsPaused}))};
+    FROM json_each(?) b LEFT JOIN portal_policies p ON p.bureau=b.value
+    LEFT JOIN portal_notices n ON n.bureau=b.value ORDER BY b.key`,
+    defaults.limit, Number(defaults.requestsPaused), defaults.version, JSON.stringify(bureaus));
+  return {items:rows.map(row => ({...row, requestsPaused:!!row.requestsPaused, noticePublished:!!row.noticePublished}))};
 }
 
 function updateCatalog(next:Policy, body:Body) {

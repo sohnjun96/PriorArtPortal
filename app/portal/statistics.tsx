@@ -5,7 +5,7 @@ import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
 import { bureauLabel, detailTables, exportTables, percent, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
-import { OperationControls } from './administration';
+import { OperationControls } from './intake';
 import type { Actor } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
@@ -103,18 +103,6 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
   </details>;
 }
 
-function CountingRules() {
-  return <details className="pp-stat-guide">
-    <summary><AppIcon name="info-circle" size={17} />집계 기준<span className="pp-chevron" aria-hidden="true" /></summary>
-    <dl>
-      <dt>의뢰·납품·평가</dt><dd>출원번호별로 한 번씩 셉니다. 배정된 모든 AI의 납품 또는 평가가 끝나야 각각 완료로 집계합니다.</dd>
-      <dt>인용률·품질점수</dt><dd>인용 여부가 확정된 문헌 중 인용한 비율과 평가 문헌의 평균 점수(5점 만점)입니다.</dd>
-      <dt>활용률</dt><dd>의뢰 후 첫 통지 기준으로 전부활용·일부활용·미활용 건수를 합쳐 각 비율을 계산합니다.</dd>
-      <dt>착수·주인용발명</dt><dd>착수에는 미판정 건이, 주인용발명에는 신규성 부정 건이 포함됩니다.</dd>
-    </dl>
-  </details>;
-}
-
 function Details({ stats, all, active, batch, filter, openModels }: {
   stats: Stats; all: boolean; active: Section; batch: ReturnType<typeof useNoticeBatch>; filter: string; openModels: OpenModels;
 }) {
@@ -174,6 +162,8 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   const scope = [drillBureau ? bureauLabel(drillBureau) : all ? '전체 심사국' : bureau, !drillBureau && admin && '데모 포함', month || '전체 기간', division, cpc4 && 'CPC ' + cpc4, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
   const showAll = !!all && !drillBureau;
+  const target = drillBureau ?? bureau;
+  const canManage = !detailed && bureaus.includes(target);
   function selectSection(next: Section) {
     if (detail) setFilters(detail.parent);
     setView(next);
@@ -205,7 +195,7 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   return <div className="pp-stat" ref={top}>
     <Heading title={detailed ? '상세 통계' : '운영 현황'}>
       <div className="pp-row pp-stat-actions">
-        {!detailed && <button type="button" className="pp-small" disabled={busy}
+        {canManage && <button type="button" className="pp-small" disabled={busy}
           aria-expanded={manage} aria-controls="stat-management" onClick={() => setManage(!manage)}>
           의뢰·공지 관리<span className="pp-chevron" aria-hidden="true" />
         </button>}
@@ -223,9 +213,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
         </button>
       </div>
     </Heading>
-    {!detailed && <section id="stat-management" className="pp-operation" hidden={!manage} aria-label="의뢰 접수와 공지 관리">
-      {manage && <OperationControls key={bureau} actor={actor} />}
-    </section>}
     <strong className="pp-stat-print">{scope}{detailed && ' · ' + sections[active]}</strong>
     {drill && <div className="pp-stat-drill">
       <button type="button" className="pp-small" disabled={busy} onClick={backToBureaus} aria-label="심사국별 통계로 돌아가기">
@@ -235,6 +222,9 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
     </div>}
     <StatisticsFilters admin={admin} filters={filters} setFilters={change} reset={reset}
       drillBureau={drillBureau} pinnedDivision={pinnedDivision} cpc4={cpc4} />
+    {canManage && <section id="stat-management" className="pp-operation" hidden={!manage} aria-label="의뢰·공지 관리">
+      {manage && <OperationControls bureau={target} all={showAll} />}
+    </section>}
     {detailed && <div className="pp-stat-panel pp-stat-detail">
       <header>
         <div className="pp-stat-tabs" role="group" aria-label="상세 통계 기준">
@@ -261,7 +251,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       : <>
         <Overview stats={data} />
         <Charts stats={data} all={showAll} busy={busy} controls={{ view: chart, changeView: setChart, openBureau }} />
-        <CountingRules />
       </>}
   </div>;
 }

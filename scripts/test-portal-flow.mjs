@@ -127,12 +127,17 @@ async function checkNotices(pc) {
   assert.equal(posted.markdown, draft.markdown);
   assert.ok(Number.isFinite(Date.parse(posted.updatedAt)));
   assert.deepEqual(await examiner('/notice'), posted);
+  const published = await admin('/admin/intake');
+  assert.equal(published.items[0].noticePublished, true);
+  assert.ok(!('markdown' in published.items[0]));
+  for (const api of [admin, frontier]) assert.deepEqual(await api('/admin/intake?scope=current'), published);
   await admin('/notice', 'PUT', draft, 409);
   const edited = await admin('/notice', 'PUT', { version: posted.version, markdown: '수정 공지' });
   assert.equal((await examiner('/notice')).markdown, '수정 공지');
   const removed = await frontier('/notice', 'PUT', { version: edited.version, markdown: '' });
   await admin('/notice', 'PUT', edited, 409);
   assert.equal((await examiner('/notice')).markdown, '');
+  assert.equal((await frontier('/admin/intake?scope=current')).items[0].noticePublished, false);
   if (original.markdown) await admin('/notice', 'PUT', { version: removed.version, markdown: original.markdown });
   console.log('Passed notice publication, editing, withdrawal, stale saves and role checks.');
 }
@@ -180,6 +185,7 @@ async function lookup(api = examiner, applicationNumber = randomNumber()) {
 async function checkModelPolicy(policy, previous, pc) {
   for (const api of [examiner, frontier, pc]) await api('/admin/intake', 'GET', undefined, 403);
   for (const api of [examiner, pc]) {
+    await api('/admin/intake?scope=current', 'GET', undefined, 403);
     await api(policyPath, 'GET', undefined, 403);
     await api(policyPath, 'PUT', policy, 403);
   }
@@ -249,7 +255,9 @@ async function checkLastSlot(limit) {
 
 async function intakeRow({ limit, bureauLimit, requestsPaused, version }, bureauUsed) {
   const overview = await admin('/admin/intake');
-  assert.deepEqual(overview, { items: [{ bureau, limit, bureauLimit, bureauUsed, requestsPaused, version }] });
+  const noticePublished = !!(await admin('/notice')).markdown;
+  assert.deepEqual(overview, { items: [{ bureau, limit, bureauLimit, bureauUsed, requestsPaused, version, noticePublished }] });
+  assert.deepEqual(await admin('/admin/intake?scope=current'), overview);
   return overview.items[0];
 }
 
