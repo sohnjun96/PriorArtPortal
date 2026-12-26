@@ -17,6 +17,36 @@
 .pp .pp-record-filters button.pp-record-reset {
   color: var(--pp-muted); border: 0; background: transparent; padding-inline: 5px; text-decoration: underline; text-underline-offset: 4px;
 }
+.pp .pp-record-filters button.pp-record-reset:disabled { color: var(--krds-gray-40); text-decoration: none; }
+.pp .pp-record-filters .pp-score-filter {
+  width: 144px; justify-content: space-between; white-space: nowrap; font-weight: 400;
+  border-color: var(--pp-field); border-radius: 8px;
+}
+.pp .pp-score-filter .pp-chevron { width: 14px; height: 14px; }
+.pp .pp-score-filter[data-active=true], .pp .pp-score-filter:has(+ :popover-open) {
+  color: var(--pp-blue); border-color: var(--pp-primary); background: var(--pp-light);
+}
+.pp .pp-score-filter:has(+ :popover-open) .pp-chevron { transform: rotate(180deg); }
+.pp .pp-score-options {
+  width: 186px; max-height: calc(100dvh - 24px); margin: auto; padding: 6px; overflow: auto; color: var(--pp-text);
+  background: white; border: 1px solid var(--pp-line); border-radius: 10px; box-shadow: 0 6px 20px #11213b24;
+}
+@supports (position-anchor: auto) {
+  .pp .pp-score-options {
+    position-anchor: auto; inset: anchor(bottom) anchor(right) auto auto; margin: 6px 0;
+    position-try-fallbacks: flip-block, --pp-score-center;
+  }
+  @position-try --pp-score-center { inset: 0; margin: auto; }
+}
+.pp .pp-score-options > div {
+  display: flex; align-items: center; justify-content: space-between; padding-left: 10px;
+  border-bottom: 1px solid var(--pp-line); font-size: 15px;
+}
+.pp .pp-score-options button { padding: 6px 10px; border: 0; background: transparent; color: var(--pp-blue); font-size: 14px; }
+.pp .pp-score-options button:disabled { color: var(--krds-gray-40); background: transparent; }
+.pp .pp-score-options .pp-check { min-height: 44px; padding: 10px; border-radius: 6px; font-size: 15px; }
+.pp .pp-score-options .pp-check:is(:hover,:focus-within) { background: var(--pp-light); }
+.pp .pp-score-options .pp-check:has(:checked) { color: var(--pp-blue); font-weight: 600; }
 .pp .pp-record-applied { gap: 6px; margin: -4px 0 14px; }
 .pp .pp-record-applied button {
   font-size: 14px; font-weight: 500; min-height: 32px; padding: 4px 9px; border-radius: 6px;
@@ -150,6 +180,7 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-filters[data-section=literature] { flex-wrap: wrap; }
   .pp .pp-record-filters[data-section=literature] .pp-record-search { flex-basis: 100%; margin-right: 0; }
   .pp .pp-record-filters[data-section=literature] select { flex: 1 1 auto; width: auto; }
+  .pp .pp-record-filters .pp-score-filter { flex: 1 1 112px; width: auto; }
 }
 @container (max-width: 815px) {
   .pp .pp-record-filters { flex-wrap: wrap; }
@@ -161,7 +192,7 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
 }
 @container (max-width: 710px) {
   .pp .pp-record-filters[data-section=literature] { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .pp .pp-record-filters[data-section=literature] :is(.pp-record-search,button[type=button]:last-child) { grid-column: 1/-1; }
+  .pp .pp-record-filters[data-section=literature] .pp-record-search { grid-column: 1/-1; }
   .pp .pp-record-filters[data-section=literature] select { width: 100%; }
 }
 @container (max-width: 610px) {

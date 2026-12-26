@@ -352,9 +352,13 @@ async function checkAdminRecords(admin) {
   await checkLiterature('citation=uncited',r=>r.cited===0);
   await checkLiterature('citation=undecided',r=>r.score!==null && r.cited===null);
   for (let score=1; score<=5; score++) await checkLiterature('score='+score,r=>r.score===score);
+  await checkLiterature('score=5,4',r=>r.score===5 || r.score===4);
+  await checkLiterature('score=1&score=4&score=1',r=>r.score===1 || r.score===4);
+  await checkLiterature('score=5,4,3,2,1',r=>r.score!==null);
+  await checkLiterature('score=5,3&citation=uncited',r=>[5,3].includes(r.score) && r.cited===0);
   await checkLiterature('citation=uncited&score=3&kind=patent',r=>r.cited===0 && r.score===3 && r.kind==='patent');
   await checkLiterature('citation=cited&score=1',()=>false);
-  for (const query of ['citation=waiting','score=0','score=6','score=3.5','score=bad']) {
+  for (const query of ['citation=waiting','score=0','score=6','score=3.5','score=bad','score=5,0','score=4,,2','score=3&score=6']) {
     await admin(references + '?' + query,'GET',undefined,400);
   }
   assert.equal((await admin(rootPath + '/literature?model=chatgpt&kind=patent')).total,10);

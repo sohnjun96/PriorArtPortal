@@ -114,11 +114,11 @@ export async function adminRecords(c:Ctx, literature:boolean) {
       required(condition, '인용 여부를 확인해 주세요.');
       filters.push(condition);
     }
-    const score = c.query.get('score');
-    if (score) {
-      required(/^[1-5]$/.test(score), '품질점수는 1~5점 중 선택해 주세요.');
-      filters.push('t.score=?');
-      args.push(score);
+    const scores = [...new Set(c.query.getAll('score').flatMap(value => value ? value.split(',') : []))];
+    if (scores.length) {
+      required(scores.every(score => /^[1-5]$/.test(score)), '품질점수는 1~5점 중 선택해 주세요.');
+      filters.push(`t.score IN (${scores.map(() => '?').join(',')})`);
+      args.push(...scores);
     }
     const rows = await c.all<AdminReference & {total:number}>(`SELECT ${common},j.id AS jobId,j.version,j.model,
       s.model_version AS modelVersion,s.method_version AS promptVersion,${author} AS author,

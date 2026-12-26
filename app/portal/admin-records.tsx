@@ -30,6 +30,34 @@ const citedText = (cited: number | boolean | null) => cited == null ? '미확정
 const owner = (item: RecordOwner) => [!item.demo && item.bureau, item.division, item.examiner].filter(Boolean).join(' · ');
 const dateText = (item: RecordOwner) => requestDate.format(new Date(item.requestedAt)).replace(/\. /g, '.').replace(/\.$/, '');
 
+const qualityScores = ['5','4','3','2','1'];
+function ScoreFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const id = useId();
+  const selected = value ? value.split(',') : [];
+  const label = selected.map(score => score + '점').join(', ');
+  function toggle(score: string, checked: boolean) {
+    const next = qualityScores.filter(item => item === score ? checked : selected.includes(item));
+    onChange(next.join(','));
+  }
+  return <>
+    <button type="button" className="pp-score-filter" popoverTarget={id} data-active={!!value}
+      aria-label={'품질점수 ' + (label || '전체')}>
+      {selected.length > 3 ? selected.join('·') + '점' : label || '품질점수 전체'}
+      <span className="pp-chevron" aria-hidden="true" />
+    </button>
+    <div id={id} popover="auto" className="pp-score-options" role="group" aria-label="품질점수">
+      <div>
+        <strong>품질점수</strong>
+        <button type="button" disabled={!value} onClick={() => onChange('')}>선택 해제</button>
+      </div>
+      {qualityScores.map(score => <label key={score} className="pp-check">
+        <input type="checkbox" checked={selected.includes(score)} onChange={e => toggle(score, e.target.checked)} />
+        {score}점
+      </label>)}
+    </div>
+  </>;
+}
+
 function RecordDialog({ title, children, close, back, size }: {
   title: ReactNode; children: ReactNode; close: () => void; back?: () => void; size: 'filters' | 'case' | 'report';
 }) {
@@ -203,6 +231,7 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
   const result = useData<RecordPage<AdminCase | AdminReference>>(bureau, root + '?' + params, revision);
   const data = result.data;
   const error = result.error || (!draft && options.error);
+  const hasFilters = Object.values(filters).some(Boolean);
   const active = (Object.keys(extra) as (keyof typeof extra)[]).filter(field => filters[field]);
 
   function apply(patch: Partial<typeof initial>) {
@@ -270,15 +299,12 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
           <option value="uncited">미인용</option>
           <option value="undecided">인용 미확정</option>
         </select>
-        <select aria-label="품질점수" value={filters.score} onChange={e => apply({score:e.target.value})}>
-          <option value="">품질점수 전체</option>
-          {[5,4,3,2,1].map(score => <option key={score} value={score}>{score}점</option>)}
-        </select>
+        <ScoreFilter value={filters.score} onChange={score => apply({score})} />
       </>}
       <button type="button" aria-haspopup="dialog" onClick={() => setDraft({
         division:filters.division, examiner:filters.examiner, model:filters.model, kind:filters.kind,
       })}>상세 필터</button>
-      {Object.values(filters).some(Boolean) && <button className="pp-record-reset" type="reset">초기화</button>}
+      {(literature || hasFilters) && <button className="pp-record-reset" type="reset" disabled={!hasFilters}>초기화</button>}
     </form>
     {!!active.length && <div className="pp-row pp-record-applied">
       {active.map(field => {
