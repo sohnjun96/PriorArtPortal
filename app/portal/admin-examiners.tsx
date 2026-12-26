@@ -108,27 +108,51 @@ function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
 
 type Position = { id: string; scrollTop: number };
 
-function Participation({ accounts, groups, admin }: { accounts: Account[]; groups: string[]; admin: boolean }) {
-  const { bureau } = usePortal();
-  const { counts, total } = participation(accounts, groups, admin ? 'bureau' : 'division');
-  return <section className="pp-admin-participation" aria-label={admin ? '심사국별 참여 인원' : '심사과별 참여 인원'}>
+function Participation({ accounts, groups, home, division, selectBureau, selectDivision }: {
+  accounts: Account[]; groups: string[]; home: string; division: string;
+  selectBureau?: (name: string) => void; selectDivision: (name: string) => void;
+}) {
+  const { busy } = usePortal();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { counts, total } = participation(accounts, groups, home ? 'division' : 'bureau');
+  const column = home ? '심사과' : '심사국';
+  function showBureau(name: string) {
+    selectBureau?.(name);
+    // The button that opened this level disappears when the table changes.
+    requestAnimationFrame(() => heading.current?.focus());
+  }
+  return <section className="pp-admin-participation">
     <header className="pp-head">
-      <h2><AppIcon name="users" size={21} />{admin ? '전체 심사국' : bureau} 참여 인원 <strong>{total.toLocaleString('ko-KR')}명</strong></h2>
-      <small>활성 계정 기준 · AI 프론티어 포함{admin && ' · 총괄 관리자 제외'}</small>
+      <div className="pp-row">
+        <h2 ref={heading} tabIndex={-1}><AppIcon name="users" size={21} />{home || '전체 심사국'} 참여 인원 <strong>{total.toLocaleString('ko-KR')}명</strong></h2>
+        {selectBureau && home && <button type="button" className="pp-small" disabled={busy} onClick={() => showBureau('')}>
+          <AppIcon name="arrow-left" size={16} />전체 심사국
+        </button>}
+      </div>
+      <small>활성 계정 기준 · AI 프론티어 포함{selectBureau && ' · 총괄 관리자 제외'}</small>
     </header>
-    <dl>{Array.from(counts, ([group, count]) =>
-      <div key={group}>
-        <dt>{group}</dt>
-        <dd>{count.toLocaleString('ko-KR')}명
-          <span aria-hidden="true" style={{ width: (total ? count / total * 100 : 0) + '%' }} />
-        </dd>
-      </div>)}
-    </dl>
+    <table aria-label={column + '별 참여 인원'}>
+      <thead><tr><th scope="col">{column}</th><th scope="col">참여 인원</th></tr></thead>
+      <tbody>{Array.from(counts, ([group, count]) => {
+        const selected = division === group;
+        const select = () => home ? selectDivision(selected ? '' : group) : showBureau(group);
+        return <tr key={group} onClick={busy ? undefined : select}>
+          <th scope="row">
+            <button type="button" disabled={busy} aria-pressed={home ? selected : undefined}>
+              {group}
+              {!home && <span aria-hidden="true" className="pp-chevron pp-chevron-right" />}
+              {selected && <span aria-hidden="true" className="pp-tick" />}
+            </button>
+          </th>
+          <td>{count.toLocaleString('ko-KR')}명</td>
+        </tr>;
+      })}</tbody>
+    </table>
   </section>;
 }
 
 function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
-  accounts: Account[]; orgs: Organization[]; actor: Actor; filter: { keyword: string; role: string; home: string; status: string };
+  accounts: Account[]; orgs: Organization[]; actor: Actor; filter: { keyword: string; role: string; division: string; status: string };
   remember: (value: Position) => void; takePosition: () => Position | null;
 }) {
   const { busy } = usePortal();
@@ -144,7 +168,7 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
   }, [takePosition]);
   const keyword = filter.keyword.trim().toLowerCase();
   const filtered = accounts.filter(user => (!filter.role || user.role === filter.role) &&
-    (!filter.home || (admin ? user.bureau : user.division) === filter.home) &&
+    (!filter.division || user.division === filter.division) &&
     (!filter.status || filter.status === (user.disabledAt ? 'disabled' : 'active')) &&
     [accountName(user), user.bureau, user.division].some(text => text.toLowerCase().includes(keyword)));
   return <>
@@ -209,22 +233,33 @@ export function Examiners({ actor }: { actor: Actor }) {
     return saved;
   }, []);
   const [keyword, setKeyword] = useState('');
-  const [home, setHome] = useState('');
+  const [selectedBureau, setSelectedBureau] = useState('');
+  const [division, setDivision] = useState('');
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
   if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={() => retry(n => n + 1)}>다시 시도</button></div>;
   if (!data) return <div className="pp-wait" role="status">불러오는 중</div>;
   const orgs = data.items;
-  const homes = admin ? orgs.map(org => org.bureau) : orgs.find(org => org.bureau === bureau)?.divisions ?? [];
+  const home = admin ? selectedBureau : bureau;
+  const bureaus = orgs.map(org => org.bureau);
+  const divisions = orgs.find(org => org.bureau === home)?.divisions ?? [];
+  function selectBureau(name: string) {
+    setSelectedBureau(name);
+    setDivision('');
+  }
   const visibleRole = (value: string) => admin || value !== 'admin';
   const filters = (
-    <div className="pp-admin-filters">
+    <div className="pp-admin-filters" data-drill={admin && !!home}>
       <input type="search" aria-label="심사관 검색" placeholder="이름·심사국·심사과 검색" value={keyword}
         onChange={e => setKeyword(e.target.value)} />
-      <select aria-label={admin ? '소속 심사국' : '소속 심사과'} value={home} onChange={e => setHome(e.target.value)}>
-        <option value="">{admin ? '전체 심사국' : '전체 심사과'}</option>
-        {homes.map(name => <option key={name}>{name}</option>)}
-      </select>
+      {admin && <select aria-label="소속 심사국" value={home} onChange={e => selectBureau(e.target.value)}>
+        <option value="">전체 심사국</option>
+        {bureaus.map(name => <option key={name}>{name}</option>)}
+      </select>}
+      {home && <select aria-label="소속 심사과" value={division} onChange={e => setDivision(e.target.value)}>
+        <option value="">전체 심사과</option>
+        {divisions.map(name => <option key={name}>{name}</option>)}
+      </select>}
       <select aria-label="권한 필터" value={role} onChange={e => setRole(e.target.value)}>
         <option value="">전체 권한</option>
         {Object.entries(roles).filter(([value]) => visibleRole(value))
@@ -237,11 +272,12 @@ export function Examiners({ actor }: { actor: Actor }) {
   );
   return <section className="pp-admin-panel" aria-label="심사관 관리">
     <Data<{ items: Account[] }> path="/admin/users?includeDisabled=1">{({ items }) => {
-      const accounts = admin ? items : items.filter(user => user.bureau === bureau && user.role !== 'admin');
+      const accounts = items.filter(user => visibleRole(user.role) && (!home || user.bureau === home));
       return <>
-        <Participation accounts={accounts} groups={homes} admin={admin} />
+        <Participation accounts={accounts} groups={home ? divisions : bureaus} home={home} division={division}
+          selectBureau={admin ? selectBureau : undefined} selectDivision={setDivision} />
         {filters}
-        <Directory accounts={accounts} orgs={orgs} actor={actor} filter={{ keyword, home, role, status }}
+        <Directory key={home + '/' + division} accounts={accounts} orgs={orgs} actor={actor} filter={{ keyword, division, role, status }}
           remember={value => { position.current = value; }} takePosition={takePosition} />
       </>;
     }}</Data>

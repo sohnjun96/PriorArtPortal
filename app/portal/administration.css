@@ -20,39 +20,49 @@
 }
 .pp .pp-admin-participation .pp-head { align-items: center; row-gap: 4px; }
 .pp .pp-admin-participation h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
+.pp .pp-admin-participation small { word-break: keep-all; }
 .pp .pp-admin-participation svg { color: var(--pp-blue); }
 .pp .pp-admin-participation strong { font-size: 23px; color: var(--pp-blue); white-space: nowrap; }
-.pp .pp-admin-participation dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
-  gap: 16px 28px;
-  margin: 16px 0 0;
+.pp .pp-admin-participation table {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 15px;
 }
-.pp .pp-admin-participation dl > div {
-  position: relative;
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  padding-bottom: 11px;
-  gap: 8px;
+.pp .pp-admin-participation :is(th, td) { padding: 0 16px; border-bottom: 1px solid var(--pp-soft); }
+.pp .pp-admin-participation thead th {
+  padding-block: 8px;
+  background: var(--pp-head);
+  color: var(--pp-muted);
+  font-size: 14px;
+  font-weight: 500;
 }
-.pp .pp-admin-participation dl > div:only-child { grid-column: 1 / -1; }
-.pp .pp-admin-participation dt { color: var(--pp-text); font-size: 15px; }
-.pp .pp-admin-participation dd { font-weight: 700; white-space: nowrap; }
-.pp .pp-admin-participation dl > div::before, .pp .pp-admin-participation dd span {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 5px;
-  background: var(--pp-soft);
-  border-radius: 4px;
+.pp .pp-admin-participation tr > :last-child { text-align: right; white-space: nowrap; }
+.pp .pp-admin-participation td { font-weight: 600; }
+.pp .pp-admin-participation tbody tr:has(button:enabled) { cursor: pointer; }
+.pp .pp-admin-participation tbody tr:is(:hover,:focus-within) { background: var(--pp-head); }
+.pp .pp-admin-participation tbody tr:has([aria-pressed=true]) { background: var(--pp-light); color: var(--pp-blue); }
+.pp .pp-admin-participation th button,
+.pp .pp-admin-participation th button:hover:enabled {
+  background: transparent;
+  border: 0;
+  margin-left: -7px;
+  padding: 6px 7px;
+  min-height: 40px;
+  text-align: left;
+  color: var(--pp-blue);
+  font-weight: 600;
 }
-.pp .pp-admin-participation dd span { background: var(--krds-primary-50); }
+.pp .pp-admin-participation th button:focus-visible { outline-offset: -2px; }
 .pp .pp-admin-filters {
   display: grid;
   grid-template-columns: minmax(190px, 1fr) minmax(124px, .44fr) minmax(148px, .44fr) minmax(114px, .4fr);
   padding: var(--pad) var(--pad) 0;
   gap: 12px;
+}
+.pp .pp-admin-filters[data-drill=true] {
+  grid-template-columns: minmax(190px, 1fr) minmax(116px, .44fr) minmax(178px, .68fr) minmax(148px, .5fr) minmax(114px, .4fr);
 }
 .pp .pp-admin-count { color: var(--pp-muted); padding: 16px var(--pad); font-size: 15px; }
 .pp .pp-admin-count b { color: var(--pp-blue); }
@@ -253,11 +263,14 @@ body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
 
 @container (max-width: 910px) {
   .pp .pp-admin-panel { --pad: 16px; }
+  .pp .pp-admin-filters[data-drill=true] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pp .pp-admin-filters[data-drill=true] input { grid-column: 1 / -1; }
   .pp .pp-admin-models { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .pp .pp-admin-directory :is(td,th) { padding-inline: 8px; font-size: 15px; }
 }
 @container (max-width: 740px) {
-  .pp .pp-admin-participation dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+  .pp .pp-admin-participation :is(th, td) { padding-inline: 10px; }
+  .pp .pp-admin-participation th button { min-height: 44px; }
   .pp .pp-admin-filters { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
   .pp .pp-admin-filters input { grid-column: 1 / -1; }
   .pp .pp-admin-filters select { padding-inline: 6px; font-size: 15px; }
@@ -282,6 +295,7 @@ body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
   .pp .pp-admin-desktop, .pp .pp-admin-directory td:has(.pp-admin-desktop) { display: none; }
 }
 @container (max-width: 610px) {
+  .pp .pp-admin-filters[data-drill=true] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pp .pp-admin-models { grid-template-columns: minmax(0,1fr); gap: 12px; }
   .pp .pp-admin-model button { padding: 14px 16px; }
   .pp .pp-admin-model strong { font-size: 20px; }
@@ -292,11 +306,8 @@ body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
 @container (max-width: 398px) {
   .pp .pp-admin-participation h2 { font-size: 16px; }
   .pp .pp-admin-participation strong { font-size: 20px; }
-  .pp .pp-admin-participation dl { gap: 12px; }
-  .pp .pp-admin-participation :is(dt,dd) { font-size: 14px; }
-  .pp .pp-admin-participation dl > div { gap: 4px; }
   .pp .pp-admin-filters { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .pp .pp-admin-filters select:last-child { grid-column: 1 / -1; }
+  .pp .pp-admin-filters select:nth-child(4):last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 540px) {
   .pp .pp-model-fields { grid-template-columns: minmax(0,1fr) 100px; gap: 8px; }
