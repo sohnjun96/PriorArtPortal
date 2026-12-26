@@ -96,36 +96,79 @@ async function exportReports(c:Ctx, saved:Saved, citations:StoredCitation[]) {
   return new Response(selected.map(item=>item.md).join('\n\n---\n\n'),{headers:{...headers,'Content-Type':'text/markdown; charset=utf-8'}});
 }
 
-async function evaluation(c:Ctx, row:JobRow, saved:Saved, citations:StoredCitation[]) {
-  c.allow(row.owner===c.actor.id || c.demo || (c.manager && c.method==='GET'));
-  if (c.method==='GET') {
-    const evaluation = await c.first<{comment:string;updated:string}>('SELECT comment,updated FROM portal_evaluations WHERE result_id=?', saved.id);
-    if (!evaluation) return {evaluation:null};
-    const ratings = await c.all<{citationId:string;rank:number;score:number;cited:number|null}>(
-      `SELECT c.id AS citationId,c.rank,r.score,r.cited FROM portal_citations c JOIN portal_ratings r ON r.citation_id=c.id
-       WHERE c.result_id=? ORDER BY c.rank`,saved.id);
-    return {evaluation:{...evaluation,resultVersionId:saved.id,ratings:ratings.map(item=>({...item,cited:item.cited==null?null:!!item.cited}))}};
-  }
-  if (c.body.resultVersionId!==saved.id||row.result_id!==saved.id) throw conflict('최신 납품본을 다시 열어 평가해 주세요.');
+async function readEvaluation(c:Ctx, resultId:string, includeDraft:boolean) {
+  // Read the submitted evaluation and its edit revision from the same snapshot.
+  const [scores, ratings, work] = await c.db.batch<Record<string,unknown>>([
+    c.sql('SELECT comment,updated FROM portal_evaluations WHERE result_id=?',resultId),
+    c.sql(`SELECT c.id AS citationId,c.rank,r.score,r.cited FROM portal_citations c JOIN portal_ratings r ON r.citation_id=c.id
+      WHERE c.result_id=? ORDER BY c.rank`,resultId),
+    ...(includeDraft ? [c.sql('SELECT revision,draft,memos FROM portal_evaluation_work WHERE result_id=?',resultId)] : []),
+  ]);
+  const saved = scores.results[0] as {comment:string;updated:string} | undefined;
+  const rows = ratings.results as {citationId:string;rank:number;score:number;cited:number|null}[];
+  const evaluation = saved ? {...saved,resultVersionId:resultId,
+    ratings:rows.map(item=>({...item,cited:item.cited==null?null:!!item.cited}))} : null;
+  if (!includeDraft) return {evaluation};
+  const input = work.results[0] as {revision:string;draft:string|null;memos:string} | undefined;
+  return {evaluation,revision:input?.revision ?? null,draft:input?.draft ? JSON.parse(input.draft) : null,
+    memos:input ? JSON.parse(input.memos) : {}};
+}
+
+async function evaluation(c:Ctx, row:JobRow, resultId:string) {
+  const draft = c.query.get('draft')==='1';
+  required(!c.query.has('draft') || draft,'임시 저장 여부를 확인해 주세요.');
+  c.allow(row.owner===c.actor.id || c.demo || (!draft && c.manager && c.method==='GET'));
+  if (c.method==='GET') return readEvaluation(c,resultId,draft);
+  if (c.body.resultVersionId!==resultId||row.result_id!==resultId) throw conflict('최신 납품본을 다시 열어 평가해 주세요.');
+  // A submitted evaluation already contains every citation in delivery order.
+  const submitted = draft && row.evaluated ? (await readEvaluation(c,resultId,false)).evaluation : null;
+  const citations = submitted?.ratings ?? await c.all<{citationId:string;rank:number}>(
+    'SELECT id AS citationId,rank FROM portal_citations WHERE result_id=? ORDER BY rank',resultId);
   const input = c.body.ratings;
   required(Array.isArray(input) && input.length===citations.length,'각 문헌의 평가를 입력해 주세요.');
+  const memos: Record<string,string> = {};
   const ratings = input.map((raw,i)=>{
     const item = object(raw);
-    required(item.citationId===citations[i].id && item.rank===citations[i].rank,'문헌별 평가 순서와 식별값을 확인해 주세요.');
+    const {citationId,rank} = citations[i];
+    required(item.citationId===citationId && item.rank===rank,'문헌별 평가 순서와 식별값을 확인해 주세요.');
     required(item.cited===null||typeof item.cited==='boolean','인용 여부를 확인해 주세요.');
-    return {citationId:citations[i].id,score:integer(item.score,1,5),cited:item.cited==null ? null : Number(item.cited)};
+    const memo = value(item.memo,2000,true);
+    if (memo) memos[citationId] = memo;
+    const score = draft && item.score===null ? null : integer(item.score,1,5);
+    return {citationId,rank,score,cited:item.cited};
   });
-  const updated = iso();
-  await c.commit([
-    c.sql(`INSERT INTO portal_evaluations (result_id,owner,comment,updated)
+  const comment = value(c.body.comment,6000,true);
+  // A private memo alone never reopens an already submitted evaluation.
+  const hasDraft = draft && (!submitted || submitted.comment!==comment || ratings.some((r,i)=>
+    r.score!==submitted.ratings[i].score || r.cited!==submitted.ratings[i].cited));
+  const revision = id();
+  const previous = c.body.revision;
+  const legacy = previous===undefined && !draft;
+  required(legacy || previous===null || typeof previous==='string','평가 저장 버전을 확인해 주세요.');
+  // Older submitters have no revision or memos. Preserve private notes and never overwrite a draft.
+  const condition = legacy ? 'NOT EXISTS (SELECT 1 FROM portal_evaluation_work WHERE result_id=? AND draft IS NOT NULL)'
+    : '(SELECT revision FROM portal_evaluation_work WHERE result_id=?) IS ?';
+  const statements = [
+    c.sql(`INSERT INTO portal_evaluation_work (result_id,revision,draft,memos)
       SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM portal_jobs WHERE id=? AND result_id=? AND state='delivered')
+      AND ${condition}
+      ON CONFLICT(result_id) DO UPDATE SET revision=excluded.revision,draft=excluded.draft,
+        memos=CASE WHEN ? THEN memos ELSE excluded.memos END`,
+      resultId,revision,hasDraft ? JSON.stringify({ratings,comment}) : null,JSON.stringify(memos),
+      row.id,resultId,resultId,...(legacy ? [] : [previous ?? null]),Number(legacy)),c.guard(),
+  ];
+  const updated = iso();
+  if (!draft) statements.push(
+    c.sql(`INSERT INTO portal_evaluations (result_id,owner,comment,updated)
+      VALUES(?,?,?,?)
       ON CONFLICT(result_id) DO UPDATE SET comment=excluded.comment,updated=excluded.updated`,
-      saved.id,row.owner,value(c.body.comment,6000,true),updated,row.id,saved.id),c.guard(),
+      resultId,row.owner,comment,updated),
     ...ratings.map(r=>c.sql(`INSERT INTO portal_ratings VALUES(?,?,?,?)
-      ON CONFLICT(citation_id) DO UPDATE SET score=excluded.score,cited=excluded.cited`,r.citationId,saved.id,r.score,r.cited)),
-    c.event(saved.id),
-  ]);
-  return {resultVersionId:saved.id,updated};
+      ON CONFLICT(citation_id) DO UPDATE SET score=excluded.score,cited=excluded.cited`,r.citationId,resultId,r.score,r.cited==null ? null : Number(r.cited))),
+    c.event(resultId),
+  );
+  await c.commit(statements,'다른 창에서 평가를 저장했거나 납품본이 변경되었습니다. 입력 내용을 복사한 뒤 결과를 다시 열어 주세요.');
+  return {resultVersionId:resultId,updated,revision,hasDraft};
 }
 
 export async function resultRoute(c:Ctx, resultId:string, part?:string) {
@@ -135,10 +178,15 @@ export async function resultRoute(c:Ctx, resultId:string, part?:string) {
   c.allow(c.staff || row.owner===c.actor.id);
   if (!row.result_id) throw notFound();
   const version = c.query.has('version') ? integer(Number(c.query.get('version')),1,row.version) : row.version;
+  if (part==='evaluation' && ['GET','PUT'].includes(c.method)) {
+    const id = version===row.version ? row.result_id : (await c.first<{id:string}>(
+      'SELECT id FROM portal_results WHERE job_id=? AND version=?',row.id,version))?.id;
+    if (!id) throw notFound();
+    return evaluation(c,row,id);
+  }
   const saved = await c.first<Saved>('SELECT * FROM portal_results WHERE job_id=? AND version=?',row.id,version);
   if (!saved) throw notFound();
   const citations = await c.all<StoredCitation>('SELECT * FROM portal_citations WHERE result_id=? ORDER BY rank',saved.id);
-  if (part==='evaluation' && ['GET','PUT'].includes(c.method)) return evaluation(c,row,saved,citations);
   if (c.method!=='GET') throw notFound();
   if (part==='download') return exportReports(c,saved,citations);
   if (part) throw notFound();

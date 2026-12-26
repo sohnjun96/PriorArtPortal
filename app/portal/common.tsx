@@ -50,6 +50,7 @@ export function useData<T>(bureau: string, path: string, revision = 0): { data?:
 }
 
 export type Run = (action: () => Promise<void>, success?: string, onError?: (message: string) => void) => void;
+export type FlushEvaluation = () => Promise<boolean>;
 export type DataScope = 'combined' | 'real' | 'demo';
 export type PortalState = {
   scope: DataScope; setScope: (scope: DataScope) => void;
@@ -57,6 +58,8 @@ export type PortalState = {
   dataPrefix: '' | '/admin/deliveries';
   bureau: string; busy: boolean; run: Run; refresh: () => void; revision: number;
   setDirty: (dirty: boolean) => void; discard: () => boolean;
+  trackEvaluation: (id: string, flush?: FlushEvaluation) => void;
+  flushEvaluations: () => Promise<boolean[]> | undefined;
 };
 export const PortalContext = createContext<PortalState | null>(null);
 export function usePortal() {

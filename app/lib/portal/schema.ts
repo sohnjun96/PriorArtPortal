@@ -106,10 +106,18 @@ export const PC_ASSIGNMENTS = [
   "CREATE INDEX IF NOT EXISTS portal_pc_open ON portal_jobs(state,request_id) WHERE state='queued' OR state='in_progress'",
 ];
 
+// Draft scores never enter the submitted ratings used by statistics and manager views.
+export const EVALUATION_WORK = [
+  `CREATE TABLE IF NOT EXISTS portal_evaluation_work (
+    result_id TEXT PRIMARY KEY REFERENCES portal_results(id) ON DELETE CASCADE,
+    revision TEXT NOT NULL, draft TEXT, memos TEXT NOT NULL
+  )`,
+];
+
 let initialized: Promise<void> | undefined;
 export async function initPortal(db: D1Database) {
   initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS, ...BUREAU_NOTICES, ...UTILIZATION_SCHEMA,
-    ...NOTICE_CHECKS, ...PC_ASSIGNMENTS].map(sql => db.prepare(sql)))
+    ...NOTICE_CHECKS, ...PC_ASSIGNMENTS, ...EVALUATION_WORK].map(sql => db.prepare(sql)))
     .then(() => undefined).catch(error => { initialized = undefined; throw error; });
   await initialized;
 }

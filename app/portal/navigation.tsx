@@ -36,7 +36,7 @@ function workMenu(canManage: boolean) {
 export default function Navigation({ actor, view, go, signOut }: {
   actor: Actor; view: View; go: Go; signOut: () => void;
 }) {
-  const { bureau, bureaus, busy, discard } = usePortal();
+  const { bureau, bureaus, busy, discard, flushEvaluations } = usePortal();
   const drawer = useRef<HTMLDialogElement>(null);
   const compact = useSyncExternalStore(watchWidth, isCompact, desktop);
   const [folded, setFolded] = useState(() => {
@@ -60,7 +60,13 @@ export default function Navigation({ actor, view, go, signOut }: {
   };
   const close = () => drawer.current?.close();
   const leave = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (busy || !discard()) event.preventDefault();
+    if (busy) return event.preventDefault();
+    const saving = flushEvaluations();
+    if (saving) {
+      event.preventDefault();
+      const href = event.currentTarget.href;
+      void saving.then(() => { if (discard()) window.location.assign(href); });
+    } else if (!discard()) event.preventDefault();
     else close();
   };
   const items = workMenu(bureaus.length > 0);

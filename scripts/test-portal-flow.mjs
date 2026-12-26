@@ -40,8 +40,8 @@ async function verifyPageStyles() {
   for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown',
     'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog', 'pp-notice',
     'pp-stat-metrics', 'pp-performance-chart', 'pp-notice-overview', 'pp-notice-table',
-    'pp-api', 'pp-report-picker', 'pp-report-cover',
-    'pp-reader-stage', 'pp-reader-layout', 'pp-reader-choice', 'pp-reader-inspector', 'pp-reader-copy',
+    'pp-api', 'pp-reader-stage', 'pp-reader-layout', 'pp-reader-choice', 'pp-reader-inspector', 'pp-reader-copy',
+    'pp-reader-models', 'pp-reader-evaluation', 'pp-reader-memo', 'pp-reader-autosave',
     'pp-import', 'pp-delivery-submit', 'pp-citation-kind', 'pp-citation-editor', 'pp-report-editor', 'pp-work-dialog',
     'pp-rail-toggle', 'pp-login-org', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search', 'pp-reader-actions', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
@@ -474,8 +474,51 @@ async function checkOptionalReports(pc) {
   assert.deepEqual(current.payload.citations.map(c => c.reportMd), ['', '']);
   const ratings = current.payload.citations.map(({ citationId, rank }) => ({ citationId, rank, score: rank + 2, cited: rank === 2 }));
   await examiner(result + '/evaluation', 'PUT', { resultVersionId: latest.resultVersionId, ratings: ratings.slice(1) }, 400);
-  await examiner(result + '/evaluation', 'PUT', { resultVersionId: latest.resultVersionId, ratings });
-  assert.deepEqual((await examiner(result + '/evaluation')).evaluation.ratings, ratings);
+  const evaluation = result + '/evaluation';
+  const work = evaluation + '?draft=1';
+  const initialWork = await examiner(work);
+  assert.deepEqual(initialWork, { evaluation: null, revision: null, draft: null, memos: {} });
+  const partial = { resultVersionId: latest.resultVersionId, revision: null, comment: '초안',
+    ratings: [{ ...ratings[0], score: null, cited: null, memo: '첫 문헌' }, { ...ratings[1], memo: '둘째 문헌' }] };
+  await frontier(work, 'GET', undefined, 403);
+  await admin(work, 'GET', undefined, 403);
+  await other(work, 'PUT', partial, 403);
+  await pc(work, 'GET', undefined, 403);
+  await examiner(work, 'PUT', { ...partial, resultVersionId: edited.resultVersionId }, 409);
+  await examiner(work, 'PUT', { ...partial, ratings: [...partial.ratings].reverse() }, 400);
+  await examiner(work, 'PUT', { ...partial, ratings: [{...ratings[0], memo: 'a'.repeat(2001)},ratings[1]] }, 400);
+  await examiner(evaluation, 'PUT', partial, 400);
+  const { revision } = await examiner(work, 'PUT', partial);
+  const stored = await examiner(work);
+  assert.equal(stored.revision, revision);
+  assert.equal(stored.evaluation, null);
+  assert.equal(stored.draft.ratings[0].score, null);
+  assert.equal(stored.draft.ratings[0].cited, null);
+  assert.equal(stored.draft.comment, partial.comment);
+  assert.deepEqual(stored.memos, { [ratings[0].citationId]: '첫 문헌', [ratings[1].citationId]: '둘째 문헌' });
+  assert.deepEqual(await examiner(work + '&version=1'), initialWork);
+  assert.deepEqual(await frontier(evaluation), { evaluation: null });
+  assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'pending');
+  await examiner(work, 'PUT', partial, 409);
+  await examiner(evaluation, 'PUT', { resultVersionId: latest.resultVersionId, ratings }, 409);
+  const complete = { ...partial, revision, ratings: [ratings[0], partial.ratings[1]] };
+  const submitted = await examiner(evaluation, 'PUT', complete);
+  const final = await examiner(work);
+  assert.equal(final.draft, null);
+  assert.equal(final.revision, submitted.revision);
+  assert.deepEqual(final.memos, { [ratings[1].citationId]: '둘째 문헌' });
+  assert.deepEqual(final.evaluation.ratings, ratings);
+  assert.deepEqual(await frontier(evaluation), { evaluation: final.evaluation });
+  await examiner(work, 'PUT', complete, 409);
+  const notes = await examiner(work, 'PUT', { ...complete, revision: submitted.revision, ratings });
+  assert.equal(notes.hasDraft, false);
+  assert.deepEqual(await examiner(work), { evaluation: final.evaluation, draft: null, revision: notes.revision, memos: {} });
+  const edit = await examiner(work, 'PUT', { ...complete, revision: notes.revision, comment: '수정 중' });
+  assert.equal(edit.hasDraft, true);
+  assert.deepEqual((await examiner(evaluation)).evaluation, final.evaluation);
+  await examiner(evaluation, 'PUT', { ...complete, revision: edit.revision, comment: '수정 완료' });
+  assert.equal((await examiner(evaluation)).evaluation.comment, '수정 완료');
+  console.log('Passed private per-citation memos, versioned drafts, stale writes and explicit finalization.');
 
   const secondPath = '/jobs/' + second.jobId;
   const assignment = await pc(secondPath + '/claim', 'POST', {});

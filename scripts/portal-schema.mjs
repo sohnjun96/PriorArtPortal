@@ -40,3 +40,5 @@ verify('migrations/0012_notice_checks.sql', 'Coordinate notice assessments and p
   statements('NOTICE_CHECKS', 'app/lib/portal/schema.ts'));
 verify('migrations/0013_pc_assignments.sql', 'Assign pending model jobs by request and PC automation key.',
   statements('PC_ASSIGNMENTS', 'app/lib/portal/schema.ts'));
+verify('migrations/0014_evaluation_work.sql', 'Keep private citation memos and evaluation drafts per delivery version.',
+  statements('EVALUATION_WORK', 'app/lib/portal/schema.ts'));

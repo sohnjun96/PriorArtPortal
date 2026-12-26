@@ -1,16 +1,17 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import LiteratureLink from '@/app/components/literature-link';
 import NoticeMarkdown from '@/app/components/notice-markdown';
 import { citationText } from '@/app/lib/portal/citations';
-import { call, dateText, modelText, numberText, problem, useData, usePortal } from './common';
-import type { Citation, Evaluation, Go, Job, Rating, Result, View } from './types';
+import { dateText, modelText, numberText, problem, useData, usePortal } from './common';
+import { useEvaluation, type EvaluationWork, type Review, type ReviewState } from './use-evaluation';
+import type { Citation, Go, Job, Result, View } from './types';
 
 type Reader = Extract<View, { page: 'read' }>;
-type Review = Omit<Rating, 'score'> & { score: number | null };
-type Update = (index: number, patch: Partial<Pick<Review, 'score' | 'cited'>>) => void;
-type Change = (state: 'draft' | 'saved' | 'clean') => void;
 type Published = Job & { resultId: string };
+type PanelProps = {
+  job: Published; go: Go; models: ReactNode; change: (id: string, state: ReviewState) => void;
+};
 
 const kind = (c: Citation) => c.kind === 'patent' ? '특허' : '비특허';
 const name = (c: Citation) => c.documentNumber || c.title || c.bibliography || '문헌 ' + c.rank;
@@ -30,31 +31,25 @@ export const ReportMarkdown = memo(function ReportMarkdown({ markdown, tableLabe
   return <NoticeMarkdown markdown={markdown} tableLabel={tableLabel} />;
 });
 
-function OverallReport({ markdown, delivery, jump, collapsible }: {
-  markdown: string; delivery: ReactNode; jump?: () => void; collapsible: boolean;
-}) {
+function OverallReport({ markdown, delivery, jump }: { markdown: string; delivery: ReactNode; jump?: () => void }) {
   const body = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
-  const [expanded, setExpanded] = useState(!collapsible);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => setLong(entry.contentRect.height > 260));
     observer.observe(body.current!);
     return () => observer.disconnect();
   }, []);
-  const title = <><AppIcon name="document-text" size={21} />종합보고서</>;
-  return <section className="pp-reader-overall" aria-label="종합보고서" data-long={long} data-expanded={expanded}>
+  return <section className="pp-reader-overall" aria-label="종합보고서" data-long={long}>
     <header className="pp-head">
-      <h2>{collapsible ? <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {title}<span className="pp-chevron" aria-hidden="true" />
-      </button> : title}</h2>
+      <h2><AppIcon name="document-text" size={21} />종합보고서</h2>
       <div className="pp-row">
         {delivery}
-        {expanded && jump && <button type="button" className="pp-reader-jump" onClick={jump}>
+        {jump && <button type="button" className="pp-reader-jump" onClick={jump}>
           선행기술로 이동<AppIcon name="arrow-right" size={17} />
         </button>}
       </div>
     </header>
-    <div ref={body} hidden={!expanded}>{expanded && <ReportMarkdown markdown={markdown} tableLabel="종합 보고서 표" />}</div>
+    <div ref={body}><ReportMarkdown markdown={markdown} tableLabel="종합 보고서 표" /></div>
   </section>;
 }
 
@@ -202,57 +197,33 @@ export function References({ citations, ratings, selected, select, showReports =
           </span>
           <strong>{title}</strong>
           {source && source !== title && <small>{source}</small>}
+          {rating?.memo.trim() && <span className="pp-reader-has-memo"><AppIcon name="document-text" size={14} />메모</span>}
         </button>
       </li>;
     })}</ol>
   </nav>;
 }
 
-function Workspace({ job, result, current, version, changeVersion, change, go, citationsFirst }: {
-  job: Published; result: Result; current: Evaluation | null; version: number; citationsFirst: boolean;
-  changeVersion: (n: number) => void; change: Change; go: Go;
+function Workspace({ job, result, work, version, changeVersion, change, go, models }: PanelProps & {
+  result: Result; work?: EvaluationWork; version: number; changeVersion: (n: number) => void;
 }) {
-  const { bureau, busy, run, dataPrefix } = usePortal();
+  const { busy } = usePortal();
   const { citations, overallReportMd, shortfallReason } = result.payload;
   const overall = overallReportMd?.trim();
   const evaluate = result.canEvaluate && !version;
   const [selected, setSelected] = useState(0);
   const citation = citations[selected];
-  const [ratings, setRatings] = useState<Review[]>(() => citations.map(c => {
-    const rating = current?.ratings.find(r => r.citationId === c.citationId);
-    // An existing undecided rating must stay undecided when only the score or comment changes.
-    return { citationId: c.citationId!, rank: c.rank, score: rating?.score ?? null, cited: rating ? rating.cited : false };
-  }));
-  const [comment, setComment] = useState(current?.comment ?? '');
-  const [saved, setSaved] = useState(!!current);
-  const [changed, setChanged] = useState(false);
+  const { ratings, comment, setComment, submitted, state, error, update, flush, submit } = useEvaluation(result, work);
+  useEffect(() => {
+    if (evaluate) change(job.resultId, state);
+  }, [change, evaluate, job.resultId, state]);
   const list = useRef<HTMLElement>(null);
   const inspector = useRef<HTMLElement>(null);
   const rating = ratings[selected];
   const unscored = ratings.findIndex(r => r.score === null);
   const complete = unscored === -1;
   const latest = Math.max(job.version || 1, result.version);
-  const canEdit = result.canEdit && !version && !saved;
-  const base = dataPrefix + '/results/' + result.resultId;
-
-  function edit() { setChanged(true); change('draft'); }
-  const update: Update = (index, patch) => {
-    if (patch.score !== undefined && patch.score === ratings[index].score) return;
-    if (patch.cited !== undefined && patch.cited === ratings[index].cited) return;
-    setRatings(prev => prev.map((r,i) => i === index ? { ...r, ...patch } : r));
-    edit();
-  };
-  function save() {
-    if (!evaluate || busy || !complete || (saved && !changed)) return;
-    run(async () => {
-      await call(bureau, base + '/evaluation', 'PUT', {
-        resultVersionId: result.resultVersionId, ratings, comment,
-      });
-      setChanged(false);
-      setSaved(true);
-      change('saved');
-    }, saved ? '평가를 수정했습니다.' : '평가를 완료했습니다.');
-  }
+  const canEdit = result.canEdit && !version && !submitted;
 
   function select(index: number) {
     setSelected(index);
@@ -270,10 +241,9 @@ function Workspace({ job, result, current, version, changeVersion, change, go, c
   }
 
   const tools = <div className="pp-reader-tools">
-    {latest > 1 && <select aria-label="납품 버전" value={version} disabled={busy} onChange={e => {
-      if (changed && !confirm('저장하지 않은 평가를 버리고 다른 버전을 열까요?')) return;
-      if (changed) change(saved ? 'saved' : 'clean');
-      changeVersion(Number(e.target.value));
+    {latest > 1 && <select aria-label="납품 버전" value={version} disabled={busy} onChange={async e => {
+      const target = Number(e.target.value);
+      if (await flush()) changeVersion(target);
     }}>
       <option value={0}>v{latest} (최신)</option>
       {Array.from({ length: latest - 1 }, (_, i) => <option key={i} value={latest-1-i}>v{latest-1-i}</option>)}
@@ -284,29 +254,35 @@ function Workspace({ job, result, current, version, changeVersion, change, go, c
   const delivery = <div className="pp-reader-delivery">
     <strong>{modelText(job.model)}</strong><time dateTime={result.deliveredAt}>{dateText(result.deliveredAt)} 납품</time>
   </div>;
+  const saveStatus = error ? <div className="pp-reader-save-error" role="alert">
+    자동 저장 실패 · {error}
+    <button className="pp-small" type="button" disabled={busy} onClick={flush}>다시 저장</button>
+  </div> : <small className="pp-reader-autosave" role="status">
+    {state === 'saving' ? '자동 저장 중…' : state === 'clean' ? '자동 저장' : '자동 저장됨'}
+  </small>;
   const finish = evaluate && complete && <footer className="pp-reader-footer">
     <label className="pp-reader-comment">
       <span>전체 의견 <small>(선택)</small></span>
       <textarea rows={3} maxLength={6000} disabled={busy} value={comment}
-        onChange={e => { setComment(e.target.value); edit(); }} />
+        onBlur={flush} onChange={e => setComment(e.target.value)} />
     </label>
-    <button type="button" className="pp-primary" disabled={busy || (saved && !changed)} onClick={save}>
-      <span className="pp-tick" aria-hidden="true" />{saved && changed ? '수정 저장' : '평가 완료'}
+    {saveStatus}
+    <button type="button" className="pp-primary" disabled={busy || state === 'saved'} onClick={submit}>
+      <span className="pp-tick" aria-hidden="true" />{submitted && state !== 'saved' ? '수정 저장' : '평가 완료'}
     </button>
   </footer>;
   return <>
     {tools}
-    {overall && <OverallReport markdown={overall} delivery={delivery}
-      collapsible={citationsFirst && !version && citations.length > 0} jump={citations.length ? () => {
+    {overall && <OverallReport markdown={overall} delivery={delivery} jump={citations.length ? () => {
       list.current?.focus({ preventScroll: true });
       list.current?.scrollIntoView({ block: 'start' });
     } : undefined} />}
     <section className="pp-reader-references" ref={list} tabIndex={-1} aria-label="선행기술">
+      {models}
       <header className="pp-head">
         <h2>선행기술 <small>{citations.length}건</small></h2>
         {!overall && delivery}
         <div className="pp-reader-actions">
-          {changed && <small role="status">저장 전</small>}
           {evaluate && !complete && <button className="pp-next-score" type="button" disabled={busy} onClick={jumpToUnscored}
             aria-label="미평가로 이동">
             <span>미평가<span>로 이동</span></span><AppIcon name="arrow-right" size={16} />
@@ -325,14 +301,20 @@ function Workspace({ job, result, current, version, changeVersion, change, go, c
       {citation && <div className="pp-reader-layout" data-evaluate={evaluate}>
         <References citations={citations} ratings={evaluate ? ratings : undefined} selected={selected} select={select} />
         <ReportDocument result={result} citation={citation} showClaims={!evaluate} />
-        {evaluate && <aside className="pp-reader-inspector" aria-label="문헌 평가" ref={inspector}>
+        {evaluate && <aside className="pp-reader-inspector pp-reader-evaluation" aria-label="문헌 평가" ref={inspector}>
           <h3>품질 평가</h3>
-          <Score rating={rating} choose={score => update(selected, { score })} />
+          <Score rating={rating} choose={score => update(selected, 'score', score)} />
           <div className="pp-reader-decision">
             <h3>인용 여부</h3>
-            <CitationSwitch rating={rating} choose={cited => update(selected, { cited })} />
+            <CitationSwitch rating={rating} choose={cited => update(selected, 'cited', cited)} />
           </div>
-          {finish}
+          <label className="pp-reader-memo">
+            <span>문헌 메모 <small>(선택)</small></span>
+            <textarea key={rating.citationId} rows={3} maxLength={2000} disabled={busy}
+              aria-label={'문헌 ' + rating.rank + ' 메모 (선택)'} value={rating.memo}
+              onBlur={flush} onChange={e => update(selected, 'memo', e.target.value)} />
+          </label>
+          {complete ? finish : saveStatus}
         </aside>}
       </div>}
       {shortfallReason && <p className="pp-reader-reason"><strong>문헌 수 미달 사유</strong> {shortfallReason}</p>}
@@ -341,22 +323,26 @@ function Workspace({ job, result, current, version, changeVersion, change, go, c
   </>;
 }
 
-function ModelPanel({ job, go, change, citationsFirst }: { job: Published; go: Go; change: Change; citationsFirst: boolean }) {
+function ModelPanel(props: PanelProps) {
+  const { job, models } = props;
   const { bureau, dataPrefix } = usePortal();
-  const [version, setVersion] = useState(0);
-  const [retry, setRetry] = useState(0);
+  const [{ version, revision }, setRequest] = useState({ version: 0, revision: 0 });
+  // Returning from a read-only version must fetch the latest autosave before mounting the form.
+  function loadVersion(next: number) {
+    setRequest(prev => ({ version: next, revision: prev.revision + 1 }));
+  }
   const path = dataPrefix + '/results/' + job.resultId;
-  const response = useData<Result>(bureau, path + (version ? '?version=' + version : ''), retry);
+  const response = useData<Result>(bureau, path + (version ? '?version=' + version : ''), revision);
   const result = response.data;
   const needsEvaluation = result?.canEvaluate && !version;
-  const evaluation = useData<{ evaluation: Evaluation | null }>(bureau,
-    needsEvaluation ? path + '/evaluation?version=' + result.version : '', retry);
+  const evaluation = useData<EvaluationWork>(bureau,
+    needsEvaluation ? path + '/evaluation?draft=1&version=' + result.version : '', revision);
   const error = response.error || evaluation.error;
-  if (error) return <div className="pp-hint pp-alert" role="alert">{problem(error)}
-    <button type="button" onClick={() => setRetry(n => n+1)}>다시 시도</button></div>;
-  if (!result || (needsEvaluation && !evaluation.data)) return <div className="pp-wait" role="status">검색 결과 불러오는 중</div>;
-  return <Workspace key={result.resultVersionId} result={result} job={job} go={go} citationsFirst={citationsFirst}
-    current={evaluation.data?.evaluation ?? null} change={change} version={version} changeVersion={setVersion} />;
+  if (error) return <>{models}<div className="pp-hint pp-alert" role="alert">{problem(error)}
+    <button type="button" onClick={() => loadVersion(version)}>다시 시도</button></div></>;
+  if (!result || (needsEvaluation && !evaluation.data)) return <>{models}<div className="pp-wait" role="status">검색 결과 불러오는 중</div></>;
+  return <Workspace key={result.resultVersionId} {...props} result={result}
+    work={evaluation.data} version={version} changeVersion={loadVersion} />;
 }
 
 export function ReportContext({ job, back, title, onBack }: {
@@ -379,43 +365,45 @@ export function ReportContext({ job, back, title, onBack }: {
 }
 
 export function Read({ view, go }: { view: Reader; go: Go }) {
-  const { busy, setDirty } = usePortal();
+  const { busy, flushEvaluations } = usePortal();
   const back = view.from === 'requests' ? '내 의뢰' : 'AI 검색';
   const [active, setActive] = useState(view.resultId);
   const [opened, setOpened] = useState([view.resultId]);
-  const [states, setStates] = useState<Record<string, 'draft' | 'saved' | 'clean'>>({});
+  const [states, setStates] = useState<Record<string, ReviewState>>({});
+  const change = useCallback((id: string, state: ReviewState) => {
+    setStates(prev => prev[id] === state ? prev : { ...prev, [id]: state });
+  }, []);
   const jobs = (view.jobs ?? [{ ...view.job, resultId: view.resultId }]).filter((job): job is Published => !!job.resultId);
-  const citationsFirst = view.from === 'requests' && jobs.some(job => !job.evaluated);
   function switchModel(id: string) {
+    if (active === id) return;
+    void flushEvaluations();
     if (!opened.includes(id)) setOpened([...opened, id]);
     setActive(id);
   }
+  const models = jobs.length > 1 && <nav className="pp-reader-tabs pp-reader-models" aria-label="AI 모델">
+    {jobs.map(job => {
+      const state = states[job.resultId];
+      const current = active === job.resultId;
+      return <button type="button" key={job.resultId} aria-pressed={current} autoFocus={current && opened.length > 1}
+        disabled={busy} onClick={() => switchModel(job.resultId)}>
+        {modelText(job.model)}
+        {state === 'error' ? <small data-state="error">저장 실패</small>
+          : state === 'draft' || state === 'saving'
+            ? !current && <small data-state="draft">{state === 'saving' ? '저장 중' : '임시 저장'}</small>
+            : (state === 'saved' || job.evaluated) && <small><span className="pp-tick" aria-hidden="true" />평가 완료</small>}
+      </button>;
+    })}
+  </nav>;
   return <>
     <ReportContext job={view.job} back={back} title="AI 검색 결과" onBack={() => go({ page: view.from })} />
     <div className="pp-reader-stage">
       <div className="pp-reader-heading">
         <h1>{view.title}</h1>
-        {jobs.length > 1 && <nav className="pp-reader-tabs" aria-label="AI 모델">
-          {jobs.map(job => {
-            const state = states[job.resultId];
-            return <button type="button" key={job.resultId} aria-pressed={active === job.resultId}
-              disabled={busy} onClick={() => switchModel(job.resultId)}>
-              {modelText(job.model)}
-              {state === 'draft'
-                ? active !== job.resultId && <small data-state="draft">저장 전</small>
-                : (state === 'saved' || job.evaluated) && <small><span className="pp-tick" aria-hidden="true" />평가 완료</small>}
-            </button>;
-          })}
-        </nav>}
       </div>
-      {/* Mount each report on first visit. Switching models preserves independent, unsaved scores. */}
+      {/* Keep each visited report and its save queue mounted when switching models. */}
       {jobs.filter(job => opened.includes(job.resultId)).map(job =>
         <div className="pp-reader-session" key={job.resultId} hidden={active !== job.resultId}>
-          <ModelPanel job={job} go={go} citationsFirst={citationsFirst} change={state => {
-            const next = { ...states, [job.resultId]: state };
-            setStates(next);
-            setDirty(Object.values(next).includes('draft'));
-          }} />
+          <ModelPanel job={job} go={go} change={change} models={active === job.resultId && models} />
         </div>)}
     </div>
   </>;

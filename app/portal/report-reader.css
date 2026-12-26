@@ -37,9 +37,24 @@
   color: var(--pp-blue); background: white; box-shadow: 0 1px 4px #12284721; font-weight: 700;
 }
 .pp .pp-reader-tabs button:hover:enabled { color: var(--pp-blue); background: #ffffffb8; }
-.pp .pp-reader-tabs small { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 600; color: var(--pp-good); }
+.pp .pp-reader-tabs small { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 600; color: var(--pp-good); }
 .pp .pp-reader-tabs small .pp-tick { width: 14px; height: 14px; }
 .pp .pp-reader-tabs small[data-state=draft] { color: var(--pp-pending); }
+.pp .pp-reader-tabs small[data-state=error] { color: var(--pp-error); }
+.pp .pp-reader-tabs.pp-reader-models {
+  grid-column: 1 / -1; min-width: 0; margin-top: 22px; gap: 8px; padding: 0;
+  background: transparent;
+}
+.pp .pp-reader-models button {
+  flex: 1 1 168px; min-width: 0; min-height: 56px; flex-wrap: wrap; gap: 2px 10px;
+  padding: 9px 14px; font-size: 19px; border: 1px solid var(--pp-field); border-radius: 10px;
+  background: white; color: var(--pp-text); overflow-wrap: anywhere;
+}
+.pp .pp-reader-models button:hover:enabled { border-color: var(--pp-primary); background: var(--pp-light); }
+.pp .pp-reader-models button[aria-pressed=true]:enabled {
+  background: var(--pp-blue); color: white; border-color: var(--pp-blue); box-shadow: none;
+}
+.pp .pp-reader-models button[aria-pressed=true] small { color: inherit; }
 
 /* 짧은 보고서와 평가 패널은 목록 높이에 맞춰 늘어나지 않는다. */
 .pp :is(.pp-reader-overall,.pp-reader-list,.pp-reader-layout > .pp-reader-paper,.pp-reader-inspector,.pp-reader-references > .pp-reader-footer) {
@@ -52,16 +67,9 @@
 .pp .pp-reader-references h2 small { font-weight: 700; font-size: 17px; }
 .pp .pp-reader-delivery { font-size: 14px; gap: 10px; font-variant-numeric: tabular-nums; }
 .pp .pp-reader-delivery time { color: var(--pp-muted); font-size: 14px; border-left: 1px solid var(--pp-field); line-height: 1.1; padding-left: 10px; }
-.pp .pp-reader-stage:has(.pp-reader-tabs) .pp-reader-delivery strong { display: none; }
-.pp .pp-reader-stage:has(.pp-reader-tabs) .pp-reader-delivery time { border: none; padding-left: 0; }
+.pp .pp-reader-references:has(.pp-reader-models) .pp-reader-delivery strong { display: none; }
+.pp .pp-reader-references:has(.pp-reader-models) .pp-reader-delivery time { border: none; padding-left: 0; }
 .pp .pp-reader-overall .pp-head { margin-bottom: 13px; }
-.pp .pp-reader-session > .pp-reader-overall[data-expanded=false] { padding-block: 6px; }
-.pp .pp-reader-overall[data-expanded=false] .pp-head { margin-bottom: 0; }
-.pp .pp-reader-overall h2 button {
-  min-height: 44px; border: 0; padding: 0 4px; background: transparent; font-size: 16px; font-weight: 600;
-}
-.pp .pp-reader-overall h2 button:hover:enabled { color: var(--pp-blue); background: var(--pp-light); }
-.pp .pp-reader-overall button[aria-expanded=true] .pp-chevron { transform: rotate(180deg); }
 .pp .pp-reader-overall button.pp-reader-jump { font-size: 14px; min-height: 40px; padding: 6px 11px; color: var(--pp-blue); }
 .pp .pp-reader-overall .pp-reader-jump svg { transform: rotate(90deg); }
 .pp .pp-reader-overall:not([data-long=true]) .pp-reader-jump:not(:focus-visible) {
@@ -88,12 +96,12 @@
   scroll-margin-top: var(--reader-top);
 }
 .pp .pp-reader-session > .pp-reader-references { margin-top: 8px; }
+.pp .pp-reader-session > .pp-reader-references:has(.pp-reader-models) { margin-top: 0; }
 .pp .pp-reader-references > header {
   min-height: 70px; padding-block: 10px; gap: 8px 16px; background: var(--krds-gray-5);
 }
 .pp .pp-reader-actions { margin-left: auto; gap: 12px; }
 .pp .pp-reader-actions:empty { display: none; }
-.pp .pp-reader-actions small { color: var(--pp-pending); font-size: 13px; font-weight: 500; }
 .pp .pp-reader-actions button.pp-next-score {
   background: transparent; border: none; min-height: 44px; color: var(--pp-blue); padding: 4px; gap: 5px; font-weight: 600; font-size: 14px;
 }
@@ -137,6 +145,7 @@
   -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: keep-all;
 }
 .pp .pp-reader-choice small { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp .pp-reader-has-memo { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--pp-blue); }
 
 .pp .pp-reader-paper { min-width: 0; padding: 20px 28px 6px; overflow-wrap: anywhere; }
 .pp .pp-reader-layout .pp-reader-paper { padding: 16px var(--reader-pad) 24px; }
@@ -171,6 +180,20 @@
   max-height: max(240px, calc(100dvh - var(--sticky-top) - 16px));
 }
 .pp .pp-reader-inspector h3 { font-weight: 700; font-size: 16px; }
+.pp .pp-reader-inspector.pp-reader-evaluation {
+  background: var(--pp-light); border-color: #a5bff0; box-shadow: inset 0 3px var(--pp-blue);
+  --pp-soft: var(--krds-primary-20);
+}
+.pp .pp-reader-evaluation .pp-reader-memo {
+  display: grid; gap: 9px; padding-top: 16px; margin-top: 12px;
+  border-top: 1px solid var(--pp-soft); font-size: 16px; color: var(--pp-ink); font-weight: 700;
+}
+.pp .pp-reader-evaluation .pp-reader-memo textarea { width: 100%; padding: 10px 12px; resize: vertical; font-size: 15px; }
+.pp .pp-reader-autosave { display: block; font-size: 13px; text-align: right; }
+.pp .pp-reader-evaluation > .pp-reader-autosave { margin-top: 8px; }
+.pp .pp-reader-save-error {
+  display: grid; justify-items: start; gap: 8px; margin-top: 8px; color: var(--pp-error); font-size: 14px;
+}
 .pp .pp-reader-scale { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; margin-top: 12px; }
 .pp .pp-reader-scale button {
   min-width: 0; min-height: 44px; padding: 0; font-size: 16px; font-weight: 600;
@@ -247,6 +270,9 @@
   .pp .pp-reader-heading h1 { font-size: 22px; }
   .pp .pp-reader-tabs { width: 100%; }
   .pp .pp-reader-tabs button { min-height: 44px; padding-inline: 10px; }
+  .pp .pp-reader-tabs.pp-reader-models { margin-top: 16px; }
+  .pp .pp-reader-models button { flex-basis: 128px; min-height: 52px; padding: 8px; font-size: 17px; }
+  .pp .pp-reader-models button small { font-size: 12px; }
   .pp .pp-reader-tools { margin-top: 16px; justify-content: flex-start; gap: 6px; }
   .pp .pp-reader-tools :is(button.pp-small,select) { font-size: 14px; min-height: 42px; padding: 8px 12px; }
   .pp .pp-reader-overall { padding-block: 16px; }
@@ -269,7 +295,7 @@
   .pp .pp-reader-inspector { position: static; max-height: none; overflow: visible; padding: 17px var(--reader-pad); }
   .pp .pp-reader-inspector .pp-reader-scale { gap: 8px; }
   .pp .pp-reader-decision { margin-top: 14px; padding-top: 10px; }
-  .pp .pp-reader-footer .pp-reader-comment textarea { font-size: 16px; }
+  .pp .pp-reader-footer .pp-reader-comment textarea, .pp .pp-reader-evaluation .pp-reader-memo textarea { font-size: 16px; }
 }
 @container (max-width: 540px) {
   .pp .pp-reader-overall .pp-reader-facts { grid-template-columns: 1fr; gap: 2px; }
@@ -281,7 +307,6 @@
   .pp .pp-reader-delivery + .pp-reader-actions:not(:empty) { flex-basis: 100%; }
   .pp .pp-reader-actions .pp-reader-step { margin-left: auto; }
   .pp .pp-reader-actions button.pp-next-score { padding-inline: 0; }
-  .pp .pp-reader-actions small { font-size: 12px; }
 }
 @container (max-width: 405px) {
   .pp .pp-reader-actions { gap: 6px; }
