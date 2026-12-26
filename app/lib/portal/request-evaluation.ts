@@ -4,9 +4,10 @@ export type EvaluatedDocument = {
   citationId:string; kind:'patent'|'npl'; title:string; documentNumber:string;
   score:number|null; cited:boolean|null;
 };
-export type EvaluationResults = {
+export type RequestMemo = { memo:string; revision:string|null };
+export type ReviewMemo = RequestMemo & { scoredDrafts:string[] };
+export type EvaluationResults = RequestMemo & {
   models:{ jobId:string; model:string; hasDraft:boolean; documents:EvaluatedDocument[] }[];
-  memo:string; revision:string|null;
 };
 export type RatingTotals = { documents:number; cited:number; points:number; ratings:number };
 

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { call, usePortal } from './common';
+import { call, modelText, usePortal } from './common';
 import { useEvaluationSave } from './evaluation-autosave';
 import type { Evaluation, Rating, Result } from './types';
 
@@ -82,7 +82,7 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
     edit({ ...form, ratings: form.ratings.map((r,i) => i === index ? { ...r, [field]: value } : r) });
   }
 
-  function submit(onSubmitted: () => void) {
+  function submit(onSubmitted: () => Promise<void>) {
     if (!work || busy || state === 'saved' || form.ratings.some(r => r.score === null)) return;
     run(async () => {
       // Wait for the newest draft revision before publishing; no later autosave can undo it.
@@ -90,8 +90,8 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
       await write(form, false);
       markSaved();
       setSubmitted(true);
-      onSubmitted();
-    }, submitted ? '평가를 수정했습니다.' : '평가를 완료했습니다.');
+      await onSubmitted();
+    }, submitted ? '평가를 수정했습니다.' : modelText(result.payload.model) + ' 평가를 완료했습니다.');
   }
 
   return { ...form, selected, select, submitted, state, error, submit, update, flush,

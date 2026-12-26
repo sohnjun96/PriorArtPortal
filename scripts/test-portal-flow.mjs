@@ -484,6 +484,7 @@ async function checkOptionalReports(pc) {
   const evaluation = result + '/evaluation';
   const work = evaluation + '?draft=1';
   const results = '/requests/' + first.requestId + '/evaluation';
+  const requestMemo = results + '?memo=1';
   const initialWork = await examiner(work);
   assert.deepEqual(initialWork, { evaluation: null, revision: null, draft: null, memos: {} });
   const overview = '/requests?overview=1&q=' + encodeURIComponent(first.applicationNumber);
@@ -522,6 +523,8 @@ async function checkOptionalReports(pc) {
   assert.equal(progress.items[0].jobs[0].draftAt, partial.viewedAt);
   assert.equal(progress.items[0].evaluation, undefined);
   await examiner(results, 'GET', undefined, 409);
+  await examiner(requestMemo, 'GET', undefined, 409);
+  await examiner(requestMemo, 'PUT', { memo: '납품 전', revision: null }, 409);
   assert.equal((await examiner(overview + '&status=waiting')).items.length, 0);
   assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'reviewing');
   await examiner(work, 'PUT', partial, 409);
@@ -567,14 +570,32 @@ async function checkOptionalReports(pc) {
   await examiner(results, 'GET', undefined, 409);
   const lastRatings = (await examiner(summaryPath)).payload.citations.map(({ citationId, rank }) =>
     ({ citationId, rank, score: 4, cited: true }));
-  await examiner(summaryPath + '/evaluation', 'PUT', { resultVersionId: summary.resultVersionId, ratings: lastRatings });
+  const lastWork = summaryPath + '/evaluation?draft=1';
+  const lastForm = { resultVersionId: summary.resultVersionId, ratings: lastRatings };
+  const incomplete = await examiner(lastWork, 'PUT', { ...lastForm, revision: null,
+    ratings: [lastRatings[0], { ...lastRatings[1], score: null }] });
+  assert.deepEqual(await examiner(requestMemo), { memo: '', revision: null, scoredDrafts: [] });
+  const scored = await examiner(lastWork, 'PUT', { ...lastForm, revision: incomplete.revision });
+  assert.deepEqual((await examiner(requestMemo)).scoredDrafts, [second.jobId]);
+  const draftMemo = '평가 제출 전 작성한 전체 메모';
+  const firstNote = await examiner(requestMemo, 'PUT', { memo: draftMemo, revision: null });
+  assert.deepEqual(await examiner(requestMemo), { ...firstNote, memo: draftMemo, scoredDrafts: [second.jobId] });
+  for (const account of [frontier, other, admin]) {
+    await account(requestMemo, 'GET', undefined, 404);
+    await account(requestMemo, 'PUT', { memo: '다른 사용자', revision: null }, 404);
+  }
+  await pc(requestMemo, 'GET', undefined, 403);
+  await examiner(results, 'GET', undefined, 409);
+  assert.equal((await examiner(overview)).items[0].evaluationState, 'reviewing');
+  assert.equal((await examiner(lastWork)).evaluation, null);
+  await examiner(summaryPath + '/evaluation', 'PUT', { ...lastForm, revision: scored.revision });
   const finished = await examiner(overview + '&status=evaluated');
   assert.equal(finished.counts.reviewing, 0);
   assert.equal(finished.counts.evaluated, 1);
   assert.equal(finished.items[0].evaluationState, 'complete');
   const review = await examiner(results);
-  assert.equal(review.memo, '');
-  assert.equal(review.revision, null);
+  assert.equal(review.memo, draftMemo);
+  assert.equal(review.revision, firstNote.revision);
   assert.deepEqual(review.models.map(m => m.jobId), [first.jobId, second.jobId]);
   assert.deepEqual(review.models.map(m => m.model), [first.model, second.model]);
   assert.deepEqual(review.models.flatMap(m => m.documents.map(d => d.citationId)),
@@ -590,7 +611,9 @@ async function checkOptionalReports(pc) {
   await pc(results, 'GET', undefined, 403);
   await examiner(results, 'PUT', { memo: '가'.repeat(4001), revision: null }, 400);
   const memo = '두 모델의 선행기술 비교\n추가 검토 필요';
-  const savedNote = await examiner(results, 'PUT', { memo, revision: null });
+  const savedNote = await examiner(results, 'PUT', { memo, revision: firstNote.revision });
+  await examiner(requestMemo, 'PUT', { memo: '이전 창', revision: firstNote.revision }, 409);
+  assert.equal((await examiner(requestMemo)).memo, memo);
   await examiner(results, 'PUT', { memo: '이전 창', revision: null }, 409);
   assert.deepEqual(await examiner(results), { ...review, memo, revision: savedNote.revision });
   assert.equal((await examiner(evaluation)).evaluation.comment, '수정 완료');

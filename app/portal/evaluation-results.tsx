@@ -1,12 +1,14 @@
 import { useRef, useState, type Ref } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { requestMemoLimit, type EvaluationResults as Results } from '@/app/lib/portal/request-evaluation';
+import { requestMemoLimit, type EvaluationResults as Results, type RequestMemo } from '@/app/lib/portal/request-evaluation';
 import { call, Data, modelText, usePortal } from './common';
 import { useEvaluationSave, SaveStatus } from './evaluation-autosave';
 
 type OpenDocument = (jobId: string, citationId?: string) => void;
 
-function OverallMemo({ path, data, input }: { path: string; data: Results; input: Ref<HTMLTextAreaElement> }) {
+export function OverallMemo({ path, data, input, pending }: {
+  path: string; data: RequestMemo; input?: Ref<HTMLTextAreaElement>; pending?: string;
+}) {
   const { bureau, busy } = usePortal();
   const [memo, setMemo] = useState(data.memo);
   const revision = useRef(data.revision);
@@ -29,11 +31,14 @@ function OverallMemo({ path, data, input }: { path: string; data: Results; input
         setMemo(event.target.value);
         save({ memo: event.target.value });
       }} />
+    {pending && <p role="status">
+      {pending}에서 ‘평가 완료’를 누르면 전체 평가 결과를 볼 수 있습니다.
+    </p>}
   </section>;
 }
 
-function ResultsTable({ models, openDocument, jump }: {
-  models: Results['models']; openDocument: OpenDocument; jump: () => void;
+function ResultsTable({ models, openDocument }: {
+  models: Results['models']; openDocument: OpenDocument;
 }) {
   const { busy } = usePortal();
   const documents = models.flatMap(model => model.documents);
@@ -49,9 +54,6 @@ function ResultsTable({ models, openDocument, jump }: {
         {average && <span>평균 <strong>{average}점</strong></span>}
         <span>인용 <strong>{cited}건</strong></span>
       </div>
-      <button type="button" className="pp-eval-jump" disabled={busy} onClick={jump}>
-        전체 메모<AppIcon name="arrow-right" size={16} />
-      </button>
     </header>
     {drafts.length > 0 && <p className="pp-eval-pending" role="status">
       {drafts.join(', ')} 평가에 임시 저장된 수정 내용이 있습니다. 문헌 평가에서 ‘수정 저장’을 누르면 결과에 반영됩니다.
@@ -95,12 +97,11 @@ function ResultsTable({ models, openDocument, jump }: {
 
 export default function EvaluationResults({ requestId, openDocument }: { requestId: string; openDocument: OpenDocument }) {
   const { dataPrefix } = usePortal();
-  const input = useRef<HTMLTextAreaElement>(null);
   const path = dataPrefix + '/requests/' + requestId + '/evaluation';
   return <div className="pp-eval-summary">
     <Data<Results> path={path}>{data => <>
-      <ResultsTable models={data.models} openDocument={openDocument} jump={() => input.current?.focus()} />
-      <OverallMemo path={path} data={data} input={input} />
+      <OverallMemo path={path} data={data} />
+      <ResultsTable models={data.models} openDocument={openDocument} />
     </>}</Data>
   </div>;
 }

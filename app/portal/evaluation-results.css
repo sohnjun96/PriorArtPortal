@@ -16,10 +16,6 @@
 .pp .pp-eval-counts span + span { margin-left: 14px; padding-left: 14px; border-left: 1px solid var(--pp-line); }
 .pp .pp-eval-counts strong { margin-left: 4px; color: var(--pp-text); font-size: 16px; font-variant-numeric: tabular-nums; }
 
-.pp .pp-eval-results button.pp-eval-jump {
-  min-height: 38px; margin-block: -6px; margin-left: 8px; padding: 6px 10px;
-  font-size: 14px; gap: 5px; color: var(--pp-blue);
-}
 .pp .pp-eval-jump svg { transform: rotate(90deg); }
 .pp .pp-eval-pending { padding: 12px var(--reader-pad); background: var(--pp-pending-bg); color: var(--pp-pending); font-size: 14px; }
 .pp .pp-eval-documents { overflow-y: auto; max-height: max(640px, 65dvh); }
@@ -70,6 +66,7 @@
 .pp .pp-overall-memo label[for] { display: block; font-size: 17px; }
 .pp .pp-overall-memo .pp-reader-save-error { margin: 0; }
 .pp .pp-overall-memo textarea { display: block; min-height: 92px; margin-top: 11px; line-height: 1.55; font-size: 15px; }
+.pp .pp-overall-memo p { margin-top: 10px; color: var(--pp-muted); font-size: 14px; }
 
 @container (max-width: 850px) {
   .pp .pp-eval-documents :is(td,th):nth-child(2) { width: 90px; }
@@ -81,7 +78,6 @@
   .pp .pp-eval-results header { padding-block: 14px; border-bottom: 1px solid var(--pp-line); }
   .pp .pp-eval-results h2 { font-size: 18px; }
   .pp .pp-eval-counts { font-size: 13px; margin: 0; order: 1; flex-basis: 100%; }
-  .pp .pp-eval-results button.pp-eval-jump { min-height: 44px; margin: -5px 0; padding-inline: 4px; border: none; }
   .pp .pp-eval-counts span + span { margin-left: 10px; padding-left: 10px; }
   .pp .pp-eval-counts strong { font-size: 14px; margin-left: 2px; }
   .pp .pp-eval-documents { max-height: none; overflow: visible; }
