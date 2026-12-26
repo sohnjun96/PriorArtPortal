@@ -1,24 +1,35 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { currentOperationMonth } from '@/app/lib/evaluation';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { BureauPicker, Empty, Heading, modelText, problem, ScopePicker, timeText, useData, usePortal } from './common';
-import { bureauLabel, detailTables, exportTables, percent, reportTables, sortRows, tableRows, type Sort, type Stats, type Table } from './statistics-report';
+import { bureauLabel, detailTables, exportTables, percent, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './administration';
 import type { Actor } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
 import { Charts, Overview, type ChartView } from './statistics-charts';
 
-function Grid({ table }: { table: Table }) {
+type OpenModels = (group: ModelGroup) => void;
+
+function Grid({ table, openModels }: { table: Table; openModels?: OpenModels }) {
   const [sort, setSort] = useState<Sort>();
+  const { busy } = usePortal();
   if (!table.rows.length) return <Empty>집계 자료가 없습니다.</Empty>;
   const styles = table.columns.map(name =>
     ['CPC 앞 4자리', '심사과', '심사관 ID', 'AI 모델', '비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(name) ? 'pp-stat-label'
       : ['평가율', '납품률', '인용률', '인용 의뢰 비율', '확정분 인용률', '완료율'].includes(name) ? 'pp-stat-rate' : undefined);
-  const cells = (row: (string | number)[]) => row.map((value,i) =>
-    i === 0 ? <th key={i} scope="row">{value}</th> : <td key={i} className={value === '—' ? 'pp-stat-none' : styles[i]}>{value}</td>);
+  function renderRow(row: Row, index: number) {
+    const group = table.modelGroups?.get(row);
+    const open = group && openModels ? () => openModels(group) : undefined;
+    return <tr key={index} className={open ? 'pp-stat-group' : undefined} onClick={busy ? undefined : open}>
+      <th scope="row">{open ? <button type="button" disabled={busy} aria-label={row[0] + ' AI 모델별 통계 보기'}>
+        {row[0]}<AppIcon name="arrow-right" size={16} />
+      </button> : row[0]}</th>
+      {row.slice(1).map((value,i) => <td key={i} className={value === '—' ? 'pp-stat-none' : styles[i+1]}>{value}</td>)}
+    </tr>;
+  }
   const canSort = table.rows.length > 1;
   const rows = canSort && sort ? sortRows(table.rows, sort) : table.rows;
 
@@ -37,8 +48,8 @@ function Grid({ table }: { table: Table }) {
           </svg>
         </button> : col}
       </th>)}</tr></thead>
-      <tbody>{rows.map((row,i) => <tr key={i}>{cells(row)}</tr>)}</tbody>
-      {table.total && rows.length > 1 && <tfoot><tr>{cells(table.total)}</tr></tfoot>}
+      <tbody>{rows.map(renderRow)}</tbody>
+      {table.total && rows.length > 1 && <tfoot>{renderRow(table.total, -1)}</tfoot>}
     </table>
   </div>;
 }
@@ -91,8 +102,8 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
   </section>;
 }
 
-function Details({ stats, all, active, batch, filter }: {
-  stats: Stats; all: boolean; active: Section; batch: ReturnType<typeof useNoticeBatch>; filter: string;
+function Details({ stats, all, active, batch, filter, openModels }: {
+  stats: Stats; all: boolean; active: Section; batch: ReturnType<typeof useNoticeBatch>; filter: string; openModels: OpenModels;
 }) {
   if (active === 'notices') {
     const notices = stats.noticeStats;
@@ -112,13 +123,13 @@ function Details({ stats, all, active, batch, filter }: {
     <section className="pp-stat-panel">
       <header><h2>{evaluation.name}</h2></header>
       {active === 'cpc' && <p>한 출원에 여러 CPC가 있으면 앞 네 자리가 다른 분류마다 한 번씩 집계합니다. 전체 건수는 중복을 제외합니다.</p>}
-      <Grid key={active} table={evaluation} />
+      <Grid key={active} table={evaluation} openModels={openModels} />
       <p>출원번호별로 배정된 모든 AI의 납품과 평가가 끝나야 각각 완료로 집계합니다. 납품률은 의뢰 건수, 평가율은 납품 완료 건수 기준입니다.
         인용률은 인용 여부가 확정된 문헌 기준이며 품질점수는 평가 문헌의 평균입니다.</p>
     </section>
     <section className="pp-stat-panel">
       <header><h2>{usage.name}</h2></header>
-      <Grid key={active} table={usage} />
+      <Grid key={active} table={usage} openModels={openModels} />
       <p>활용률은 전부활용·일부활용·미활용으로 판정된 건의 합계를 기준으로 계산합니다. 착수에는 미판정이, 주인용발명에는 신규성 부정이 포함됩니다.</p>
     </section>
     {active === 'model' && <ModelAnalysis stats={stats} />}
@@ -135,7 +146,7 @@ const initialFilters = (demo: boolean, allBureaus: boolean) => ({
 });
 type Filters = ReturnType<typeof initialFilters>;
 
-function statsQuery(filters: Partial<Filters> & { drillBureau?: string }, combined: boolean) {
+function statsQuery(filters: Partial<Filters> & { drillBureau?: string; cpc4?: string }, combined: boolean) {
   const params = new URLSearchParams();
   if (combined) params.set('includeDemo', '1');
   for (const [name, value] of Object.entries(filters)) if (value) params.set(name, value);
@@ -154,19 +165,32 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   const chooseBureau = bureaus.length > 1 && !dataPrefix;
   const defaults = () => initialFilters(!!dataPrefix, admin && chooseBureau);
   const [filters, setFilters] = useState(defaults);
-  const [active, setActive] = useState<Section>('model');
+  const [view, setView] = useState<Section | { group: ModelGroup; parent: Filters }>('model');
+  const active = typeof view === 'string' ? view : 'model';
+  const detail = detailed && typeof view !== 'string' ? view : undefined;
+  const group = detail?.group;
+  const returnButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (group) {
+      returnButton.current?.focus({ preventScroll: true });
+      returnButton.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [group]);
   const management = useRef<HTMLElement>(null);
   const [chart, setChart] = useState<ChartView>({ group: 'model', graph: false });
   const [drill, setDrill] = useState<{ bureau: string; parent: Filters }>();
-  const drillBureau = drill?.bureau;
+  const drillBureau = admin && group?.kind === 'division' ? group.bureau : drill?.bureau;
   const top = useRef<HTMLDivElement>(null);
-  const filter = statsQuery({ ...filters, drillBureau }, combined);
+  const { all, month, model, modelVersion, examiner, cpc } = filters;
+  const division = group?.kind === 'division' ? group.division : filters.division;
+  const cpc4 = group?.kind === 'cpc' ? group.cpc4 : undefined;
+  const scopeFilters = { all, month, division, drillBureau, cpc4 };
+  const filter = statsQuery({ ...filters, ...scopeFilters }, combined);
   const batch = useNoticeBatch(filter);
-  const { all, month, division, model, modelVersion, examiner, cpc } = filters;
-  const choices = statsQuery({ all, month, division, drillBureau }, combined);
+  const choices = statsQuery(scopeFilters, combined);
   const options = useData<FilterOptions>(bureau, dataPrefix + '/stats/monthly?detail=filters' + (choices && '&' + choices), revision);
   const lists = options.data;
-  const versionQuery = statsQuery({ all, month, division, model, examiner, cpc, drillBureau }, combined);
+  const versionQuery = statsQuery({ ...scopeFilters, model, examiner, cpc }, combined);
   const versions = useData<{ items: VersionPair[] }>(bureau, model
     ? dataPrefix + '/stats/monthly?detail=versions&' + versionQuery : '', revision);
   const pairs = versions.data?.items ?? [];
@@ -175,32 +199,39 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
     .map(p => p.promptVersion).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   const { data, error } = useData<Stats>(bureau, dataPrefix + '/stats/monthly' + (filter && '?' + filter), revision);
   const label = dataPrefix ? '데모' : combined ? '데모 포함' : '';
-  const scope = [drillBureau ? bureauLabel(drillBureau) : !dataPrefix && (all ? '전체 심사국' : bureau), !drill && label, month || '전체 기간', division, examiner,
+  const scope = [drillBureau ? bureauLabel(drillBureau) : !dataPrefix && (all ? '전체 심사국' : bureau), !drillBureau && label, month || '전체 기간', division, cpc4 && 'CPC ' + cpc4, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
   const months = Array.from(new Set([currentOperationMonth(), ...(lists?.months ?? [])])).sort().reverse();
   const index = months.indexOf(month);
   const earlier = index >= 0 ? months[index + 1] : undefined;
   const later = index > 0 ? months[index - 1] : undefined;
-  const showBureau = chooseBureau && !drill;
-  const showAll = !!all && !drill;
+  const showBureau = chooseBureau && !drill && group?.kind !== 'division';
+  const showAll = !!all && !drillBureau;
+  function selectSection(next: Section) {
+    if (detail) setFilters(detail.parent);
+    setView(next);
+  }
   function openBureau(name: string) {
     setDrill({ bureau: name, parent: filters });
-    setActive('division');
+    setView('division');
     setChart({ ...chart, group: 'division' });
     top.current?.scrollIntoView({ block: 'start' });
   }
   function backToBureaus() {
     if (!drill) return;
+    if (typeof view !== 'string') setView(view.group.kind);
     setFilters(drill.parent);
     setDrill(undefined);
     setChart({ ...chart, group: 'bureau' });
   }
   function reset() {
     backToBureaus();
+    if (typeof view !== 'string') setView(view.group.kind);
     setFilters(defaults());
   }
 
   function change(name: keyof Filters, value: string) {
+    if (!detailed && typeof view !== 'string') setView(view.group.kind);
     if (name === 'all' || name === 'month' || name === 'division') {
       setFilters({ ...filters, division: '', examiner: '', model: '', modelVersion: '', promptVersion: '', cpc: '', [name]: value });
     } else if (name === 'model' || name === 'examiner' || name === 'cpc') {
@@ -211,11 +242,12 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   }
 
   function picker(name: keyof Filters, label: string, values: string[] = [], format = (value: string) => value) {
-    const selected = filters[name];
+    const selected = name === 'division' ? division : filters[name];
+    const pinned = name === 'division' && group?.kind === 'division';
     const noVersions = (name === 'modelVersion' || name === 'promptVersion') && !values.length;
     return <label>{label}
       <span className="pp-stat-picker">
-        <select name={name} value={selected} disabled={busy || noVersions || (!lists && name !== 'month')}
+        <select name={name} value={selected} disabled={busy || pinned || noVersions || (!lists && name !== 'month')}
           onChange={e => change(name, e.target.value)}>
           <option value="">{name === 'month' ? '전체 기간' : noVersions ? versions.data ? '버전 없음' : '조회 중' : '전체'}</option>
           {selected && !values.includes(selected) && <option value={selected}>{format(selected)}</option>}
@@ -287,9 +319,15 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       <header>
         <div className="pp-stat-tabs" role="group" aria-label="상세 통계 기준">
           {(Object.keys(sections) as Section[]).map(key => <button key={key} type="button" disabled={batch.busy}
-            aria-pressed={active === key} onClick={() => setActive(key)}>{sections[key]}</button>)}
+            aria-pressed={active === key} onClick={() => selectSection(key)}>{sections[key]}</button>)}
         </div>
       </header>
+    </div>}
+    {group && <div className="pp-stat-drill">
+      <button ref={returnButton} type="button" className="pp-small" disabled={busy} onClick={() => selectSection(group.kind)}>
+        <AppIcon name="arrow-left" size={17} />{sections[group.kind]} 통계로 돌아가기
+      </button>
+      <strong>{group.kind === 'division' ? bureauLabel(group.bureau) + ' · ' + group.division : 'CPC ' + group.cpc4} · AI 모델별 통계</strong>
     </div>}
     {(error || options.error || versions.error) ? <div role="alert" className="pp-hint pp-alert">{problem(error || options.error || versions.error)} <button onClick={refresh}>다시 시도</button></div>
       : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
@@ -297,7 +335,8 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
         {month ? <button type="button" className="pp-small" onClick={() => change('month', '')}>전체 기간 보기</button>
           : (division || examiner || model || cpc) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
       </Empty></div></>
-      : detailed ? <Details stats={data} all={showAll} active={active} filter={filter} batch={batch} />
+      : detailed ? <Details stats={data} all={showAll} active={active} filter={filter} batch={batch}
+          openModels={group => setView({ group, parent: filters })} />
       : <>
         <Overview stats={data} />
         <Charts stats={data} all={showAll} busy={busy} controls={{ view: chart, changeView: setChart, openBureau }} />

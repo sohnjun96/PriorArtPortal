@@ -15,7 +15,7 @@
 .pp .pp-stat { scroll-margin-top: 16px; }
 .pp .pp-stat-drill { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
 .pp .pp-stat-drill strong { color: var(--stat-ink); font-size: 18px; }
-.pp .pp-stat-drill button.pp-small { color: var(--stat-blue); gap: 7px; }
+.pp .pp-stat-drill button.pp-small { scroll-margin-top: 88px; color: var(--stat-blue); gap: 7px; }
 .pp .pp-stat > .pp-head { min-height: 50px; margin-bottom: 4px; }
 .pp .pp-stat-actions { gap: 8px; }
 .pp .pp-stat-actions button.pp-small, .pp .pp-stat-reset {
@@ -113,13 +113,15 @@
 .pp .pp-performance-chart:not(.pp-notice-overview) thead th:nth-last-child(-n+2) { width: 25%; text-align: left; }
 .pp .pp-performance-chart.pp-notice-overview thead th:nth-child(2):last-child { text-align: left; }
 .pp .pp-notice-overview td > small { display: block; color: var(--stat-text); font-size: 13px; font-weight: 400; }
-.pp .pp-stat-bureau:has(button:enabled) { cursor: pointer; }
-.pp .pp-stat-bureau th button {
+.pp :is(.pp-stat-bureau,.pp-stat-group):has(button:enabled) { cursor: pointer; }
+.pp :is(.pp-stat-bureau,.pp-stat-group) th button {
   background: transparent; border: 0; padding: 0; justify-content: start; gap: 7px; min-height: 34px;
   font-size: inherit; font-weight: 600; color: var(--stat-blue); white-space: normal; text-align: left;
 }
-.pp .pp-stat-bureau th button svg { flex-shrink: 0; }
-.pp .pp-stat-bureau:is(:hover,:focus-within) button:enabled { background: transparent; text-decoration: underline; }
+.pp :is(.pp-stat-bureau,.pp-stat-group) th button svg { flex-shrink: 0; }
+.pp :is(.pp-stat-bureau,.pp-stat-group):is(:hover,:focus-within) button:enabled { background: transparent; text-decoration: underline; }
+.pp .pp-stat-panel .pp-stat-group th { padding-block: 6px; }
+.pp .pp-stat-group th button { overflow-wrap: anywhere; }
 .pp .pp-stat-graph-toggle {
   gap: 10px; background: transparent; color: var(--stat-text); font-size: 15px; min-height: 42px; border: 0; padding: 4px;
 }
@@ -198,16 +200,16 @@
 .pp .pp-stat-grid table { border-collapse: separate; border-spacing: 0; }
 .pp .pp-stat-panel .pp-stat-grid thead th:has(button) { padding-block: 0; }
 .pp .pp-stat-panel .pp-stat-grid :is(thead th,td):not(.pp-stat-label),
-.pp .pp-stat-grid th button { white-space: nowrap; }
-.pp .pp-stat-grid th button {
+.pp .pp-stat-grid thead th button { white-space: nowrap; }
+.pp .pp-stat-grid thead th button {
   width: 100%; border: 0; border-radius: 0; background: transparent; font-size: inherit;
   padding: 0; min-height: 46px; gap: 5px; justify-content: flex-end; color: inherit;
 }
-.pp .pp-stat-grid th:first-child button, .pp .pp-stat-grid th.pp-stat-label button { justify-content: flex-start; }
-.pp .pp-stat-grid th button:focus-visible { outline-offset: -3px; }
-.pp .pp-stat-grid th button:hover:enabled, .pp .pp-stat-panel .pp-stat-grid th[aria-sort] { color: var(--pp-blue); }
-.pp .pp-stat-grid th button svg { flex: none; color: #77869c; }
-.pp .pp-stat-grid th[aria-sort] button svg { color: currentColor; }
+.pp .pp-stat-grid thead th:first-child button, .pp .pp-stat-grid thead th.pp-stat-label button { justify-content: flex-start; }
+.pp .pp-stat-grid thead th button:focus-visible { outline-offset: -3px; }
+.pp .pp-stat-grid thead th button:hover:enabled, .pp .pp-stat-panel .pp-stat-grid th[aria-sort] { color: var(--pp-blue); }
+.pp .pp-stat-grid thead th button svg { flex: none; color: #77869c; }
+.pp .pp-stat-grid thead th[aria-sort] button svg { color: currentColor; }
 .pp .pp-stat-grid [aria-sort=ascending] path:last-child, .pp .pp-stat-grid [aria-sort=descending] path:first-child { opacity: .2; }
 .pp .pp-stat-panel .pp-table tbody tr:is(:hover,:focus-within) > * { background: var(--pp-light); }
 .pp .pp-stat-panel .pp-pager { padding: 12px; }
@@ -418,8 +420,8 @@
   .pp .pp-stat-overview :is(dt,small), .pp .pp-stat .pp-performance-chart :is(th,td,small,strong,p,span,.pp-notice-legend) { font-size: 10px; }
   .pp .pp-stat-overview strong { font-size: 17px; }
   .pp .pp-stat-overview svg, .pp .pp-stat-history, .pp .pp-stat-detail, .pp .pp-operation, .pp .pp-stat-notices header button, .pp .pp-stat-switch,
-  .pp .pp-stat-drill, .pp .pp-stat-graph-toggle, .pp .pp-stat-bureau button svg { display: none; }
-  .pp .pp-stat-bureau th button { color: inherit; min-height: 0; }
+  .pp .pp-stat-drill, .pp .pp-stat-graph-toggle, .pp :is(.pp-stat-bureau,.pp-stat-group) button svg { display: none; }
+  .pp :is(.pp-stat-bureau,.pp-stat-group) th button { color: inherit; min-height: 0; }
   .pp .pp-performance-chart { print-color-adjust: exact; }
   .pp .pp-performance-chart table tr > :is(td,th) { padding: 5px; }
   .pp .pp-performance-chart .pp-notice-stack > span { min-height: 26px; }
@@ -427,9 +429,9 @@
   .pp .pp-stat-panel, .pp .pp-stat-panel .pp-table { max-height: none; overflow: visible; border: 0; box-shadow: none; }
   .pp .pp-stat .pp-table table { white-space: normal; font-size: 10px; overflow-wrap: anywhere; }
   .pp .pp-stat .pp-stat-panel .pp-table tr > :is(td,th) { padding: 5px; min-width: 0; font-size: 10px; position: static; }
-  .pp .pp-stat-grid th button { min-height: 0; padding: 0; white-space: normal; }
+  .pp .pp-stat-grid thead th button { min-height: 0; padding: 0; white-space: normal; }
   .pp .pp-stat-panel header > .pp-stat-picker { display: none; }
-  .pp .pp-stat-grid th button svg { display: none; }
+  .pp .pp-stat-grid thead th button svg { display: none; }
   .pp .pp-stat .pp-notice-table thead { position: static; }
   .pp .pp-stat .pp-notice-table td small { font-size: 9px; }
   .pp .pp-stat-notices, .pp .pp-stat tr, .pp .pp-stat-overview { break-inside: avoid; }

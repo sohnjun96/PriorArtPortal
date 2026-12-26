@@ -129,6 +129,17 @@ async function checkNoticeStats(admin, items, db) {
   }
   const sheet = report.performanceTable(stats,false,'division');
   assert.equal(sheet.rows.length,4);
+  const divisionTables = report.detailTables(stats,true,'division');
+  for (const table of Object.values(divisionTables)) {
+    assert.equal(table.modelGroups.has(table.total),false);
+    for (const row of report.sortRows(table.rows,{index:1,direction:'descending'})) {
+      const group=table.modelGroups.get(row);
+      assert.equal(group.kind,'division');
+      assert.equal(row[0],'데모 · '+group.division);
+      const found=divisions.find(d=>d.bureau===group.bureau && d.division===group.division);
+      assert.equal(row[1],table===divisionTables.evaluation ? found.applications : found.notice.started);
+    }
+  }
   assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점',7,3,1,1,2,'60.0%','20.0%','20.0%',1,1]);
   assert.deepEqual(report.breakdowns(stats),['model','bureau']);
   const bureauSheet = report.performanceTable(stats,false,'bureau');
@@ -182,7 +193,7 @@ async function checkNoticeStats(admin, items, db) {
   const original=await db.prepare('SELECT cpc FROM portal_requests WHERE id=?').bind(partial.requestId).first();
   const setCpc=cpc=>db.prepare('UPDATE portal_requests SET cpc=? WHERE id=?').bind(cpc,partial.requestId).run();
   try {
-    await setCpc(JSON.stringify(['X99Z 1/00',' x99z 1/02','Y99X 2/03','invalid']));
+    await setCpc(JSON.stringify(['X99Z 1/00',' x99z 1/02',' y 99x 2/03','invalid']));
     const changed=await admin(path);
     const single=await admin(path+'?cpc=X99Z');
     assert.equal(single.applications,1);
@@ -193,16 +204,32 @@ async function checkNoticeStats(admin, items, db) {
       assert.equal(r.ratings,scores.ratings);
       assert.deepEqual(r.notice,single.noticeStats.total);
       assert.equal(r.notice.partial,1);
+      const scoped=await admin(path+'?cpc4='+prefix);
+      assert.equal(scoped.applications,r.applications);
+      assert.deepEqual(scoped.models,single.models);
+      assert.deepEqual(scoped.noticeStats,single.noticeStats);
     }
+    assert.deepEqual((await admin(path+'?cpc4=y99x&cpcExact=1&cpc=X99Z%201%2F00')).models,single.models);
+    assert.equal((await admin(path+'?cpc4=Y99X&cpc=H05B')).applications,0);
+    assert.equal((await admin(path+'?cpc4=Y99X&detail=filters')).models.length,1);
+    await admin(path+'?cpc4=H05','GET',undefined,400);
     const cpc=report.performanceTable(changed,false,'cpc');
     assert.deepEqual(cpc.total,sheet.total);
     const {evaluation,usage}=report.detailTables(changed,false,'cpc');
+    for (const table of [evaluation,usage]) {
+      for (const row of report.sortRows(table.rows,{index:0,direction:'descending'})) {
+        assert.deepEqual(table.modelGroups.get(row),{kind:'cpc',cpc4:row[0]});
+      }
+    }
     assert.deepEqual(evaluation.total,['전체',10,10,'100.0%',7,'70.0%','10 / 18','55.6%',21,'3.43점']);
     assert.deepEqual(usage.total,['전체',7,'3건 (60.0%)','1건 (20.0%)','1건 (20.0%)',2,1,1]);
     assert.equal(usage.rows.find(row=>row[0]==='X99Z')[3],'1건 (100.0%)');
     await setCpc('[]');
     const missing=(await admin(path)).cpcPerformance.find(row=>row.cpc4==='미분류');
     assert.ok(missing.notice.partial);
+    const unclassified=await admin(path+'?cpc4='+encodeURIComponent('미분류'));
+    assert.equal(unclassified.applications,missing.applications);
+    assert.deepEqual(unclassified.noticeStats.total,missing.notice);
   } finally { await setCpc(original.cpc); }
   const unresolved=await admin(details);
   assert.equal(unresolved.items.length,total.unresolved);
@@ -506,6 +533,12 @@ async function checkCatalog(admin, worker) {
     assert.equal(single.deliveredApplications,b.deliveredApplications);
     assert.equal(single.evaluatedApplications,b.evaluatedApplications);
     assert.ok(single.divisionPerformance.every(d=>d.bureau===b.bureau));
+    for (const row of single.divisionPerformance) {
+      const byDivision=await admin(scope+'&division='+encodeURIComponent(row.division));
+      assert.deepEqual(byDivision.divisionPerformance,[row]);
+      assert.equal(byDivision.models.reduce((n,m)=>n+m.ratings,0),row.ratings);
+      assert.equal(byDivision.noticeStats.total.started,row.notice?.started??0);
+    }
     assert.deepEqual((await admin(scope+'&detail=filters')).divisions, single.divisionPerformance.map(d=>d.division));
     assert.ok((await admin(scope+'&detail=applications')).items.every(r=>r.bureau===b.bureau));
     await frontier('/stats/monthly?drillBureau='+encodeURIComponent(b.bureau),'GET',undefined,403);

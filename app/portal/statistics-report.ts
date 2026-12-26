@@ -24,7 +24,8 @@ export type Stats = Progress & {
   paired: (Count & { model: string; peer: string; matched: number; eligible: number; utilized: number })[];
 };
 export type Row = (string | number)[];
-export type Table = { name: string; columns: string[]; rows: Row[]; total?: Row };
+export type ModelGroup = { kind: 'division'; bureau: string; division: string } | { kind: 'cpc'; cpc4: string };
+export type Table = { name: string; columns: string[]; rows: Row[]; total?: Row; modelGroups?: Map<Row, ModelGroup> };
 
 export const percent = (part: number, total: number) => total > 0 ? (part / total * 100).toFixed(1) + '%' : '—';
 const decimal = (n: number | null, unit: string) => n == null ? '—' : n.toFixed(2) + unit;
@@ -82,7 +83,7 @@ export function scoreTotals(models: Stats['models']) {
 }
 
 type Performance = ApplicationCounts & Count & { notice?: NoticeCounts };
-export type PerformanceRow = Performance & { name: string; bureau?: string };
+export type PerformanceRow = Performance & { name: string; bureau?: string; modelGroup?: ModelGroup };
 export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') ? '데모' : bureau;
 export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 앞 4자리' };
 export type Breakdown = keyof typeof breakdownLabels;
@@ -104,9 +105,11 @@ export function performanceRows(s: Stats, all: boolean, group: Breakdown) {
   if (group === 'bureau') {
     rows = (s.bureauPerformance ?? []).map(b => ({ ...b, name: bureauLabel(b.bureau) }));
   } else if (group === 'division') {
-    rows = (s.divisionPerformance ?? []).map(d => ({ ...d, name: subject(d, all) }));
+    rows = (s.divisionPerformance ?? []).map(d => ({
+      ...d, name: subject(d, all), modelGroup: { kind: 'division', bureau: d.bureau, division: d.division },
+    }));
   } else if (group === 'cpc') {
-    rows = (s.cpcPerformance ?? []).map(c => ({ ...c, name: c.cpc4 }));
+    rows = (s.cpcPerformance ?? []).map(c => ({ ...c, name: c.cpc4, modelGroup: { kind: 'cpc', cpc4: c.cpc4 } }));
   } else {
     const notices = new Map(s.noticeStats.models.map(m => [m.model, m]));
     rows = s.models.map(m => ({ ...m, name: modelText(m.model), notice: notices.get(m.model) }));
@@ -135,9 +138,16 @@ export function performanceTable(s: Stats, all: boolean, group: Breakdown): Tabl
 export function detailTables(s: Stats, all: boolean, group: Exclude<Breakdown, 'bureau'>) {
   const { rows, total } = performanceRows(s, all, group);
   const label = group === 'model' ? 'AI 모델' : breakdownLabels[group];
-  const table = (title: string, columns: string[], values: (row: PerformanceRow) => Row): Table => ({
-    name: label + '별 ' + title, columns: [label, ...columns], rows: rows.map(values), total: values(total),
-  });
+  const table = (title: string, columns: string[], values: (row: PerformanceRow) => Row): Table => {
+    // Keep the original identifiers with each row through sorting, independent of its display label.
+    const modelGroups = new Map<Row, ModelGroup>();
+    const body = rows.map(r => {
+      const row = values(r);
+      if (r.modelGroup) modelGroups.set(row, r.modelGroup);
+      return row;
+    });
+    return { name: label + '별 ' + title, columns: [label, ...columns], rows: body, total: values(total), modelGroups };
+  };
   const evaluation = table('납품과 평가',
     ['조사 의뢰', '납품 완료', '납품률', '평가 완료', '평가율', '인용 / 확정 문헌', '인용률', '평가 문헌', '품질점수'],
     r => [r.name, r.applications, r.deliveredApplications, percent(r.deliveredApplications, r.applications),

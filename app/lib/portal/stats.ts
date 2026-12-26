@@ -5,20 +5,21 @@ import { noticeTargets } from './notice-checks';
 import { noticeCases, noticeStatsSql } from './notice-stats';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
+const cpcPrefix = "substr(upper(replace(replace(code.value,' ',''),char(9),'')),1,4)";
+const validCpc = `code.type='text' AND ${cpcPrefix} GLOB '[A-Z][0-9][0-9][A-Z]'`;
 
 // Both document scores and notice verdicts use the same set of groups. A request
 // contributes at most once to each CPC subclass, even with several matching codes.
 function requestGroups(byBureau: boolean) {
-  const prefix = "substr(upper(replace(replace(code.value,' ',''),char(9),'')),1,4)";
   return `, scoped AS (
     SELECT DISTINCT request_id,bureau,division FROM jobs
   ), request_groups AS (
     SELECT request_id,bureau,division,NULL AS cpc4 FROM scoped
     ${byBureau ? 'UNION ALL SELECT DISTINCT request_id,bureau,NULL,NULL FROM scoped' : ''}
     UNION ALL
-    SELECT DISTINCT s.request_id,NULL,NULL,coalesce(${prefix},'미분류')
+    SELECT DISTINCT s.request_id,NULL,NULL,coalesce(${cpcPrefix},'미분류')
     FROM scoped s JOIN portal_requests r ON r.id=s.request_id
-    LEFT JOIN json_each(r.cpc) code ON code.type='text' AND ${prefix} GLOB '[A-Z][0-9][0-9][A-Z]'
+    LEFT JOIN json_each(r.cpc) code ON ${validCpc}
   ) `;
 }
 
@@ -64,6 +65,17 @@ export async function monthlyStats(c:Ctx) {
     // Narrow the existing scope, including the separate demo workspace.
     c.allow(c.admin);
     filters.push('r.bureau=?'); args.push(drillBureau);
+  }
+  // A subclass can overlap an exact CPC filter. Test membership without multiplying jobs.
+  const cpc4 = value(c.query.get('cpc4'),4,true).toUpperCase();
+  if (cpc4) {
+    const codes = `SELECT 1 FROM json_each(r.cpc) code WHERE ${validCpc}`;
+    if (cpc4 === '미분류') filters.push(`NOT EXISTS(${codes})`);
+    else {
+      required(/^[A-Z][0-9]{2}[A-Z]$/.test(cpc4),'CPC 앞 네 자리를 확인해 주세요.');
+      filters.push(`EXISTS(${codes} AND ${cpcPrefix}=?)`);
+      args.push(cpc4);
+    }
   }
   filters.push('r.cancelled IS NULL');
   if (c.query.get('detail') === 'filters') return filterOptions(c, filters.join(' AND '), args, month, division);
