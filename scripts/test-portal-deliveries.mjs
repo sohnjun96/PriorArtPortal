@@ -312,6 +312,21 @@ async function checkAdminRecords(admin) {
   assert.equal((await admin(rootPath + '/literature?kind=npl')).total,10);
   assert.equal((await admin(rootPath + '/literature?state=waiting')).total,9);
   assert.equal((await admin(rootPath + '/literature?state=cited')).total,docs.filter(r=>r.cited===1).length);
+  const checkLiterature = async (query, matches) => {
+    const result = await admin(rootPath + '/literature?' + query);
+    const expected = docs.filter(matches);
+    assert.equal(result.total, expected.length, query);
+    assert.deepEqual(result.items.map(r=>r.citationId), expected.map(r=>r.citationId), query);
+  };
+  await checkLiterature('citation=cited',r=>r.cited===1);
+  await checkLiterature('citation=uncited',r=>r.cited===0);
+  await checkLiterature('citation=undecided',r=>r.score!==null && r.cited===null);
+  for (let score=1; score<=5; score++) await checkLiterature('score='+score,r=>r.score===score);
+  await checkLiterature('citation=uncited&score=3&kind=patent',r=>r.cited===0 && r.score===3 && r.kind==='patent');
+  await checkLiterature('citation=cited&score=1',()=>false);
+  for (const query of ['citation=waiting','score=0','score=6','score=3.5','score=bad']) {
+    await admin(references + '?' + query,'GET',undefined,400);
+  }
   assert.equal((await admin(rootPath + '/literature?model=chatgpt&kind=patent')).total,10);
   assert.equal((await admin(rootPath + '/literature?q=' + docs[0].documentNumber)).total,1);
   assert.equal((await admin(rootPath + '/literature?q=' + encodeURIComponent('가상기술연구회'))).total,10);

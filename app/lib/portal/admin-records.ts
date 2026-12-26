@@ -36,6 +36,13 @@ function accountNameSql(c:Ctx, id:'r.owner' | 'j.assignee') {
 }
 const size = 25;
 const caseStates = ['pending','in_progress','failed','partial','waiting','rating','evaluated','cancelled'];
+const citationConditions = new Map([
+  ['cited','t.cited=1'], ['uncited','t.cited=0'], ['undecided','t.score IS NOT NULL AND t.cited IS NULL'],
+]);
+const literatureStates = new Map([
+  ['waiting','t.score IS NULL'], ['evaluated','t.score IS NOT NULL'],
+  ...citationConditions, // Older clients send the citation filter in state.
+]);
 const caseStatus = `CASE
   WHEN r.cancelled IS NOT NULL THEN 'cancelled'
   WHEN count(e.result_id)=count(*) THEN 'evaluated'
@@ -96,14 +103,22 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     const kind = value(c.query.get('kind'),10,true);
     required(!kind || ['patent','npl'].includes(kind),'문헌 종류를 확인해 주세요.');
     if (kind) { filters.push("json_extract(a.citation,'$.kind')=?"); args.push(kind); }
-    const conditions = new Map([
-      ['waiting','t.score IS NULL'], ['evaluated','t.score IS NOT NULL'], ['cited','t.cited=1'],
-      ['uncited','t.cited=0'], ['undecided','t.score IS NOT NULL AND t.cited IS NULL'],
-    ]);
     if (state) {
-      const condition = conditions.get(state);
+      const condition = literatureStates.get(state);
       required(condition, '평가 상태를 확인해 주세요.');
       filters.push(condition);
+    }
+    const citation = value(c.query.get('citation'),10,true);
+    if (citation) {
+      const condition = citationConditions.get(citation);
+      required(condition, '인용 여부를 확인해 주세요.');
+      filters.push(condition);
+    }
+    const score = c.query.get('score');
+    if (score) {
+      required(/^[1-5]$/.test(score), '품질점수는 1~5점 중 선택해 주세요.');
+      filters.push('t.score=?');
+      args.push(score);
     }
     const rows = await c.all<AdminReference & {total:number}>(`SELECT ${common},j.id AS jobId,j.version,j.model,
       s.model_version AS modelVersion,s.method_version AS promptVersion,${author} AS author,

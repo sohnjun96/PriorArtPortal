@@ -47,7 +47,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   const [jobFilters, setJobFilters] = useState(initialJobFilters);
   const [returnTo, setReturnTo] = useState<string>();
   const [chosenScope, setScope] = useState<DataScope>('combined');
-  const scope = actor?.role === 'admin' && ['stats', 'cases', 'literature'].includes(view.page) ? chosenScope : 'real';
+  const scope = actor?.role === 'admin' && ['stats', 'cases'].includes(view.page) ? chosenScope : 'real';
   const demo = view.page === 'read' ? view.demo : scope === 'demo';
   const dataPrefix = actor?.role === 'admin' && demo ? '/admin/deliveries' : '';
   useEffect(() => {

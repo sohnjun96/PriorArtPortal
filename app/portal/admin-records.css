@@ -142,6 +142,15 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
   }
 }
+@container (width > 1060px) {
+  .pp .pp-record-filters[data-section=literature] select { flex: none; width: 114px; }
+  .pp .pp-record-filters[data-section=literature] select:nth-of-type(n+3) { width: 144px; }
+}
+@container (max-width: 1060px) {
+  .pp .pp-record-filters[data-section=literature] { flex-wrap: wrap; }
+  .pp .pp-record-filters[data-section=literature] .pp-record-search { flex-basis: 100%; margin-right: 0; }
+  .pp .pp-record-filters[data-section=literature] select { flex: 1 1 auto; width: auto; }
+}
 @container (max-width: 815px) {
   .pp .pp-record-filters { flex-wrap: wrap; }
   .pp .pp-record-search { flex-basis: 100%; margin-right: 0; }
@@ -149,6 +158,11 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-title button > span {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
   }
+}
+@container (max-width: 710px) {
+  .pp .pp-record-filters[data-section=literature] { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .pp .pp-record-filters[data-section=literature] :is(.pp-record-search,button[type=button]:last-child) { grid-column: 1/-1; }
+  .pp .pp-record-filters[data-section=literature] select { width: 100%; }
 }
 @container (max-width: 610px) {
   .pp .pp-record-heading { gap: 10px; }

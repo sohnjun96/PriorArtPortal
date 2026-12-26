@@ -14,7 +14,7 @@ type Open = (report: Report) => void;
 const names = { cases: '의뢰 목록', literature: 'AI 선행기술 목록' };
 const requestDate = new Intl.DateTimeFormat('ko-KR', { year:'numeric', month:'2-digit', day:'2-digit', timeZone:'Asia/Seoul' });
 const extra = { division:'', examiner:'', model:'', kind:'' };
-const initial = { ...extra, month:'', state:'', q:'' };
+const initial = { ...extra, month:'', state:'', citation:'', score:'', q:'' };
 const labels = { division:'심사과', examiner:'심사관 ID', model:'AI 모델', kind:'문헌 종류' };
 const kinds = { patent:'특허', npl:'비특허' };
 function filterText(field: keyof typeof extra, value: string) {
@@ -24,7 +24,7 @@ function filterText(field: keyof typeof extra, value: string) {
 const states = {
   cases: { pending:'접수', in_progress:'조사 중', failed:'조사 실패', partial:'일부 납품', waiting:'평가 대기',
     rating:'일부 평가', evaluated:'평가 완료', cancelled:'취소' },
-  literature: { waiting:'평가 대기', evaluated:'평가 완료', cited:'인용', uncited:'미인용', undecided:'인용 미확정' },
+  literature: { waiting:'평가 대기', evaluated:'평가 완료' },
 };
 const citedText = (cited: number | boolean | null) => cited == null ? '미확정' : cited ? '인용' : '미인용';
 const owner = (item: RecordOwner) => [!item.demo && item.bureau, item.division, item.examiner].filter(Boolean).join(' · ');
@@ -207,7 +207,14 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
 
   function apply(patch: Partial<typeof initial>) {
     setPage(1);
-    setFilters({ ...filters, q: query.trim(), ...patch });
+    const next = { ...filters, q: query.trim(), ...patch };
+    if (patch.state === 'waiting') {
+      next.citation = '';
+      next.score = '';
+    } else if (next.state === 'waiting' && (next.citation || next.score)) {
+      next.state = '';
+    }
+    setFilters(next);
   }
   function reset() {
     setPage(1);
@@ -235,11 +242,11 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
       </div>
       <div className="pp-row">
         <BureauPicker all={admin ? all : undefined} onChange={value => { setAll(value); reset(); }} />
-        {admin && <ScopePicker />}
+        {admin && !literature && <ScopePicker />}
         <button type="button" aria-label="새로고침" title="새로고침" disabled={busy} onClick={refresh}><AppIcon name="refresh" /></button>
       </div>
     </header>
-    <form className="pp-record-filters" aria-label={names[section] + ' 조회 조건'}
+    <form className="pp-record-filters" data-section={section} aria-label={names[section] + ' 조회 조건'}
       onSubmit={e => { e.preventDefault(); apply({}); }}
       onReset={e => { e.preventDefault(); reset(); }}>
       <div className="pp-record-search">
@@ -256,6 +263,18 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
       <select aria-label={literature ? '평가 상태' : '의뢰 상태'} value={filters.state} onChange={e => apply({state:e.target.value})}>
         <option value="">전체 상태</option>{Object.entries(states[section]).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
       </select>
+      {literature && <>
+        <select aria-label="인용 여부" value={filters.citation} onChange={e => apply({citation:e.target.value})}>
+          <option value="">인용 여부 전체</option>
+          <option value="cited">인용</option>
+          <option value="uncited">미인용</option>
+          <option value="undecided">인용 미확정</option>
+        </select>
+        <select aria-label="품질점수" value={filters.score} onChange={e => apply({score:e.target.value})}>
+          <option value="">품질점수 전체</option>
+          {[5,4,3,2,1].map(score => <option key={score} value={score}>{score}점</option>)}
+        </select>
+      </>}
       <button type="button" aria-haspopup="dialog" onClick={() => setDraft({
         division:filters.division, examiner:filters.examiner, model:filters.model, kind:filters.kind,
       })}>상세 필터</button>
