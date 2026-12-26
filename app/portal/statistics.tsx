@@ -147,7 +147,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       returnButton.current?.scrollIntoView({ block: 'start' });
     }
   }, [group]);
-  const [manage, setManage] = useState(false);
   const [chart, setChart] = useState<ChartView>({ group: 'model', graph: false });
   const [drill, setDrill] = useState<{ bureau: string; parent: Filters }>();
   const drillBureau = admin && group?.kind === 'division' ? group.bureau : drill?.bureau;
@@ -163,7 +162,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
   const showAll = !!all && !drillBureau;
   const target = drillBureau ?? bureau;
-  const canManage = !detailed && bureaus.includes(target);
   function selectSection(next: Section) {
     if (detail) setFilters(detail.parent);
     setView(next);
@@ -195,10 +193,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   return <div className="pp-stat" ref={top}>
     <Heading title={detailed ? '상세 통계' : '운영 현황'}>
       <div className="pp-row pp-stat-actions">
-        {canManage && <button type="button" className="pp-small" disabled={busy}
-          aria-expanded={manage} aria-controls="stat-management" onClick={() => setManage(!manage)}>
-          의뢰·공지 관리<span className="pp-chevron" aria-hidden="true" />
-        </button>}
         <button type="button" className="pp-small" aria-label="새로고침" title="새로고침" disabled={busy} onClick={refresh}>
           <AppIcon name="refresh" size={18} />
         </button>
@@ -222,8 +216,9 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
     </div>}
     <StatisticsFilters admin={admin} filters={filters} setFilters={change} reset={reset}
       drillBureau={drillBureau} pinnedDivision={pinnedDivision} cpc4={cpc4} />
-    {canManage && <section id="stat-management" className="pp-operation" hidden={!manage} aria-label="의뢰·공지 관리">
-      {manage && <OperationControls bureau={target} all={showAll} />}
+    {!detailed && <section className="pp-stat-panel pp-stat-overview" aria-label="운영 요약">
+      <Overview stats={data} />
+      {bureaus.includes(target) && <OperationControls key={showAll ? 'all' : target} bureau={target} all={showAll} />}
     </section>}
     {detailed && <div className="pp-stat-panel pp-stat-detail">
       <header>
@@ -242,15 +237,12 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
     </div>}
     {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
       : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
-      : !data.requests ? <>{!detailed && <Overview stats={data} />}<div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
+      : !data.requests ? <div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
         {month ? <button type="button" className="pp-small" onClick={() => change({ ...defaults(), all, month: '' })}>전체 기간 보기</button>
           : (division || examiner || model || cpc) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
-      </Empty></div></>
+      </Empty></div>
       : detailed ? <Details stats={data} all={showAll} active={active} filter={filter} batch={batch}
           openModels={group => setView({ group, parent: filters })} />
-      : <>
-        <Overview stats={data} />
-        <Charts stats={data} all={showAll} busy={busy} controls={{ view: chart, changeView: setChart, openBureau }} />
-      </>}
+      : <Charts stats={data} all={showAll} busy={busy} controls={{ view: chart, changeView: setChart, openBureau }} />}
   </div>;
 }

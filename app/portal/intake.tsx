@@ -7,9 +7,8 @@ import { call, problem, useData, usePortal } from './common';
 import { NoticeEditor } from './notice';
 
 type Editor = { policy: BureauIntake } | { bureau: string; notice: PortalNotice };
-type IntakeChange = Pick<IntakePolicy, 'limit' | 'bureauLimit'> | Pick<IntakePolicy, 'requestsPaused'>;
 
-function saveIntake({ bureau, version }: BureauIntake, changes: IntakeChange) {
+function saveIntake({ bureau, version }: BureauIntake, changes: IntakePolicy) {
   return call(bureau, '/admin/bureaus/' + encodeURIComponent(bureau) + '/policy', 'PUT', { version, ...changes });
 }
 
@@ -17,32 +16,33 @@ function count(n: number | null) {
   return n === null ? '제한 없음' : n.toLocaleString('ko-KR') + '건';
 }
 
-function IntakeStatus({ policy }: { policy: BureauIntake }) {
-  const full = policy.bureauLimit !== null && policy.bureauUsed >= policy.bureauLimit;
-  return <span role="status" className="pp-status" data-state={policy.requestsPaused ? 'failed' : full ? 'pending' : 'complete'}>
-    {policy.requestsPaused ? '접수 중지' : full ? '한도 도달' : '접수 중'}
+function IntakeStatus({ items }: { items: BureauIntake[] }) {
+  const restricted = items.filter(row => row.requestsPaused || (row.bureauLimit !== null && row.bureauUsed >= row.bureauLimit));
+  if (!restricted.length) return null;
+  const paused = restricted.some(row => row.requestsPaused);
+  return <span role="status" className="pp-status" data-state={paused ? 'failed' : 'pending'}>
+    {items.length > 1 ? '접수 제한 ' + restricted.length + '곳' : paused ? '접수 중지' : '한도 도달'}
   </span>;
 }
 
+function LimitValue({ items, field }: { items: BureauIntake[]; field: 'limit' | 'bureauLimit' }) {
+  if (!items.length) return <dd>—</dd>;
+  const value = items[0][field];
+  if (items.some(row => row[field] !== value)) return <dd className="pp-limit-text">국별 상이</dd>;
+  if (value === null) return <dd className="pp-limit-text">제한 없음</dd>;
+  return <dd className={value >= 100_000 ? 'pp-limit-long' : undefined}>{value.toLocaleString('ko-KR')}<span>건</span></dd>;
+}
+
 function IntakeActions({ policy, edit }: { policy: BureauIntake; edit: (editor: Editor) => void }) {
-  const { busy, run, refresh } = usePortal();
-  const { bureau, requestsPaused: paused } = policy;
-  function toggleIntake() {
-    run(async () => {
-      await saveIntake(policy, { requestsPaused: !paused });
-      refresh();
-    }, bureau + (paused ? ' 의뢰 접수 중지를 해제했습니다.' : ' 신규 의뢰 접수를 중지했습니다.'));
-  }
+  const { busy, run } = usePortal();
+  const { bureau } = policy;
   function openNotice() {
     run(async () => edit({ bureau, notice: await call<PortalNotice>(bureau, '/notice') }));
   }
-  return <div className="pp-row" role="group" aria-label={bureau + ' 의뢰·공지 관리'}>
-    <button disabled={busy} className="pp-small" aria-haspopup="dialog" onClick={() => edit({ policy })}>한도 수정</button>
-    <button disabled={busy} className={'pp-small ' + (paused ? 'pp-primary' : 'pp-danger')} onClick={toggleIntake}>
-      {paused ? '의뢰 재개' : '의뢰 중지'}
-    </button>
-    <button disabled={busy} className="pp-small pp-notice-action" aria-haspopup="dialog" onClick={openNotice}>
-      <AppIcon name="notification" size={17} />{policy.noticePublished ? '공지 수정' : '공지 작성'}
+  return <div className="pp-intake-actions" role="group" aria-label={bureau + ' 의뢰·공지 관리'}>
+    <button type="button" disabled={busy} className="pp-small" aria-haspopup="dialog" onClick={() => edit({ policy })}>한도 수정</button>
+    <button type="button" disabled={busy} className="pp-small" aria-haspopup="dialog" onClick={openNotice}>
+      {policy.noticePublished ? '공지 수정' : '공지 작성'}
     </button>
   </div>;
 }
@@ -52,13 +52,14 @@ function LimitEditor({ policy, close }: { policy: BureauIntake; close: () => voi
   const { bureau: target, bureauUsed: used } = policy;
   const [limit, setLimit] = useState(String(policy.limit));
   const [total, setTotal] = useState(String(policy.bureauLimit ?? ''));
+  const [paused, setPaused] = useState(policy.requestsPaused);
   const bureauLimit = total === '' ? null : Number(total);
-  const changed = Number(limit) !== policy.limit || bureauLimit !== policy.bureauLimit;
+  const changed = Number(limit) !== policy.limit || bureauLimit !== policy.bureauLimit || paused !== policy.requestsPaused;
   return <AdminDialog title={target + ' 의뢰 한도 수정'} changed={changed} close={close}
     action={{
       label: '변경 저장', disabled: !changed,
-      submit: () => saveIntake(policy, { limit: Number(limit), bureauLimit }),
-      success: target + ' 의뢰 한도를 저장했습니다.',
+      submit: () => saveIntake(policy, { limit: Number(limit), bureauLimit, requestsPaused: paused }),
+      success: target + ' 의뢰 설정을 저장했습니다.',
     }}>
     <label>심사관별 의뢰 한도 (건)
       <input data-initial="" required disabled={busy} type="number" min={1} max={maxExaminerLimit} value={limit} onChange={e => setLimit(e.target.value)} />
@@ -72,33 +73,53 @@ function LimitEditor({ policy, close }: { policy: BureauIntake; close: () => voi
     </div>
     {bureauLimit !== null && bureauLimit <= used &&
       <p className="pp-admin-warning" role="status">이 한도에서는 새 의뢰를 받을 수 없습니다.</p>}
+    <fieldset disabled={busy}>
+      <legend>접수 상태</legend>
+      <div className="pp-admin-roles">
+        <button type="button" aria-pressed={!paused} onClick={() => setPaused(false)}>
+          {policy.requestsPaused ? '의뢰 재개' : '의뢰 접수'}
+        </button>
+        <button type="button" className="pp-intake-pause" aria-pressed={paused} onClick={() => setPaused(true)}>의뢰 중지</button>
+      </div>
+    </fieldset>
   </AdminDialog>;
 }
 
 export function OperationControls({ bureau, all }: { bureau: string; all: boolean }) {
-  const { revision, refresh } = usePortal();
+  const { revision, refresh, busy } = usePortal();
+  const [expanded, setExpanded] = useState(false);
   const [editing, edit] = useState<Editor>();
   const close = () => edit(undefined);
   const path = all ? '/admin/intake' : '/admin/intake?scope=current';
   const { data, error } = useData<{ items: BureauIntake[] }>(bureau, path, revision);
-  if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>;
-  if (!data) return <div className="pp-wait" role="status">불러오는 중</div>;
+  if (error) return <div role="alert" className="pp-intake-error pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>;
+  const items = data?.items ?? [];
   return <>
-    <div className="pp-admin-panel pp-intake pp-table">
-      <table aria-label="의뢰·공지 관리">
-        <thead><tr>
-          <th scope="col">심사국</th><th scope="col">접수 상태</th>
-          <th scope="col">심사관별 한도</th><th scope="col">심사국 누적 / 한도</th><th scope="col">관리</th>
-        </tr></thead>
-        <tbody>{data.items.map(row => <tr key={row.bureau}>
-          <th scope="row">{row.bureau}</th>
-          <td><IntakeStatus policy={row} /></td>
-          <td data-label="심사관별 한도">{count(row.limit)}</td>
-          <td data-label="심사국 누적 / 한도"><strong>{count(row.bureauUsed)}</strong> / {count(row.bureauLimit)}</td>
-          <td><IntakeActions policy={row} edit={edit} /></td>
-        </tr>)}</tbody>
-      </table>
+    <dl className="pp-stat-limits" aria-label="의뢰 한도" aria-busy={!data}>
+      <div>
+        <dt><AppIcon name="user" size={21} />심사관별 한도</dt>
+        <LimitValue items={items} field="limit" />
+      </div>
+      <div>
+        <dt><AppIcon name="hierarchy" size={21} />심사국별 한도</dt>
+        <LimitValue items={items} field="bureauLimit" />
+      </div>
+    </dl>
+    <div className="pp-intake-tools">
+      <IntakeStatus items={items} />
+      {all ? <button type="button" className="pp-small" disabled={!data || busy}
+        aria-expanded={expanded} aria-controls="pp-intake-bureaus" onClick={() => setExpanded(!expanded)}>
+        심사국별 관리<span className="pp-chevron" aria-hidden="true" />
+      </button> : items[0] && <IntakeActions policy={items[0]} edit={edit} />}
     </div>
+    {all && <ul id="pp-intake-bureaus" className="pp-intake-bureaus" aria-label="심사국별 관리" hidden={!expanded}>
+      {expanded && items.map(row => <li key={row.bureau}>
+        <div className="pp-row"><strong>{row.bureau}</strong><IntakeStatus items={[row]} /></div>
+        <span>심사관별 <b>{count(row.limit)}</b></span>
+        <span>심사국별 <b>{count(row.bureauLimit)}</b></span>
+        <IntakeActions policy={row} edit={edit} />
+      </li>)}
+    </ul>}
     {editing && ('notice' in editing
       ? <NoticeEditor {...editing} close={close} />
       : <LimitEditor {...editing} close={close} />)}

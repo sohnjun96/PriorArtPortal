@@ -5,16 +5,16 @@ import { breakdownLabels, breakdowns, classified, percent, performanceRows, type
 
 const count = (n: number) => n.toLocaleString('ko-KR') + '건';
 
-export function Overview({ stats: s }: { stats: Stats }) {
+export function Overview({ stats }: { stats?: Stats }) {
   const cards = [
-    ['clipboard-list', '조사 의뢰', s.applications, '참여 심사관 ' + s.participants.toLocaleString('ko-KR') + '명'],
-    ['document-text', '납품 완료', s.deliveredApplications, '납품 대기 ' + count(s.applications - s.deliveredApplications)],
-    ['chart-square', '평가 완료', s.evaluatedApplications, '평가 대기 ' + count(s.deliveredApplications - s.evaluatedApplications)],
+    ['clipboard-list', '조사 의뢰', stats?.applications],
+    ['document-text', '납품 완료', stats?.deliveredApplications],
+    ['chart-square', '평가 완료', stats?.evaluatedApplications],
   ] as const;
-  return <dl className="pp-stat-panel pp-stat-overview" aria-label="의뢰 및 AI 검색 결과 현황">
-    {cards.map(([icon, label, value, detail]) => <div key={label}>
+  return <dl className="pp-stat-counts" aria-label="의뢰 및 AI 검색 결과 현황">
+    {cards.map(([icon, label, value]) => <div key={label}>
       <dt><AppIcon name={icon} size={21} />{label}</dt>
-      <dd><strong>{value.toLocaleString('ko-KR')}<span>건</span></strong><small>{detail}</small></dd>
+      <dd>{value === undefined ? '—' : <>{value.toLocaleString('ko-KR')}<span>건</span></>}</dd>
     </div>)}
   </dl>;
 }
