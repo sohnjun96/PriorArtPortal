@@ -425,6 +425,27 @@ function payload(job) {
       relatedClaims: [1], reportMd: '## 문헌별 검토\n샘플 내용' }] };
 }
 
+async function checkJobStates(request) {
+  const path = '/jobs?' + new URLSearchParams({ q: request.applicationNumber });
+  const { items } = await frontier(path + '&limit=80');
+  assert.ok(items.some(job => job.state === 'delivered'));
+  const outstanding = items.filter(job => job.state !== 'delivered');
+  assert.ok(outstanding.some(job => job.state === 'failed'));
+  assert.ok(outstanding.some(job => job.state === 'cancelled'));
+  const filtered = path + '&state=queued,in_progress,failed,cancelled';
+  assert.deepEqual((await frontier(filtered + '&limit=80')).items, outstanding);
+  const first = await frontier(filtered + '&page=1&limit=1');
+  assert.equal(first.pages, outstanding.length);
+  assert.deepEqual(first.items, outstanding.slice(0, 1));
+  const next = await frontier(filtered + '&limit=1&cursor=' + encodeURIComponent(first.nextCursor));
+  assert.deepEqual(next.items, outstanding.slice(1, 2));
+  const model = request.jobs[0].model;
+  const selected = await frontier(path + '&model=' + encodeURIComponent(model) + '&state=delivered&state=cancelled,delivered');
+  assert.deepEqual(selected.items, items.filter(job => job.model === model && ['delivered', 'cancelled'].includes(job.state)));
+  await frontier(path + '&state=queued,unknown', 'GET', undefined, 400);
+  console.log('Passed multiple job states, model and search filters, page counts and cursors.');
+}
+
 async function checkOptionalReports(pc) {
   const { jobs: [first, second] } = await examiner('/requests', 'POST', await lookup());
   assert.ok(first.maxCitations >= 2, 'Use the default sample policy for mixed citations');
@@ -917,6 +938,7 @@ try {
   await checkRecall(pc, b, scope);
   const assignment = await other(second + '/claim', 'POST', {});
   await other(second + '/failure', 'POST', { leaseId: assignment.leaseId, reason: '테스트 재배정' });
+  await checkJobStates(request);
   await other('/admin' + second + '/retry', 'POST', {}, 403);
   await admin('/admin' + second + '/retry', 'POST', {});
   const retry = await frontier(second + '/claim', 'POST', {});

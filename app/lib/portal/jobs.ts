@@ -1,17 +1,20 @@
-import { conflict, id, value } from './common';
+import { conflict, id, required, value } from './common';
+import { jobStates } from './job-states';
 import { getJob, jobSelect, jobView, listPagination, notFound, type Ctx, type JobRow } from './store';
 import { publicationPdf } from './kipris';
 
 export async function listJobs(c:Ctx) {
   c.allow(c.staff);
-  const state = c.query.get('state') || '', model = c.query.get('model') || '';
+  const states = [...new Set(c.query.getAll('state').flatMap(value => value ? value.split(',') : []))];
+  required(states.every(state => jobStates.includes(state)), '조사 상태를 확인해 주세요.');
+  const model = c.query.get('model') || '';
   const {size,cursor,numbered,offset} = listPagination(c);
   const q = value(c.query.get('q'), 120, true);
   const number = q.replace(/[\s-]/g, '');
   const filter = ` WHERE r.bureau=? AND (?='' OR j.model=?)
-    AND (?='' OR j.state=?)
+    ${states.length ? `AND j.state IN (${states.map(() => '?').join(',')})` : ''}
     ${q ? "AND (instr(lower(r.title),lower(?))>0 OR (?<>'' AND instr(replace(r.number,'-',''),?)>0))" : ''}`;
-  const args = [c.bureau,model,model,state,state,...(q ? [q,number,number] : [])];
+  const args = [c.bureau,model,model,...states,...(q ? [q,number,number] : [])];
   const rows = await c.all<JobRow>(jobSelect() + filter + `
     AND (?='' OR r.created||j.id>?) ORDER BY r.created,j.id LIMIT ? OFFSET ?`,...args,cursor,cursor,size+1,offset);
   let pages: number | undefined;

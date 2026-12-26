@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import AppIcon from '@/app/components/app-icon';
 import { NoticePanel } from './notice';
 import { Pager } from './pager';
+import { jobStateNames, jobStates } from '@/app/lib/portal/job-states';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
 import { BureauPicker, call, dateText, Download, Empty, evaluationColumns, Heading, modelText, numberText, problem, RequestEvaluationCells, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
@@ -313,19 +314,51 @@ function JobItem({ job, go, admin, act }: { job: Job; go: Go; admin: boolean; ac
   </CaseRow>;
 }
 
-export const initialJobFilters = { state: '', model: '', q: '', page: 1 };
+const frontierStates = jobStates.filter(state => state !== 'delivered');
+type JobFilters = ListFilters & { states?: string[]; model: string };
+export const initialJobFilters: JobFilters = { model: '', q: '', page: 1 };
 
-export function Jobs(props: ListProps<typeof initialJobFilters>) {
-  const { go, actor, filters } = props;
+function JobStateFilter({ states, onChange }: { states: string[]; onChange: (states: string[]) => void }) {
+  const { busy } = usePortal();
+  const all = states.length === jobStates.length;
+  function toggle(state: string, checked: boolean) {
+    onChange(jobStates.filter(item => item === state ? checked : states.includes(item)));
+  }
+  return <div className="pp-job-states" role="group" aria-label="조사 상태">
+    <label className="pp-check">
+      <input type="checkbox" disabled={busy} checked={all}
+        ref={input => { if (input) input.indeterminate = !all && states.length > 0; }}
+        onChange={event => onChange(event.target.checked ? jobStates : [])} />
+      전체 상태
+    </label>
+    {jobStates.map(state => <label className="pp-check" key={state}>
+      <input type="checkbox" disabled={busy} checked={states.includes(state)} onChange={event => toggle(state, event.target.checked)} />
+      {jobStateNames[state]}
+    </label>)}
+  </div>;
+}
+
+export function Jobs(props: ListProps<JobFilters>) {
+  const { go, actor, filters, setFilters } = props;
   const { run, busy, bureau, refresh, revision } = usePortal();
   const { search, setSearch, filter, reset, restore, changePage } = useWorkList(props);
-  const { state, model, q, page } = filters;
+  const defaults = actor.role === 'frontier' ? frontierStates : jobStates;
+  const { states = defaults, model, q, page } = filters;
+  const statesChanged = states.length !== defaults.length || defaults.some(state => !states.includes(state));
+  const allStates = states.length === jobStates.length;
   const query = new URLSearchParams({ includeModels: '1', page: String(page) });
   if (q.trim()) query.set('q', q.trim());
-  if (state) query.set('state', state);
+  if (!allStates) query.set('state', states.join(','));
   if (model) query.set('model', model);
-  const { data, previous, error } = useData<{ items: Job[]; models?: string[]; pages: number }>(bureau, '/jobs?' + query, revision);
-  const models = (data ?? previous)?.models ?? (model ? [model] : []);
+  const path = states.length ? '/jobs?' + query : '';
+  const { data: result, previous, error } = useData<{ items: Job[]; models?: string[]; pages: number }>(bureau, path, revision);
+  const models = (result ?? previous)?.models ?? (model ? [model] : []);
+  // Delivering the last matching job on a page can remove that page from the filtered list.
+  const lastPage = Math.max(1, result?.pages ?? page);
+  useEffect(() => {
+    if (page > lastPage) setFilters({ ...filters, page: lastPage });
+  }, [filters, lastPage, page, setFilters]);
+  const data = page > lastPage ? undefined : result;
   const act: Action = (job, op, success, reason) => run(async () => {
     const path = (op === 'retry' || op === 'recall' ? '/admin' : '') + '/jobs/' + job.jobId + '/' + op;
     await call(bureau, path, 'POST', op === 'recall' ? { assignmentRevision: job.assignmentRevision } : { leaseId: job.leaseId, reason });
@@ -345,20 +378,17 @@ export function Jobs(props: ListProps<typeof initialJobFilters>) {
           <option value="">전체 모델</option>
           {models.map(name => <option key={name} value={name}>{modelText(name)}</option>)}
         </select>
-        <select aria-label="조사 상태" value={state} disabled={busy} onChange={e => filter({ state: e.target.value })}>
-          <option value="">전체 상태</option><option value="queued">조사 대기</option><option value="in_progress">조사 중</option>
-          <option value="failed">조사 실패</option><option value="delivered">납품 완료</option>
-          <option value="cancelled">취소</option>
-        </select>
-        <button disabled={busy || !(state || model || search || page > 1)} onClick={() => reset(initialJobFilters)}>
+        <JobStateFilter states={states} onChange={states => filter({ states })} />
+        <button disabled={busy || !(statesChanged || model || search || page > 1)} onClick={() => reset(initialJobFilters)}>
           <AppIcon name="refresh" size={16} />초기화
         </button>
       </div>
-      {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
+      {!states.length ? <Empty>조회할 조사 상태를 선택해 주세요.</Empty>
+        : error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
         : !data ? <div className="pp-wait" role="status">불러오는 중</div>
         : data.items.length ? <WorkList restore={restore}>{data.items.map(job =>
           <JobItem key={job.jobId} job={job} go={go} admin={actor.role === 'admin'} act={act} />)}</WorkList>
-        : <Empty>{state || model || q ? '조건에 맞는 작업이 없습니다.' : '검색 작업이 없습니다.'}</Empty>}
+        : <Empty>{!allStates || model || q ? '조건에 맞는 작업이 없습니다.' : '검색 작업이 없습니다.'}</Empty>}
     </div>
     {data && <Pager label="AI 검색" page={page} pages={data.pages} onChange={changePage} />}
   </>;

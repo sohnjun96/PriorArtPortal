@@ -1,9 +1,16 @@
 .pp .pp-work-filters {
-  display: grid; grid-template-columns: minmax(210px,1fr) minmax(120px,22%) minmax(120px,18%) auto;
+  display: grid; grid-template-columns: minmax(0,1fr) 16% auto auto;
   align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--pp-soft);
 }
 .pp .pp-work-filters :is(select,button) { height: 44px; min-height: 44px; font-size: 15px; }
 .pp .pp-work-filters button { padding: 6px 15px; }
+.pp .pp-job-states { display: flex; gap: 8px; }
+.pp .pp-job-states .pp-check {
+  align-items: center; min-height: 40px; gap: 6px; white-space: nowrap; font-size: 15px; color: var(--pp-muted);
+}
+.pp .pp-job-states input[type=checkbox] { margin-top: 0 !important; }
+.pp .pp-job-states .pp-check:has(:checked) { font-weight: 500; color: var(--pp-ink); }
+.pp .pp-job-states .pp-check:first-child { color: var(--pp-blue); font-weight: 600; }
 .pp .pp-work-search { position: relative; color: var(--pp-muted); }
 .pp .pp-work-search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .pp .pp-work-filters .pp-work-search input[type=search] { padding: 8px 12px 8px 42px; min-height: 44px; font-size: 15px; }
@@ -180,11 +187,20 @@
   .pp .pp-work-list .pp-work-action > div { justify-content: flex-end; }
   .pp .pp-work-list :is(.pp-work-link,.pp-case-open) { min-height: 44px; }
 }
+@container (max-width: 1160px) {
+  .pp .pp-work-filters { grid-template-columns: minmax(0,1fr) 26% auto; row-gap: 6px; padding-bottom: 10px; }
+  .pp .pp-job-states { grid-column: 1/-1; grid-row: 2; }
+}
 @container (max-width: 720px) {
-  .pp .pp-work-filters { grid-template-columns: 1fr 1fr auto; padding: 14px; gap: 8px; }
+  .pp .pp-work-filters { grid-template-columns: minmax(0,1fr) auto; padding: 14px; gap: 8px; }
   .pp .pp-work-filters .pp-work-search { grid-column: 1 / -1; }
   .pp .pp-work-filters button { gap: 5px; padding-inline: 10px; }
   .pp .pp-work-filters :is(button,select) { font-size: 14px; }
+  .pp .pp-job-states { grid-row: 3; }
+}
+@container (max-width: 600px) {
+  .pp .pp-job-states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 6px; }
+  .pp .pp-job-states .pp-check { font-size: 14px; padding-inline: 0; }
 }
 @container (max-width: 680px) {
   .pp .pp-head:has(.pp-request-tools) { align-items: center; }
@@ -211,8 +227,7 @@
   .pp .pp-work-model button { width: 100%; }
 }
 @container (max-width: 340px) {
-  .pp .pp-work-filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-  .pp .pp-work-filters button { grid-column: 1/-1; }
+  .pp .pp-job-states { grid-template-columns: repeat(2, 1fr); }
   .pp .pp-work-list[data-requests] .pp-work-row { padding-inline: 10px; column-gap: 4px; }
   .pp .pp-work-list .pp-work-number { font-size: 14px; gap: 4px; }
   .pp .pp-work-row .pp-status { font-size: 13px; padding-inline: 7px; }

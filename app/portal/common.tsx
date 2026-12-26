@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import { jobStateNames } from '@/app/lib/portal/job-states';
 import type { RequestEvaluation } from '@/app/lib/portal/request-evaluation';
 
 export function apiUrl(bureau: string, path: string) {
@@ -123,8 +124,8 @@ export const dateText = (value: string) => koreanDate.format(new Date(value));
 export const numberText = (value: string) => value.replace(/^(\d{2})(\d{4})(\d{7})$/, '$1-$2-$3');
 export const modelText = (model: string) => model === 'chatgpt' ? 'ChatGPT' : model === 'claude' ? 'Claude' : model;
 const statusNames: Record<string, string> = {
-  pending: '접수', queued: '조사 대기', in_progress: '조사 중', delivered: '납품 완료', failed: '조사 실패',
-  cancelled: '취소', partial: '일부 납품', complete: '납품 완료', waiting: '평가 대기', reviewing: '평가 중', rating: '일부 평가', evaluated: '평가 완료',
+  ...jobStateNames, pending: '접수', partial: '일부 납품', complete: '납품 완료', waiting: '평가 대기',
+  reviewing: '평가 중', rating: '일부 평가', evaluated: '평가 완료',
 };
 
 export function Status({ state }: { state: string }) {
