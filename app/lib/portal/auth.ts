@@ -137,18 +137,12 @@ function sessionResponse(request: Request, bureau: string, token: string, data: 
   } });
 }
 
-function audit(db: D1Database, actor: Actor, action: string, target: string, bureau: string) {
-  return db.prepare('INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at) VALUES (?,?,?,?,?,?)')
-    .bind(id(), actor.id, action, target, bureau, iso());
-}
-
 type UserRow = { id: string; login_id: string | null; bureau: string; division: string; is_admin: number; scopes: string | null; disabled_at: string | null };
 const users = `SELECT u.id,u.bureau,u.division,u.is_admin,u.disabled_at,l.login_id,
   (SELECT group_concat(g.bureau) FROM portal_grants g WHERE g.user_id=u.id) AS scopes FROM portal_users u
   LEFT JOIN portal_org_logins l ON l.user_id=u.id`;
 
-function actorOf(row: UserRow): Actor {
-  const frontierBureaus = row.scopes?.split(',') ?? [];
+function actorOf(row: UserRow, frontierBureaus = row.scopes?.split(',') ?? []): Actor {
   return {
     id: row.id, loginId: row.login_id ?? (row.id === ADMIN_ID ? 'admin' : undefined),
     bureau: row.bureau, division: row.division, frontierBureaus,
@@ -415,26 +409,48 @@ function accountTarget(bureau: string, actor: Actor, row: UserRow, requireLogin:
   return { eligible, match };
 }
 
-async function changeOrganization(db: D1Database, bureau: string, actor: Actor, row: UserRow, body: Record<string, unknown>) {
-  if (!row.login_id || (actor.role !== 'admin' && body.bureau !== bureau)) throw forbidden();
-  const org = profile(bureau, body);
-  const { eligible, match } = accountTarget(bureau, actor, row, true);
-  try {
-    const [changed] = await db.batch([
+async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: UserRow,
+  organization: Record<string, unknown> | null, scopes: unknown) {
+  if (organization && (!row.login_id || (actor.role !== 'admin' && organization.bureau !== bureau))) throw forbidden();
+  const org = organization && profile(bureau, organization);
+  const { eligible, match } = accountTarget(bureau, actor, row, !!org);
+  const writes: D1PreparedStatement[] = [];
+  let grants: string[] | undefined;
+  // Match the original affiliation until the last step. A login collision rolls back grants and key revocations too.
+  if (!org || scopes !== undefined) {
+    if (actor.role !== 'admin') throw forbidden();
+    const allowed = new Set(organizations(bureau).map(item => item.bureau));
+    required(Array.isArray(scopes) && scopes.length <= allowed.size && scopes.every(item => allowed.has(item)), '담당 심사국을 확인해 주세요.');
+    grants = [...new Set<string>(scopes)];
+    writes.push(
+      db.prepare(`DELETE FROM portal_grants WHERE user_id IN (${eligible})`).bind(...match),
+      db.prepare(`INSERT INTO portal_grants (user_id,bureau)
+        SELECT u.id,b.value FROM (${eligible}) u CROSS JOIN json_each(?) b`).bind(...match, JSON.stringify(grants)),
+      db.prepare(`UPDATE portal_api_keys SET revoked_at=? WHERE user_id IN (${eligible}) AND revoked_at IS NULL
+        AND bureau NOT IN (SELECT bureau FROM portal_grants WHERE user_id=?)`).bind(iso(), ...match, row.id),
+      db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
+        SELECT ?,?,'frontier.replace',id,?,? FROM (${eligible})`).bind(id(), actor.id, bureau, iso(), ...match),
+    );
+  }
+  if (org) {
+    writes.push(
       db.prepare(`UPDATE portal_users SET bureau=?,division=? WHERE id IN (${eligible})`)
         .bind(org.bureau, org.division, ...match),
       db.prepare('UPDATE portal_org_logins SET bureau=?,division=? WHERE user_id=? AND changes()=1')
         .bind(org.bureau, org.division, row.id),
       db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
         SELECT ?,?,'user.profile',?,?,? WHERE changes()=1`).bind(id(), actor.id, row.id, org.bureau, iso()),
-    ]);
-    if (!changed.meta.changes) throw stale();
+    );
+  }
+  try {
+    const changes = await db.batch(writes);
+    if (!changes.at(-1)?.meta.changes) throw stale();
   } catch (error) {
-    if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message))
+    if (org && error instanceof Error && /UNIQUE constraint failed/i.test(error.message))
       throw conflict('해당 심사과에 같은 아이디가 있어 소속을 변경할 수 없습니다.');
     throw error;
   }
-  return Response.json(actorOf({ ...row, ...org }));
+  return Response.json(actorOf({ ...row, ...org }, grants));
 }
 
 async function changeAccountStatus(db: D1Database, bureau: string, actor: Actor, row: UserRow, restore: boolean, disabledAt: unknown) {
@@ -486,24 +502,11 @@ async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: s
   if (user.is_admin || userId === ADMIN_ID || userId.startsWith('sample-') || userId === actor.id ||
     (!admin && (user.scopes || !user.login_id))) throw forbidden();
   if (action === 'profile' && method === 'PUT')
-    return changeOrganization(db, bureau, actor, user, body);
+    return updateAccount(db, bureau, actor, user, body, body.bureaus);
   if (restore || (!action && method === 'DELETE'))
     return changeAccountStatus(db, bureau, actor, user, restore, body.disabledAt);
-  if (action === 'frontier' && (method === 'PUT' || method === 'DELETE')) {
-    const scopes = method === 'DELETE' ? [] : body.bureaus;
-    const allowed = new Set(organizations(bureau).map(item => item.bureau));
-    required(Array.isArray(scopes) && scopes.length <= allowed.size && scopes.every(item => allowed.has(item)), '담당 심사국을 확인해 주세요.');
-    const grants = Array.from(new Set<string>(scopes));
-    await db.batch([
-      db.prepare('DELETE FROM portal_grants WHERE user_id=?').bind(user.id),
-      ...grants.map(name => db.prepare(`INSERT INTO portal_grants (user_id,bureau)
-        SELECT id,? FROM portal_users WHERE id=? AND disabled_at IS NULL`).bind(name, user.id)),
-      db.prepare(`UPDATE portal_api_keys SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL
-        AND bureau NOT IN (SELECT bureau FROM portal_grants WHERE user_id=?)`).bind(iso(), user.id, user.id),
-      audit(db, actor, 'frontier.replace', user.id, bureau),
-    ]);
-    return Response.json(await findUser(db, user.id));
-  }
+  if (action === 'frontier' && (method === 'PUT' || method === 'DELETE'))
+    return updateAccount(db, bureau, actor, user, null, method === 'DELETE' ? [] : body.bureaus);
   return null;
 }
 

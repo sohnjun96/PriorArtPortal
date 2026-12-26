@@ -188,6 +188,9 @@ try {
   await assert.rejects(() => api(frontier, 'PUT', profileUrl, { ...alternate, bureau: '가상국' }), bad(403));
   await assert.rejects(() => api(frontier, 'PUT', profileUrl, { ...alternate, division: '미지정' }), bad(400));
   await assert.rejects(() => api(admin, 'PUT', '/admin/users/sample-examiner/profile', alternate), bad(403));
+  await assert.rejects(() => api(frontier, 'PUT', profileUrl, { ...alternate, bureaus: [scope] }), bad(403));
+  await assert.rejects(() => api(admin, 'PUT', profileUrl, { ...alternate, bureaus: ['가상국'] }), bad(400));
+  assert.deepEqual(await api(member, 'GET', '/me'), user);
   const reassigned = await api(frontier, 'PUT', profileUrl, { ...alternate, role: 'admin', loginId: 'changed' });
   assert.deepEqual({ ...reassigned, via: 'session' }, { ...user, ...alternate });
   assert.deepEqual((await api(frontier, 'GET', '/admin/users?includeDisabled=1')).items.find(row => row.id === user.id), reassigned);
@@ -252,6 +255,10 @@ try {
   const caller = await authenticateKey(first.key);
   assert.equal(caller.via, 'key');
   assert.equal(caller.id, user.id);
+  // A collision in the combined edit must roll back the grant removal and keep the key valid.
+  await assert.rejects(() => api(admin, 'PUT', profileUrl, { ...profile, bureaus: [] }), bad(409));
+  assert.deepEqual(await api(member, 'GET', '/me'), changed);
+  assert.deepEqual(await authenticateKey(first.key), caller);
   const auth = {authorization: 'Bearer ' + first.key};
   assert.equal(await api(auth, 'GET', '/me/api-keys'), null);
   await assert.rejects(() => api({...admin, authorization: 'Bearer invalid'}, 'GET', '/admin/users'), bad(401));
@@ -381,6 +388,18 @@ try {
   assert(await visible());
   assert.equal(await api(namesake, 'GET', '/me'), null);
   assert.deepEqual(await api(await login(credentials), 'GET', '/me'), secondUser);
+
+  // Change both fields through the same save action, including a demotion and a new grant.
+  const combined = '/admin/users/' + migrated.id + '/profile';
+  const { key } = await api(linked, 'POST', '/me/api-keys');
+  const demoted = await api(admin, 'PUT', combined, { ...alternate, bureaus: [] });
+  assert.deepEqual({ ...demoted, via: 'session' }, { ...migrated, ...alternate, role: 'examiner', frontierBureaus: [] });
+  assert.deepEqual(await api(linked, 'GET', '/me'), { ...demoted, via: 'session' });
+  await assert.rejects(() => authenticateKey(key), bad(401));
+  const promoted = await api(admin, 'PUT', combined, { ...profile, bureaus: [scope] });
+  assert.deepEqual({ ...promoted, via: 'session' }, migrated);
+  assert.deepEqual(await api(await login(link), 'GET', '/me'), migrated);
+  await assert.rejects(() => authenticateKey(key), bad(401));
 
   await api(frontier, 'POST', '/auth/logout');
   assert.equal(await api(frontier, 'GET', '/me'), null);
