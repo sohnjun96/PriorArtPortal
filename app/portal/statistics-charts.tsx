@@ -11,8 +11,8 @@ export function Overview({ stats: s }: { stats: Stats }) {
     ['document-text', '납품 완료', s.deliveredApplications, '납품 대기 ' + count(s.applications - s.deliveredApplications)],
     ['chart-square', '평가 완료', s.evaluatedApplications, '평가 대기 ' + count(s.deliveredApplications - s.evaluatedApplications)],
   ] as const;
-  return <dl className="pp-stat-overview" aria-label="의뢰 및 AI 검색 결과 현황">
-    {cards.map(([icon, label, value, detail]) => <div key={label} className="pp-stat-panel">
+  return <dl className="pp-stat-panel pp-stat-overview" aria-label="의뢰 및 AI 검색 결과 현황">
+    {cards.map(([icon, label, value, detail]) => <div key={label}>
       <dt><AppIcon name={icon} size={21} />{label}</dt>
       <dd><strong>{value.toLocaleString('ko-KR')}<span>건</span></strong><small>{detail}</small></dd>
     </div>)}
@@ -116,7 +116,7 @@ export function Charts({ stats: s, all, controls, busy }: {
         <td data-label="착수">{count(notice?.started ?? 0)}</td>
         {outcomes.map(([key, title]) => <td key={key} data-label={title}>
           {count(notice?.[key] ?? 0)}
-          <small>{percent(notice?.[key] ?? 0, decided)}</small>
+          {decided > 0 && <small>({percent(notice?.[key] ?? 0, decided)})</small>}
         </td>)}
         <td data-label="신규성 부정">{count(notice?.novelty ?? 0)}</td>
         <td data-label="주인용발명">{count(notice?.primaryMatch ?? 0)}</td>
@@ -140,12 +140,10 @@ export function Charts({ stats: s, all, controls, busy }: {
         <tbody>{rows.map(r => row(r, 'evaluation'))}</tbody>
         {rows.length > 1 && <tfoot>{row(total, 'evaluation')}</tfoot>}
       </table>
-      <p>출원번호별로 한 번만 세고, 배정된 모든 AI의 납품과 평가가 각각 끝나야 완료로 집계합니다.
-        인용률은 인용 여부가 확정된 문헌 기준이며, 품질점수는 평가 문헌의 평균입니다(5점 만점).</p>
     </section>
     <section className="pp-stat-panel pp-performance-chart pp-notice-overview">
       <header>
-        <h2>{label}별 활용률</h2>
+        <h2>활용률 <small>판정 {count(classified(total.notice))}</small></h2>
         <button type="button" role="switch" aria-checked={view.graph} className="pp-stat-graph-toggle"
           aria-label="활용률 그래프 보기" onClick={() => changeView({ ...view, graph: !view.graph })}>
           그래프 보기<span aria-hidden="true" />
@@ -161,8 +159,6 @@ export function Charts({ stats: s, all, controls, busy }: {
         <tbody>{rows.map(r => row(r, 'usage'))}</tbody>
         {rows.length > 1 && <tfoot>{row(total, 'usage')}</tfoot>}
       </table>
-      <p>활용률은 전부활용·일부활용·미활용으로 판정된 {count(classified(total.notice))}을 기준으로 계산합니다.
-        {!view.graph && ' 착수 건수에는 미판정 건이, 주인용발명 건수에는 신규성 부정 건이 포함됩니다.'}</p>
     </section>
   </>;
 }

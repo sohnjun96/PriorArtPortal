@@ -88,7 +88,8 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
   });
   const view = views.includes(selected) ? selected : views[0];
   if (!view) return null;
-  return <section className="pp-stat-panel">
+  return <details className="pp-stat-panel pp-stat-analysis">
+    <summary>모델 추가 분석<span className="pp-chevron" aria-hidden="true" /></summary>
     <header>
       <h2>{tables[view].name}</h2>
       <span className="pp-stat-picker">
@@ -99,7 +100,23 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
       </span>
     </header>
     <Grid key={view} table={tables[view]} />
-  </section>;
+  </details>;
+}
+
+function CountingRules({ section }: { section?: Section }) {
+  return <details className="pp-stat-guide">
+    <summary><AppIcon name="info-circle" size={17} />집계 기준<span className="pp-chevron" aria-hidden="true" /></summary>
+    <dl>
+      {section !== 'notices' && <>
+        <dt>의뢰·납품·평가</dt><dd>출원번호별로 한 번씩 셉니다. 배정된 모든 AI의 납품 또는 평가가 끝나야 각각 완료로 집계합니다.</dd>
+        {section && <><dt>납품률·평가율</dt><dd>납품률은 의뢰 중 납품 완료 비율, 평가율은 납품 완료 중 평가 완료 비율입니다.</dd></>}
+        <dt>인용률·품질점수</dt><dd>인용 여부가 확정된 문헌 중 인용한 비율과 평가 문헌의 평균 점수(5점 만점)입니다.</dd>
+        {section === 'cpc' && <><dt>CPC</dt><dd>앞 네 자리가 같은 코드는 한 번만 셉니다. 여러 분류에 속하는 출원도 전체에서는 한 건입니다.</dd></>}
+      </>}
+      <dt>활용률</dt><dd>의뢰 후 첫 통지 기준으로 전부활용·일부활용·미활용 건수를 합쳐 각 비율을 계산합니다.</dd>
+      <dt>착수·주인용발명</dt><dd>착수에는 미판정 건이, 주인용발명에는 신규성 부정 건이 포함됩니다.</dd>
+    </dl>
+  </details>;
 }
 
 function Details({ stats, all, active, batch, filter, openModels }: {
@@ -109,11 +126,9 @@ function Details({ stats, all, active, batch, filter, openModels }: {
     const notices = stats.noticeStats;
     return <section className="pp-stat-panel pp-stat-notices">
       <header>
-        <h2>통지서 활용 판정 점검</h2>
+        <h2>심사이력 확인 <small>{notices.total.checked.toLocaleString('ko-KR')} / {notices.total.delivered.toLocaleString('ko-KR')}건</small></h2>
         {notices.total.delivered > 0 && <NoticeBatchButton stats={notices} batch={batch} />}
       </header>
-      <p>납품 의뢰 {notices.total.delivered.toLocaleString('ko-KR')}건 중 심사이력을 확인한 의뢰는 {notices.total.checked.toLocaleString('ko-KR')}건입니다.
-        의뢰 후 첫 통지를 기준으로 판정하며, 등급별 건수를 선택하면 근거를 확인할 수 있습니다.</p>
       {notices.total.delivered > 0 && <div className="pp-stat-history"><NoticeBatch stats={notices} batch={batch} /></div>}
       <NoticeTable key={filter} stats={notices} table={reportTables(stats, all, 'screen').notices} filter={filter} />
     </section>;
@@ -121,16 +136,12 @@ function Details({ stats, all, active, batch, filter, openModels }: {
   const { evaluation, usage } = detailTables(stats, all, active);
   return <>
     <section className="pp-stat-panel">
-      <header><h2>{evaluation.name}</h2></header>
-      {active === 'cpc' && <p>한 출원에 여러 CPC가 있으면 앞 네 자리가 다른 분류마다 한 번씩 집계합니다. 전체 건수는 중복을 제외합니다.</p>}
+      <header><h2>납품과 평가</h2></header>
       <Grid key={active} table={evaluation} openModels={openModels} />
-      <p>출원번호별로 배정된 모든 AI의 납품과 평가가 끝나야 각각 완료로 집계합니다. 납품률은 의뢰 건수, 평가율은 납품 완료 건수 기준입니다.
-        인용률은 인용 여부가 확정된 문헌 기준이며 품질점수는 평가 문헌의 평균입니다.</p>
     </section>
     <section className="pp-stat-panel">
-      <header><h2>{usage.name}</h2></header>
+      <header><h2>통지서 활용</h2></header>
       <Grid key={active} table={usage} openModels={openModels} />
-      <p>활용률은 전부활용·일부활용·미활용으로 판정된 건의 합계를 기준으로 계산합니다. 착수에는 미판정이, 주인용발명에는 신규성 부정이 포함됩니다.</p>
     </section>
     {active === 'model' && <ModelAnalysis stats={stats} />}
   </>;
@@ -154,7 +165,8 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       returnButton.current?.scrollIntoView({ block: 'start' });
     }
   }, [group]);
-  const management = useRef<HTMLElement>(null);
+  const [manage, setManage] = useState(false);
+  const canManage = !detailed && !dataPrefix;
   const [chart, setChart] = useState<ChartView>({ group: 'model', graph: false });
   const [drill, setDrill] = useState<{ bureau: string; parent: Filters }>();
   const drillBureau = admin && group?.kind === 'division' ? group.bureau : drill?.bureau;
@@ -201,17 +213,17 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   return <div className="pp-stat" ref={top}>
     <Heading title={detailed ? '상세 통계' : '운영 현황'}>
       <div className="pp-row pp-stat-actions">
-        {!detailed && !dataPrefix && <button type="button" className="pp-small" onClick={() => {
-          management.current?.focus();
-          management.current?.scrollIntoView({ block: 'start' });
-        }}>의뢰·공지 관리<span className="pp-chevron" aria-hidden="true" /></button>}
+        {canManage && <button type="button" className="pp-small" disabled={busy}
+          aria-expanded={manage} aria-controls="stat-management" onClick={() => setManage(!manage)}>
+          의뢰·공지 관리<span className="pp-chevron" aria-hidden="true" />
+        </button>}
         <button type="button" className="pp-small" aria-label="새로고침" title="새로고침" disabled={busy} onClick={refresh}>
-          <AppIcon name="refresh" size={18} /><span>새로고침</span>
+          <AppIcon name="refresh" size={18} />
         </button>
         <button className="pp-small" aria-label="조회 결과 인쇄" title="인쇄" disabled={!data?.jobs || busy} onClick={() => window.print()}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
             <path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM16 11h2"/>
-          </svg><span>인쇄</span>
+          </svg>
         </button>
         <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" disabled={!data?.jobs || busy}
           onClick={() => data && run(() => download(data, scope, showAll))}>
@@ -219,12 +231,15 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
         </button>
       </div>
     </Heading>
-    <strong className="pp-stat-print">{scope}</strong>
+    {canManage && <section id="stat-management" className="pp-operation" hidden={!manage} aria-label="의뢰 접수와 공지 관리">
+      {manage && <OperationControls key={bureau} actor={actor} />}
+    </section>}
+    <strong className="pp-stat-print">{scope}{detailed && ' · ' + sections[active]}</strong>
     {drill && <div className="pp-stat-drill">
-      <button type="button" className="pp-small" disabled={busy} onClick={backToBureaus}>
-        <AppIcon name="arrow-left" size={17} />심사국별 통계로 돌아가기
+      <button type="button" className="pp-small" disabled={busy} onClick={backToBureaus} aria-label="심사국별 통계로 돌아가기">
+        <AppIcon name="arrow-left" size={17} />심사국별 통계
       </button>
-      <strong>{bureauLabel(drill.bureau)} · {detailed ? '상세 통계' : chart.group === 'division' ? '심사과별 통계' : 'AI 종류별 통계'}</strong>
+      <strong>{bureauLabel(drill.bureau)}</strong>
     </div>}
     <StatisticsFilters admin={admin} filters={filters} setFilters={change} reset={reset}
       drillBureau={drillBureau} pinnedDivision={pinnedDivision} cpc4={cpc4} />
@@ -237,10 +252,11 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       </header>
     </div>}
     {group && <div className="pp-stat-drill">
-      <button ref={returnButton} type="button" className="pp-small" disabled={busy} onClick={() => selectSection(group.kind)}>
-        <AppIcon name="arrow-left" size={17} />{sections[group.kind]} 통계로 돌아가기
+      <button ref={returnButton} type="button" className="pp-small" disabled={busy} onClick={() => selectSection(group.kind)}
+        aria-label={sections[group.kind] + ' 통계로 돌아가기'}>
+        <AppIcon name="arrow-left" size={17} />{sections[group.kind]}
       </button>
-      <strong>{group.kind === 'division' ? bureauLabel(group.bureau) + ' · ' + group.division : 'CPC ' + group.cpc4} · AI 모델별 통계</strong>
+      <strong>{group.kind === 'division' ? (drill ? group.division : bureauLabel(group.bureau) + ' · ' + group.division) : 'CPC ' + group.cpc4}</strong>
     </div>}
     {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
       : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
@@ -254,8 +270,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
         <Overview stats={data} />
         <Charts stats={data} all={showAll} busy={busy} controls={{ view: chart, changeView: setChart, openBureau }} />
       </>}
-    {!detailed && !dataPrefix && <section className="pp-operation" ref={management} tabIndex={-1} aria-label="의뢰 접수와 공지 관리">
-      <OperationControls key={bureau} actor={actor} />
-    </section>}
+    {!!data?.requests && <CountingRules section={detailed ? active : undefined} />}
   </div>;
 }

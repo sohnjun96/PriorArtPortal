@@ -108,10 +108,12 @@ export function NoticeTable({table,stats,filter}:{
     <div className="pp-stat-metrics" role="group" aria-label="활용 판정별 점검">
       {(Object.keys(grades) as Grade[]).map(key=>{
         const value=stats.total[key];
-        return <button key={key} type="button" disabled={!value} {...toggle('',key,value)}>
+        return <button key={key} type="button" disabled={!value} {...toggle('',key,value)}
+          title={value ? grades[key]+(key==='unresolved' ? ' 사유 확인' : ' 판정 근거 확인') : undefined}>
           <span>{grades[key]}</span>
           <strong>{value.toLocaleString('ko-KR')}건</strong>
-          <small>{key==='unresolved' ? '사유 확인' : percent(value,decided)}</small>
+          {key!=='unresolved' && decided>0 && <small>{percent(value,decided)}</small>}
+          {key==='unresolved' && value>0 && <small>사유 확인</small>}
         </button>;
       })}
     </div>

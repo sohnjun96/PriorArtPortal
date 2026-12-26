@@ -127,12 +127,11 @@ export function OperationControls({ actor }: { actor: Actor }) {
   const summary = useData<Progress>(target, admin ? '' : '/stats/monthly?summary=1', revision);
   return <>
     <div className="pp-head">
-      <h2>의뢰 접수와 공지 관리</h2>
+      <p>접수 한도는 전체 기간의 의뢰 건수 기준입니다.</p>
       {bureaus.length > 1 && <label className="pp-row">{admin ? '공지 심사국' : '적용 심사국'}
         <BureauPicker label={admin ? '공지 심사국' : '적용 심사국'} />
       </label>}
     </div>
-    <p>접수 한도는 통계 조회 조건과 관계없이 전체 기간의 의뢰를 기준으로 적용합니다.</p>
     {admin ? <IntakeOverview /> : <PolicyPanel section="admin" target={target} used={summary.data?.requests} />}
     <NoticePanel manage />
   </>;
