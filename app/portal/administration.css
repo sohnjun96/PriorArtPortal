@@ -13,6 +13,41 @@
   border-radius: var(--pp-radius);
   overflow: hidden;
 }
+.pp .pp-admin-participation {
+  padding: calc(var(--pad) - 4px) var(--pad) var(--pad);
+  border-bottom: 1px solid var(--pp-line);
+  font-variant-numeric: tabular-nums;
+}
+.pp .pp-admin-participation .pp-head { align-items: center; row-gap: 4px; }
+.pp .pp-admin-participation h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
+.pp .pp-admin-participation svg { color: var(--pp-blue); }
+.pp .pp-admin-participation strong { font-size: 23px; color: var(--pp-blue); white-space: nowrap; }
+.pp .pp-admin-participation dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 16px 28px;
+  margin: 16px 0 0;
+}
+.pp .pp-admin-participation dl > div {
+  position: relative;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  padding-bottom: 11px;
+  gap: 8px;
+}
+.pp .pp-admin-participation dl > div:only-child { grid-column: 1 / -1; }
+.pp .pp-admin-participation dt { color: var(--pp-text); font-size: 15px; }
+.pp .pp-admin-participation dd { font-weight: 700; white-space: nowrap; }
+.pp .pp-admin-participation dl > div::before, .pp .pp-admin-participation dd span {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  background: var(--pp-soft);
+  border-radius: 4px;
+}
+.pp .pp-admin-participation dd span { background: var(--krds-primary-50); }
 .pp .pp-admin-filters {
   display: grid;
   grid-template-columns: minmax(190px, 1fr) minmax(124px, .44fr) minmax(148px, .44fr) minmax(114px, .4fr);
@@ -224,7 +259,8 @@ body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
 .pp .pp-admin-identity strong { font-weight: 700; font-size: 20px; }
 .pp .pp-admin-identity span { color: var(--krds-gray-70); }
 .pp .pp-admin-affiliation { display: grid; gap: 8px 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 214px), 1fr)); }
-.pp .pp-admin-affiliation small { grid-column: 1 / -1; }
+.pp .pp-admin-affiliation :is(.pp-admin-name,small) { grid-column: 1 / -1; }
+.pp .pp-admin-name + small { margin-bottom: 8px; }
 .pp .pp-admin-roles, .pp .pp-admin-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
 .pp .pp-admin-roles button { border-color: var(--pp-line); padding-inline: 6px; }
 .pp .pp-admin-options .pp-check { padding: 12px; border: 1px solid var(--pp-line); border-radius: 8px; align-items: center; }
@@ -253,6 +289,7 @@ body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
   .pp .pp-admin-directory :is(td,th) { padding-inline: 8px; font-size: 15px; }
 }
 @container (max-width: 740px) {
+  .pp .pp-admin-participation dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
   .pp .pp-admin-filters { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
   .pp .pp-admin-filters input { grid-column: 1 / -1; }
   .pp .pp-admin-filters select { padding-inline: 6px; font-size: 15px; }
@@ -285,6 +322,11 @@ body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
   .pp .pp-admin-catalog .pp-small { padding-inline: 12px; }
 }
 @container (max-width: 398px) {
+  .pp .pp-admin-participation h2 { font-size: 16px; }
+  .pp .pp-admin-participation strong { font-size: 20px; }
+  .pp .pp-admin-participation dl { gap: 12px; }
+  .pp .pp-admin-participation :is(dt,dd) { font-size: 14px; }
+  .pp .pp-admin-participation dl > div { gap: 4px; }
   .pp .pp-admin-filters { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .pp .pp-admin-filters select:last-child { grid-column: 1 / -1; }
 }

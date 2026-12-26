@@ -1,4 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import AppIcon from '@/app/components/app-icon';
+import { parseLoginId, participation } from '@/app/lib/portal/accounts';
 import { AdminDialog } from './admin-dialog';
 import { call, Data, problem, timeText, useData, usePortal } from './common';
 import { roles } from './sign-in';
@@ -16,6 +18,10 @@ function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
   const { bureau, busy } = usePortal();
   const path = '/admin/users/' + encodeURIComponent(user.id);
   const account = accountLabel(user);
+  const [name, setName] = useState(user.loginId ?? '');
+  const { loginId, error } = parseLoginId(name);
+  const renamed = !!user.loginId && loginId !== user.loginId;
+  const nameError = renamed ? error : '';
   const [home, setHome] = useState(user.bureau);
   const [division, setDivision] = useState(user.division);
   const divisions = orgs.find(org => org.bureau === home)?.divisions ?? [];
@@ -25,7 +31,7 @@ function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
   const grants = frontier ? selected ?? [home] : [];
   const removed = user.frontierBureaus.filter(b => !grants.includes(b));
   const permissionsChanged = admin && (removed.length > 0 || grants.length !== user.frontierBureaus.length || frontier !== (user.role === 'frontier'));
-  const changed = moved || permissionsChanged;
+  const changed = renamed || moved || permissionsChanged;
   if (user.disabledAt) return <AdminDialog title="중지된 계정" changed={false} close={close}
     action={{ label: '계정 활성화', submit: () => call(bureau, path + '/restore', 'POST', { disabledAt: user.disabledAt }),
       success: '심사관 계정으로 활성화했습니다.' }}>
@@ -33,17 +39,22 @@ function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
     <p>심사관 권한으로 다시 로그인할 수 있습니다. 이전 AI 프론티어 권한과 API 키는 복구되지 않습니다.</p>
   </AdminDialog>;
   const warning = removed.length ? removed.join(', ') + ' 담당 권한이 회수되고 해당 심사국의 API 키가 폐기됩니다.' : '';
-  const review = [home !== user.bureau && '새 소속 · ' + home + ' · ' + division, warning].filter(Boolean);
+  const review = [
+    renamed && '새 로그인 아이디 · ' + loginId,
+    moved && (renamed || home !== user.bureau) && '새 소속 · ' + home + ' · ' + division,
+    warning,
+  ].filter(Boolean);
   function save() {
-    if (moved) return call(bureau, path + '/profile', 'PUT', {
-      bureau: home, division, ...(permissionsChanged && { bureaus: grants }),
+    if (moved || renamed) return call(bureau, path + '/profile', 'PUT', {
+      bureau: home, division, ...(renamed && { currentLoginId: user.loginId, newLoginId: loginId }),
+      ...(permissionsChanged && { bureaus: grants }),
     });
     return call(bureau, path + '/frontier', frontier ? 'PUT' : 'DELETE', { bureaus: grants });
   }
   return <AdminDialog wide={admin} title="심사관 정보 수정" changed={changed} close={close}
     action={{
-      label: '변경 저장', disabled: !changed || (moved && !divisions.includes(division)) || (frontier && !grants.length),
-      submit: save, success: accountName(user) + '의 정보를 저장했습니다.',
+      label: '변경 저장', disabled: !changed || !!nameError || (moved && !divisions.includes(division)) || (frontier && !grants.length),
+      submit: save, success: renamed ? '새 로그인 아이디는 ' + loginId + '입니다.' : accountName(user) + '의 정보를 저장했습니다.',
       confirm: review.length ? [account, ...review, '변경 내용을 저장할까요?'].join('\n') : undefined,
     }}
     secondary={{
@@ -51,21 +62,28 @@ function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
       confirm: account + '\n모든 기기에서 로그아웃되고 담당 권한과 API 키가 모두 폐기됩니다. ' +
         (changed ? '수정 내용을 저장하지 않고 계정을 중지할까요?' : '계정을 중지할까요?'),
     }}>
-    <div className="pp-admin-identity"><strong>{accountName(user)}</strong><span>현재 소속 · {user.bureau} · {user.division}</span></div>
-    {user.loginId && <div className="pp-admin-affiliation">
-      {admin && <label>심사국<select data-initial="" disabled={busy} value={home} onChange={e => {
+    {user.loginId ? <div className="pp-admin-affiliation">
+      <label className="pp-admin-name">이름 (로그인 아이디)
+        <input required data-initial="" disabled={busy} autoComplete="off" autoCapitalize="none" spellCheck={false}
+          maxLength={32} value={name} onChange={e => setName(e.target.value)}
+          aria-invalid={!!nameError} aria-describedby="pp-admin-name-hint" />
+      </label>
+      <small id="pp-admin-name-hint" className={nameError ? 'pp-admin-warning' : undefined} aria-live="polite">
+        {nameError || (renamed ? '다음 로그인에 사용할 아이디 · ' + loginId : '이름을 바꾸면 로그인 아이디도 변경됩니다.')}
+      </small>
+      {admin ? <label>심사국<select disabled={busy} value={home} onChange={e => {
         setHome(e.target.value);
         setDivision(e.target.value === user.bureau ? user.division : '');
       }}>
         {orgs.map(org => <option key={org.bureau}>{org.bureau}</option>)}
-      </select></label>}
-      <label>심사과<select data-initial={admin ? undefined : ''} required disabled={busy} value={division}
+      </select></label> : <label>심사국<input value={home} readOnly disabled /></label>}
+      <label>심사과<select required disabled={busy} value={division}
         onChange={e => setDivision(e.target.value)}>
         <option value="">심사과 선택</option>
         {divisions.map(name => <option key={name}>{name}</option>)}
       </select></label>
-      {moved && <small>다음 로그인부터 새 소속과 기존 아이디를 사용합니다.</small>}
-    </div>}
+      {moved && <small>다음 로그인부터 새 소속을 선택하세요.</small>}
+    </div> : <div className="pp-admin-identity"><strong>{accountName(user)}</strong><span>{user.bureau} · {user.division}</span></div>}
     {admin && <fieldset disabled={busy}>
       <legend>권한</legend>
       <div className="pp-admin-roles">
@@ -90,6 +108,25 @@ function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
 
 type Position = { id: string; scrollTop: number };
 
+function Participation({ accounts, groups, admin }: { accounts: Account[]; groups: string[]; admin: boolean }) {
+  const { bureau } = usePortal();
+  const { counts, total } = participation(accounts, groups, admin ? 'bureau' : 'division');
+  return <section className="pp-admin-participation" aria-label={admin ? '심사국별 참여 인원' : '심사과별 참여 인원'}>
+    <header className="pp-head">
+      <h2><AppIcon name="users" size={21} />{admin ? '전체 심사국' : bureau} 참여 인원 <strong>{total.toLocaleString('ko-KR')}명</strong></h2>
+      <small>활성 계정 기준 · AI 프론티어 포함{admin && ' · 총괄 관리자 제외'}</small>
+    </header>
+    <dl>{Array.from(counts, ([group, count]) =>
+      <div key={group}>
+        <dt>{group}</dt>
+        <dd>{count.toLocaleString('ko-KR')}명
+          <span aria-hidden="true" style={{ width: (total ? count / total * 100 : 0) + '%' }} />
+        </dd>
+      </div>)}
+    </dl>
+  </section>;
+}
+
 function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
   accounts: Account[]; orgs: Organization[]; actor: Actor; filter: { keyword: string; role: string; home: string; status: string };
   remember: (value: Position) => void; takePosition: () => Position | null;
@@ -111,15 +148,15 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
     (!filter.status || filter.status === (user.disabledAt ? 'disabled' : 'active')) &&
     [accountName(user), user.bureau, user.division].some(text => text.toLowerCase().includes(keyword)));
   return <>
-    <div className="pp-admin-count" aria-live="polite">{filtered.length === accounts.length ? '전체 ' : ''}
-      <b>{filtered.length}</b>{filtered.length !== accounts.length && ' / ' + accounts.length}명
-      {' · 심사관 행을 선택하면 '}{admin ? '소속과 권한을' : '담당 심사국 내 심사과를'} 수정할 수 있습니다.
+    <div className="pp-admin-count" aria-live="polite">{filtered.length === accounts.length ? '전체 계정 ' : '검색 결과 '}
+      <b>{filtered.length}</b>{filtered.length !== accounts.length && ' / ' + accounts.length}개
+      {' · 행을 선택하면 '}{admin ? '이름, 소속과 권한을' : '이름과 심사과를'} 수정할 수 있습니다.
       {accounts.some(user => user.id.startsWith('sample-')) && ' 기본 샘플 계정은 변경할 수 없습니다.'}
     </div>
     {filtered.length > 0 ? <div ref={list} className="pp-admin-directory">
       <table aria-label="심사관 목록">
         <thead><tr>
-          <th scope="col">아이디</th><th scope="col">심사국</th><th scope="col">심사과</th>
+          <th scope="col">이름 (아이디)</th><th scope="col">심사국</th><th scope="col">심사과</th>
           <th scope="col">권한</th><th scope="col">담당 심사국</th><th scope="col">상태</th>
         </tr></thead>
         <tbody>{filtered.map(user => {
@@ -180,9 +217,9 @@ export function Examiners({ actor }: { actor: Actor }) {
   const orgs = data.items;
   const homes = admin ? orgs.map(org => org.bureau) : orgs.find(org => org.bureau === bureau)?.divisions ?? [];
   const visibleRole = (value: string) => admin || value !== 'admin';
-  return <section className="pp-admin-panel" aria-label="심사관 관리">
+  const filters = (
     <div className="pp-admin-filters">
-      <input type="search" aria-label="심사관 검색" placeholder="아이디·심사국·심사과 검색" value={keyword}
+      <input type="search" aria-label="심사관 검색" placeholder="이름·심사국·심사과 검색" value={keyword}
         onChange={e => setKeyword(e.target.value)} />
       <select aria-label={admin ? '소속 심사국' : '소속 심사과'} value={home} onChange={e => setHome(e.target.value)}>
         <option value="">{admin ? '전체 심사국' : '전체 심사과'}</option>
@@ -197,8 +234,16 @@ export function Examiners({ actor }: { actor: Actor }) {
         <option value="">전체 상태</option><option value="active">활성</option><option value="disabled">중지</option>
       </select>
     </div>
-    <Data<{ items: Account[] }> path="/admin/users?includeDisabled=1">{({ items }) =>
-      <Directory accounts={items.filter(user => visibleRole(user.role))} orgs={orgs} actor={actor} filter={{ keyword, home, role, status }}
-        remember={value => { position.current = value; }} takePosition={takePosition} />}</Data>
+  );
+  return <section className="pp-admin-panel" aria-label="심사관 관리">
+    <Data<{ items: Account[] }> path="/admin/users?includeDisabled=1">{({ items }) => {
+      const accounts = admin ? items : items.filter(user => user.bureau === bureau && user.role !== 'admin');
+      return <>
+        <Participation accounts={accounts} groups={homes} admin={admin} />
+        {filters}
+        <Directory accounts={accounts} orgs={orgs} actor={actor} filter={{ keyword, home, role, status }}
+          remember={value => { position.current = value; }} takePosition={takePosition} />
+      </>;
+    }}</Data>
   </section>;
 }

@@ -1,5 +1,6 @@
 import { managedBureaus, SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import { envValue } from '@/app/lib/runtime-env';
+import { parseLoginId } from './accounts';
 import { organizations } from './auth-organizations';
 import { PortalError, conflict, digest, id, iso, required, value } from './common';
 
@@ -206,14 +207,6 @@ async function browserSession(request: Request, db: D1Database, bureau: string):
 
 type LoginBody = Record<string, unknown>;
 
-function normalizedId(input: unknown) {
-  const normalized = value(input, 128).normalize('NFKC').toLowerCase();
-  required(/^[a-z0-9가-힣][a-z0-9가-힣._-]{1,31}$/.test(normalized),
-    '아이디는 한글, 영문, 숫자로 시작하는 2~32자로 입력하세요. 점, 밑줄, 하이픈도 사용할 수 있습니다.');
-  if (normalized === 'portal-admin' || normalized.startsWith('sample-')) throw unauthorized();
-  return normalized;
-}
-
 async function verifyCode(request: Request, db: D1Database, bureau: string, body: LoginBody, purpose?: 'admin' | 'shared') {
   if (typeof body.sharedCode !== 'string' || !body.sharedCode.trim() || body.sharedCode.length > 256) throw unauthorized();
   const input = body.sharedCode.trim();
@@ -307,8 +300,10 @@ async function login(request: Request, db: D1Database, bureau: string, body: Log
     await db.batch(seed);
   } else {
     if (typeof body.sharedCode !== 'string' || !body.sharedCode.trim()) throw unauthorized();
-    const loginId = normalizedId(body.loginId);
+    const { loginId, reserved, error } = parseLoginId(value(body.loginId, 128));
     const admin = loginId === 'admin';
+    if (!admin && reserved) throw unauthorized();
+    if (!admin) required(!error, error);
     await verifyCode(request, db, bureau, body, admin ? 'admin' : 'shared');
     org = profile(bureau, body);
     const scope = sample(bureau) ? 'sample' : 'live';
@@ -398,8 +393,8 @@ function accountTarget(bureau: string, actor: Actor, row: UserRow, requireLogin:
   const match = [row.id, row.bureau, row.division, row.disabled_at];
   if (requireLogin || actor.role !== 'admin') {
     eligible += ` AND EXISTS (SELECT 1 FROM portal_org_logins l WHERE l.user_id=u.id
-      AND l.scope=? AND l.bureau=u.bureau AND l.division=u.division)`;
-    match.push(sample(bureau) ? 'sample' : 'live');
+      AND l.scope=? AND l.bureau=u.bureau AND l.division=u.division AND l.login_id=?)`;
+    match.push(sample(bureau) ? 'sample' : 'live', row.login_id);
   }
   if (actor.role !== 'admin') {
     eligible += ` AND NOT EXISTS (SELECT 1 FROM portal_grants WHERE user_id=u.id)
@@ -410,9 +405,16 @@ function accountTarget(bureau: string, actor: Actor, row: UserRow, requireLogin:
 }
 
 async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: UserRow,
-  organization: Record<string, unknown> | null, scopes: unknown) {
-  if (organization && (!row.login_id || (actor.role !== 'admin' && organization.bureau !== bureau))) throw forbidden();
-  const org = organization && profile(bureau, organization);
+  changes: Record<string, unknown> | null, scopes: unknown) {
+  if (changes && (!row.login_id || (actor.role !== 'admin' && changes.bureau !== bureau))) throw forbidden();
+  const org = changes && profile(bureau, changes);
+  let loginId = row.login_id;
+  if (changes?.newLoginId !== undefined) {
+    if (changes.currentLoginId !== row.login_id) throw stale();
+    const next = parseLoginId(value(changes.newLoginId, 128));
+    required(!next.error, next.error);
+    loginId = next.loginId;
+  }
   const { eligible, match } = accountTarget(bureau, actor, row, !!org);
   const writes: D1PreparedStatement[] = [];
   let grants: string[] | undefined;
@@ -436,21 +438,21 @@ async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: 
     writes.push(
       db.prepare(`UPDATE portal_users SET bureau=?,division=? WHERE id IN (${eligible})`)
         .bind(org.bureau, org.division, ...match),
-      db.prepare('UPDATE portal_org_logins SET bureau=?,division=? WHERE user_id=? AND changes()=1')
-        .bind(org.bureau, org.division, row.id),
+      db.prepare('UPDATE portal_org_logins SET bureau=?,division=?,login_id=? WHERE user_id=? AND changes()=1')
+        .bind(org.bureau, org.division, loginId, row.id),
       db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
         SELECT ?,?,'user.profile',?,?,? WHERE changes()=1`).bind(id(), actor.id, row.id, org.bureau, iso()),
     );
   }
   try {
-    const changes = await db.batch(writes);
-    if (!changes.at(-1)?.meta.changes) throw stale();
+    const results = await db.batch(writes);
+    if (!results.at(-1)?.meta.changes) throw stale();
   } catch (error) {
     if (org && error instanceof Error && /UNIQUE constraint failed/i.test(error.message))
-      throw conflict('해당 심사과에 같은 아이디가 있어 소속을 변경할 수 없습니다.');
+      throw conflict('해당 심사과에 같은 아이디가 있습니다. 이름이나 심사과를 확인해 주세요.');
     throw error;
   }
-  return Response.json(actorOf({ ...row, ...org }, grants));
+  return Response.json(actorOf({ ...row, ...org, login_id: loginId }, grants));
 }
 
 async function changeAccountStatus(db: D1Database, bureau: string, actor: Actor, row: UserRow, restore: boolean, disabledAt: unknown) {

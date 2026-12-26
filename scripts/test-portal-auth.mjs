@@ -20,6 +20,7 @@ async function load(name, dependencies = {}) {
 }
 
 const common = await load('common');
+const accounts = await load('accounts');
 const aliases = { '@/app/lib/bureaus': bureaus };
 // Pure permission checks against the static bureau catalog. All sessions and requests below use the sample DB.
 const { managedBureaus, PUBLIC_BUREAUS, SAMPLE_BUREAU } = bureaus;
@@ -32,7 +33,7 @@ assert.deepEqual(managedBureaus({ ...manager, bureau: SAMPLE_BUREAU }), [SAMPLE_
 assert.deepEqual(managedBureaus({ ...manager, bureau: SAMPLE_BUREAU, role: 'admin' }), [SAMPLE_BUREAU]);
 
 const { authenticate, authEndpoint, productionSession, AUTH_SCHEMA, LOGIN_SCHEMA, ORG_LOGIN_SCHEMA } = await load('auth', {
-  ...aliases, './common': common,
+  ...aliases, './common': common, './accounts': accounts,
   './auth-organizations': await load('auth-organizations', aliases),
   '@/app/lib/runtime-env': { envValue() { throw Error('Sample cannot access production secrets'); } },
 });
@@ -298,6 +299,15 @@ try {
   assert.deepEqual((await api(admin, 'GET', '/admin/users?includeDisabled=0')).items, activeOnly);
   const directory = (await api(admin, 'GET', allUsers)).items;
   assert.deepEqual(directory.filter(row => !('disabledAt' in row)), activeOnly);
+  // Count active home accounts once, including frontiers, with zeroes for empty divisions.
+  const divisions = organizations[0].divisions;
+  const frontierDirectory = (await api(frontier, 'GET', allUsers)).items;
+  assert.deepEqual(accounts.participation(frontierDirectory, divisions, 'division'), {
+    total: 4, counts: new Map([[profile.division, 4], [alternate.division, 0]]),
+  });
+  assert.deepEqual(accounts.participation(directory, [scope], 'bureau'), { total: 4, counts: new Map([[scope, 4]]) });
+  const excluded = directory.filter(u => u.disabledAt || u.role === 'admin');
+  assert.equal(accounts.participation(excluded, divisions, 'division').total, 0);
   const stopped = directory.find(row => row.id === user.id);
   assert.equal(stopped.loginId, normalized.loginId);
   assert.equal(stopped.division, alternate.division);
@@ -389,14 +399,43 @@ try {
   assert.equal(await api(namesake, 'GET', '/me'), null);
   assert.deepEqual(await api(await login(credentials), 'GET', '/me'), secondUser);
 
-  // Change both fields through the same save action, including a demotion and a new grant.
+  // A rename moves the login, while ownership and the active session stay with the same user ID.
+  const secondProfile = secondPath + '/profile';
+  const previous = await login(credentials);
+  const rename = { ...profile, currentLoginId: secondUser.loginId, newLoginId: '  새이름.ＡBC  ' };
+  for (const newLoginId of ['', ' ', 'a', 'a'.repeat(33), 'a b', '.abc', 'ＡＤＭＩＮ', 'Portal-Admin', 'sample-example', null]) {
+    await assert.rejects(() => api(frontier, 'PUT', secondProfile, { ...rename, newLoginId }), bad(400));
+  }
+  await assert.rejects(() => api(previous, 'PUT', secondProfile, rename), bad(403));
+  await assert.rejects(() => api(frontier, 'PUT', '/admin/users/' + migrated.id + '/profile', rename), bad(403));
+  await assert.rejects(() => api(frontier, 'PUT', secondProfile, { ...rename, newLoginId: migrated.loginId }), bad(409));
+  assert.deepEqual(await api(previous, 'GET', '/me'), secondUser);
+  const next = await api(frontier, 'PUT', secondProfile, rename);
+  assert.deepEqual({ ...next, via: 'session' }, { ...secondUser, loginId: '새이름.abc' });
+  assert.deepEqual(await api(previous, 'GET', '/me'), { ...next, via: 'session' });
+  assert.deepEqual(await (await signInResponse(credentials)).json(), pending);
+  assert.equal((await api(await login({ ...credentials, loginId: next.loginId }), 'GET', '/me')).id, secondUser.id);
+  await assert.rejects(() => api(frontier, 'PUT', secondProfile, { ...rename, newLoginId: '덮어쓰기' }), bad(409));
+  assert.equal((await api(previous, 'GET', '/me')).loginId, next.loginId);
+
+  // Save a rename, a move and a grant change together. A collision leaves even the key untouched.
   const combined = '/admin/users/' + migrated.id + '/profile';
   const { key } = await api(linked, 'POST', '/me/api-keys');
-  const demoted = await api(admin, 'PUT', combined, { ...alternate, bureaus: [] });
-  assert.deepEqual({ ...demoted, via: 'session' }, { ...migrated, ...alternate, role: 'examiner', frontierBureaus: [] });
+  const move = { ...alternate, currentLoginId: migrated.loginId, bureaus: [] };
+  await assert.rejects(() => api(admin, 'PUT', combined, { ...move, newLoginId: user.loginId }), bad(409));
+  assert.deepEqual(await api(linked, 'GET', '/me'), migrated);
+  assert.equal((await authenticateKey(key)).id, migrated.id);
+  const demoted = await api(admin, 'PUT', combined, { ...move, newLoginId: next.loginId });
+  assert.deepEqual({ ...demoted, via: 'session' }, { ...migrated, ...alternate, loginId: next.loginId, role: 'examiner', frontierBureaus: [] });
   assert.deepEqual(await api(linked, 'GET', '/me'), { ...demoted, via: 'session' });
+  assert.equal((await api(await login({ ...credentials, ...alternate, loginId: next.loginId }), 'GET', '/me')).id, migrated.id);
+  assert.deepEqual(accounts.participation((await api(frontier, 'GET', allUsers)).items, divisions, 'division'), {
+    total: 4, counts: new Map([[profile.division, 3], [alternate.division, 1]]),
+  });
   await assert.rejects(() => authenticateKey(key), bad(401));
-  const promoted = await api(admin, 'PUT', combined, { ...profile, bureaus: [scope] });
+  const promoted = await api(admin, 'PUT', combined, {
+    ...profile, currentLoginId: demoted.loginId, newLoginId: migrated.loginId, bureaus: [scope],
+  });
   assert.deepEqual({ ...promoted, via: 'session' }, migrated);
   assert.deepEqual(await api(await login(link), 'GET', '/me'), migrated);
   await assert.rejects(() => authenticateKey(key), bad(401));
