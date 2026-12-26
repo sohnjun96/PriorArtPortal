@@ -94,7 +94,7 @@ function checkReport(stats, items) {
   console.log('Passed compact statistics, weighted scores, citation denominators and full export columns.');
 }
 
-async function checkNoticeStats(admin, items) {
+async function checkNoticeStats(admin, items, db) {
   const path = rootPath + '/stats/monthly';
   const scenarios = {
     chatgpt: ['sequence','grant','none','before','pending'],
@@ -127,7 +127,7 @@ async function checkNoticeStats(admin, items) {
   }
   const sheet = report.performanceTable(stats,false,'division');
   assert.equal(sheet.rows.length,4);
-  assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점',7,2,1,1,3,'50.0%','25.0%','25.0%',1,1]);
+  assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점',7,3,1,1,2,'60.0%','20.0%','20.0%',1,1]);
   assert.deepEqual(report.breakdowns(stats),['model','bureau']);
   const bureauSheet = report.performanceTable(stats,false,'bureau');
   assert.equal(bureauSheet.name,'심사국별 성과');
@@ -151,11 +151,11 @@ async function checkNoticeStats(admin, items) {
       {outcome:'skipped'});
     assert.deepEqual(await admin(url),old);
   }
-  assert.deepEqual(total,{model:null,delivered:10,checked:9,started:7,full:2,partial:1,none:1,unresolved:3,
-    directGrant:1,noInventive:1,fullMatch:0,novelty:1,primaryMatch:1});
+  assert.deepEqual(total,{model:null,delivered:10,checked:9,started:7,full:3,partial:1,none:1,unresolved:2,
+    directGrant:2,noInventive:1,fullMatch:0,novelty:1,primaryMatch:1});
   assert.deepEqual(models,[
-    {model:'chatgpt',delivered:5,checked:5,started:4,full:1,partial:1,none:1,unresolved:1,
-      directGrant:1,noInventive:0,fullMatch:0,novelty:1,primaryMatch:1},
+    {model:'chatgpt',delivered:5,checked:5,started:4,full:2,partial:1,none:1,unresolved:0,
+      directGrant:2,noInventive:0,fullMatch:0,novelty:1,primaryMatch:1},
     {model:'claude',delivered:5,checked:4,started:3,full:1,partial:0,none:0,unresolved:2,
       directGrant:0,noInventive:1,fullMatch:0,novelty:0,primaryMatch:0},
   ]);
@@ -165,7 +165,8 @@ async function checkNoticeStats(admin, items) {
   assert.ok(unresolved.items.some(item=>item.reason.includes('마지막 결정만')));
   assert.ok(unresolved.items.some(item=>item.dispatch.includes('거절결정서')));
   assert.equal((await admin(details+'&noticeModel=claude')).items.length,2);
-  assert.equal((await admin(details+'&model=chatgpt')).items.length,1);
+  assert.equal((await admin(details+'&model=chatgpt')).items.length,0);
+  assert.equal((await admin(details+'&reason=basis')).items.length,0);
   assert.equal((await admin(details+'&month=1999-03')).items.length,0);
   assert.equal((await admin('/stats/monthly?detail=notice-cases')).items.length,0);
   assert.deepEqual((await admin(path+'?model=chatgpt')).noticeStats.total,{...models[0],model:null});
@@ -175,12 +176,12 @@ async function checkNoticeStats(admin, items) {
   assert.equal((await admin(path+'?examiner='+encodeURIComponent('가상04'))).noticeStats.total.delivered,2);
   const screen = report.reportTables(stats,false,'screen').notices;
   assert.deepEqual(screen.columns.slice(-3),['신규성 부정','주인용발명','미판정']);
-  assert.deepEqual(screen.total,['AI 전체',7,'50.0% (2건)','25.0% (1건)','25.0% (1건)','0.0% (0건)',
-    '25.0% (1건)','25.0% (1건)','14.3% (1건)','14.3% (1건)',3]);
-  assert.deepEqual(screen.rows[0],['chatgpt',4,'33.3% (1건)','33.3% (1건)','0.0% (0건)','0.0% (0건)',
-    '33.3% (1건)','33.3% (1건)','25.0% (1건)','25.0% (1건)',1]);
+  assert.deepEqual(screen.total,['AI 전체',7,'60.0% (3건)','40.0% (2건)','20.0% (1건)','0.0% (0건)',
+    '20.0% (1건)','20.0% (1건)','14.3% (1건)','14.3% (1건)',2]);
+  assert.deepEqual(screen.rows[0],['chatgpt',4,'50.0% (2건)','50.0% (2건)','0.0% (0건)','0.0% (0건)',
+    '25.0% (1건)','25.0% (1건)','25.0% (1건)','25.0% (1건)',0]);
   assert.deepEqual(report.reportTables(stats,false).notices.total,
-    ['AI 전체',10,9,7,2,1,1,3,'50.0%','25.0%','25.0%',1,1,0,0,1,1,'25.0%','25.0%','0.0%','14.3%','14.3%']);
+    ['AI 전체',10,9,7,3,1,1,2,'60.0%','20.0%','20.0%',2,1,0,0,1,1,'40.0%','20.0%','0.0%','14.3%','14.3%']);
   assert.equal((await admin('/stats/monthly')).noticeStats.total.started,0);
   assert.deepEqual((await admin('/stats/monthly?includeDemo=1')).noticeStats,stats.noticeStats);
   // Recheck a saved review with a real notice only when explicitly selected. A refusal
@@ -191,16 +192,45 @@ async function checkNoticeStats(admin, items) {
   const requestId=items.filter(item=>item.jobs[0].model==='chatgpt')[3].requestId;
   const url=rootPath+'/requests/'+requestId+'/utilization?mode=after';
   const retry=url+'&batch=1&retry=review';
+  const summary=async()=> (await admin(rootPath+'/cases')).items.find(r=>r.requestId===requestId).assessments[0];
+  const {assessment:grant}=await admin(url);
+  assert.deepEqual(grant.history.map(h=>h.kind),['notice','grant']);
+  assert.deepEqual([grant.grade,grant.selected,grant.novelty],['full',[grant.history[1].sendNumber],false]);
+  // Recreate the earlier verdict in the temporary sample database. Reading the same
+  // history must fix the list, details and statistics without changing its timestamp.
+  const legacy={...grant,selected:[],grade:'review',novelty:null,
+    reason:'이전 통지나 거절결정이 있어 착수등록으로 볼 수 없고, 의뢰 후 비교할 의견제출통지서가 없습니다.',
+    models:grant.models.map(m=>({...m,grade:'review',novelty:null}))};
+  const saveHistory=history=>db.prepare("UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode='after'")
+    .bind(JSON.stringify({...legacy,history}),requestId).run();
+  await saveHistory(legacy.history);
+  assert.deepEqual((await admin(url)).assessment,grant);
+  assert.deepEqual(await summary(),{mode:'after',grade:'full',novelty:false,stale:false});
+  assert.deepEqual((await admin(path)).noticeStats,stats.noticeStats);
+  assert.deepEqual((await admin(path+'?model=chatgpt')).noticeStats.total,{...models[0],model:null});
+  assert.equal((await admin(details+'&model=chatgpt')).items.length,0);
+  assert.equal((await admin(details+'&reason=basis')).items.length,0);
+  assert.deepEqual(await admin(retry,'POST',{lastChecked:grant.checked}),{outcome:'skipped'});
+  await admin(url,'POST',{example:'unconfirmed'},502);
+  assert.deepEqual((await admin(url)).assessment,grant);
+  const [old,decision]=grant.history;
+  for (const event of [{...old,date:grant.requested},{...old,date:decision.date,kind:'refusal'},{...old,date:decision.date}]) {
+    await saveHistory([event,decision]);
+    assert.equal((await admin(url)).assessment.grade,'review');
+    assert.equal((await summary()).grade,'review');
+    assert.equal((await admin(path)).noticeStats.total.directGrant,total.directGrant-1);
+  }
+  console.log('Passed grant-only histories after earlier notices, saved verdict recovery and no automatic recheck.');
+  await admin(url,'POST',{example:'refusal'});
   const review=await admin(url,'POST',{example:'unconfirmed'});
   assert.equal(review.assessment.grade,'awaiting');
   assert.match(review.assessment.reason,/거절이유 본문/);
-  const summary=async()=> (await admin(rootPath+'/cases')).items.find(r=>r.requestId===requestId).assessments[0];
   assert.equal((await summary()).reason,review.assessment.reason);
   const body={example:'inventive',lastChecked:review.assessment.checked};
   assert.equal((await admin(path)).noticeStats.retryable,1);
   assert.equal((await admin(path)).noticeStats.awaiting,1);
   assert.equal((await admin(path)).noticeStats.total.started,total.started);
-  assert.equal((await admin(path)).noticeStats.total.unresolved,total.unresolved);
+  assert.equal((await admin(path)).noticeStats.total.unresolved,total.unresolved+1);
   assert.ok((await admin(details)).items.some(r=>r.reason.includes('본문과 PDF')));
   assert.deepEqual((await admin(retryTargets)).items.map(r=>r.requestId),[requestId]);
   assert.equal((await admin(retryTargets+'&model=claude')).items.length,0);
@@ -218,10 +248,10 @@ async function checkNoticeStats(admin, items) {
   const refreshed=(await admin(path)).noticeStats;
   assert.equal(refreshed.retryable,0);
   assert.equal(refreshed.awaiting,0);
-  assert.deepEqual([refreshed.total.unresolved,refreshed.total.full],[total.unresolved-1,total.full+1]);
+  assert.deepEqual([refreshed.total.unresolved,refreshed.total.full],[total.unresolved,total.full]);
   await admin(url,'POST',{example:'unconfirmed'},502);
   assert.deepEqual((await admin(url)).assessment,fixed);
-  await admin(url,'POST',{example:'before'});
+  await admin(url,'POST',{example:'refusal'});
   await admin(url,'POST',{example:'unconfirmed'});
   const latest=(await admin(url.replace('mode=after','mode=latest'),'POST',{example:'grant'})).assessment;
   assert.equal((await admin(retryTargets)).items.length,0);
@@ -803,7 +833,7 @@ try {
   assert.equal((await admin(summary + '?detail=filters')).examiners.length, 5);
   const result = '/results/' + items[0].jobs[0].resultId;
   await checkAdminRecords(admin);
-  await checkNoticeStats(admin,items);
+  await checkNoticeStats(admin,items,db);
   for (const role of ['examiner','frontier']) {
     const other = client();
     await other('/auth/login','POST',{sampleRole:role});

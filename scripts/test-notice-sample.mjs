@@ -218,6 +218,7 @@ const callTimes=[];
 let rejectNext=false;
 let pendingHistory=false;
 let missingHistory=false;
+let laterGrant=false;
 let dispatchFailures=0;
 async function outbound(req) {
   try {
@@ -244,6 +245,9 @@ async function outbound(req) {
       if (!live) {
         callTimes.push(performance.now());
         if (missingHistory && op===books[0]) return new Response(offline(op).replace(/<legalStatusInfo>.*?<\/legalStatusInfo>/,''));
+        if (laterGrant && op===books[0]) return new Response(offline(op).replace('</item>',
+          '<legalStatusInfo><documentName>특허등록결정서</documentName><commonCodeName>발송</commonCodeName>'+
+          '<receiptDate>20261102</receiptDate><receiptNumber>999999900000001</receiptNumber></legalStatusInfo></item>'));
         if (dispatchFailures && op==='bibliographicInfo') {
           dispatchFailures--;
           return new Response(null,{status:503});
@@ -416,6 +420,23 @@ async function checkBatch(db,worker,examiner,req,setDay) {
   assert.deepEqual(await examiner(path),saved);
   assert.deepEqual(await examiner(path.replace('after','latest')),{assessment:manual,stale:false});
   assert.equal((await worker(list)).items.length,0);
+
+  // Both notices predate the request. The only new dispatch is a registration decision.
+  laterGrant=true;
+  const calls=callTimes.length;
+  const {assessment:grant}=await examiner(path,'POST',{});
+  laterGrant=false;
+  assert.deepEqual(grant.history.map(e=>e.kind),['notice','notice','grant']);
+  assert.deepEqual([grant.grade,grant.selected,grant.notices,grant.novelty],['full',['999999900000001'],[],false]);
+  assert.deepEqual(grant.models.map(m=>m.grade),['full','full']);
+  const granted=await stats();
+  for (const row of [granted.total,...granted.models])
+    assert.deepEqual([row.full,row.directGrant,row.unresolved,row.novelty,row.primaryMatch],[1,1,0,0,0]);
+  assert.deepEqual(await examiner(path),{assessment:grant,stale:false});
+  assert.deepEqual(await examiner(path.replace('after','latest')),{assessment:manual,stale:false});
+  assert.deepEqual(await post({...initial,lastChecked:grant.checked}),{outcome:'skipped'});
+  assert.equal(callTimes.length-calls,2);
+  log('PASS grant after two earlier notices, no notice content fetched, both model scores full');
 
   // Different requests sharing the sample application exercise keyset pagination and shared pacing.
   await db.batch([

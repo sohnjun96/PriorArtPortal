@@ -47,8 +47,24 @@ for (const mode of ['after','latest']) {
 }
 assert.equal((await score('sequence','latest')).grade,'full');
 assert.equal((await score('sequence','latest',paper)).grade,'full');
-assert.equal((await score('before')).grade,'review');
-assert.equal((await score('before','latest')).grade,'full');
+const priorNotice = await score('before');
+const [oldNotice,grant] = priorNotice.history;
+assert.deepEqual([priorNotice.grade,priorNotice.selected,priorNotice.notices,priorNotice.novelty],
+  ['full',[grant.sendNumber],[],false]);
+assert.deepEqual(priorNotice.models.map(m=>[m.grade,m.novelty]),[['full',false],['full',false]]);
+const latestPrior = await score('before','latest');
+assert.deepEqual([latestPrior.selected,latestPrior.novelty],[[oldNotice.sendNumber],true]);
+assert.deepEqual(latestPrior.models.map(m=>m.grade),['full','none']);
+const priorRefusal = {...oldNotice,kind:'refusal',sendNumber:'old-refusal'};
+const nextGrant = {...grant,date:'2026-04-01',sendNumber:'next-grant'};
+const direct = selectHistory([nextGrant,priorRefusal,grant,oldNotice],'after',requested);
+assert.deepEqual([direct.grade,direct.selected,direct.history.length],['full',[grant],4]);
+assert.equal(selectHistory([priorRefusal,grant],'latest',requested).grade,'review');
+assert.equal(selectHistory([priorRefusal,oldNotice],'after',requested).grade,'pending');
+assert.equal(selectHistory([{...oldNotice,date:requested},grant],'after',requested).grade,'review');
+assert.equal(selectHistory([{...priorRefusal,date:'2026-02-11'},grant],'after',requested).grade,'review');
+assert.equal(selectHistory([grant,{...priorRefusal,date:'2026-04-01'}],'after',requested).grade,'review');
+assert.deepEqual(selectHistory([{...oldNotice,date:'2026-02-11'},grant],'after',requested).selected.map(e=>e.kind),['notice']);
 assert.equal((await score('pending')).grade,'pending');
 assert.equal((await score('sameDay')).grade,'review');
 assert.equal((await score('sameDay','latest')).grade,'full');

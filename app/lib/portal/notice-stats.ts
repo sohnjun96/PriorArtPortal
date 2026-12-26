@@ -1,5 +1,5 @@
 import { integer, value } from './common';
-import { decided, historyJoins, missingBodyReason, retryable, retryBodyReason, started } from './notice-checks';
+import { decided, grantDispatch, historyJoins, missingBodyReason, retryable, retryBodyReason, started } from './notice-checks';
 import { deliveryRevisionSql, type Ctx } from './store';
 
 export type NoticeCounts = {
@@ -47,8 +47,7 @@ function scoredRequests(singleModel:boolean) {
       json_extract(a.assessment,'$.models') AS model_grades,
       ${firstCitationModels} AS first_models,
       CASE
-        WHEN json_array_length(a.assessment,'$.notices')=0 AND json_extract(a.assessment,'$.grade')='full'
-          AND json_extract(a.assessment,'$.history[0].kind')='grant' THEN 'grant'
+        WHEN ${grantDispatch} IS NOT NULL THEN 'grant'
         WHEN json_extract(a.assessment,'$.notices[0].kind')='defect' THEN 'noInventive'
         ELSE CASE ${firstGround} WHEN 0 THEN 'noInventive' WHEN 1 THEN 'matched' END
       END AS basis
@@ -65,7 +64,9 @@ function scoredRequests(singleModel:boolean) {
       : 'SELECT id,NULL,combined_grade,combined_novelty,json_array_length(first_models)>0 FROM evidence'}
   ), scored AS (
     SELECT g.id,g.model,e.checked,e.started,e.decided,e.retryable,e.current_delivery,e.basis,
-      CASE WHEN e.current_delivery AND e.missing_body THEN 'awaiting' WHEN e.current_delivery THEN g.grade END AS grade,
+      CASE WHEN e.current_delivery THEN
+        CASE WHEN e.basis='grant' THEN 'full' WHEN e.missing_body THEN 'awaiting' ELSE g.grade END
+      END AS grade,
       e.current_delivery AND g.novelty AS novelty,
       e.current_delivery AND (g.novelty OR g.first_match) AS primary_match
     FROM grades g JOIN evidence e ON e.id=g.id

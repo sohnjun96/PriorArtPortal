@@ -12,14 +12,30 @@ export const started = `EXISTS (SELECT 1 FROM json_each(CASE WHEN a.request_id I
   THEN l.assessment ELSE a.assessment END,'$.history') h
   WHERE json_extract(h.value,'$.kind') IN ('notice','refusal','grant')
     AND json_extract(h.value,'$.date')>date(r.created,'+9 hours'))`;
+// selectHistory stores the complete, sorted history. Older checks left the selected
+// dispatch empty when a notice or refusal predated the request. Recover the first
+// post-request grant from that snapshot, retaining the same-day ambiguity rule.
+export const grantDispatch = `CASE WHEN a.mode='after'
+  AND json_extract(a.assessment,'$.grade') IN ('review','full')
+  AND json_array_length(a.assessment,'$.notices')=0
+  AND json_extract(a.assessment,'$.requested')=date(r.created,'+9 hours')
+  AND NOT EXISTS (SELECT 1 FROM json_each(a.assessment,'$.history') h
+    WHERE json_extract(h.value,'$.date')=date(r.created,'+9 hours')
+       OR (json_extract(h.value,'$.date')>date(r.created,'+9 hours') AND json_extract(h.value,'$.kind') IS NOT 'grant'))
+  THEN (SELECT json_extract(h.value,'$.sendNumber') FROM json_each(a.assessment,'$.history') h
+    WHERE json_extract(h.value,'$.date')>date(r.created,'+9 hours') AND json_extract(h.value,'$.kind')='grant'
+    ORDER BY h.key LIMIT 1) END`;
+
 // A delivery revision invalidates the displayed grade but never authorizes a second automatic lookup.
-export const decided = `(coalesce(json_extract(a.assessment,'$.grade'),'') IN ('full','partial','none')
-  OR coalesce(json_extract(l.assessment,'$.grade'),'') IN ('full','partial','none'))`;
+export const confirmedAssessment = `CASE WHEN json_extract(a.assessment,'$.grade') IN ('full','partial','none')
+  THEN 1 ELSE ${grantDispatch} IS NOT NULL END`;
+const latestDecided = `coalesce(json_extract(l.assessment,'$.grade'),'') IN ('full','partial','none')`;
+export const decided = `(${confirmedAssessment} OR ${latestDecided})`;
 // Only an unresolved first notice can benefit from running the extractor again.
-// Same-day ambiguity and decisions without a notice need a human decision.
+// Exclude same-day ambiguity and decisions without a notice.
 export const retryable = `(json_extract(a.assessment,'$.grade') IN ('review','awaiting')
   AND json_extract(a.assessment,'$.notices[0].event.kind')='notice'
-  AND a.delivery_revision=${deliveryRevisionSql} AND NOT ${decided})`;
+  AND a.delivery_revision=${deliveryRevisionSql} AND NOT (${latestDecided}))`;
 function targetCondition(c:Ctx) {
   return c.query.get('retry')==='review' ? `${started} AND ${retryable}` : `NOT ${started} AND NOT ${decided}`;
 }

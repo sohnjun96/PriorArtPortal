@@ -3,8 +3,8 @@ import { deliveryRevisionSql as revision, notFound, type Ctx } from './store';
 import { koreaDate } from './prompts';
 import { examinationHistory, examinationNoticePdf, examinationNotices } from './kipris';
 import { readNoticePdf } from './notice-pdf';
-import { evaluate, selectHistory, type Assessment, type AssessmentMode, type AssessmentSummary, type Delivered, type DeliveredCitation } from './utilization';
-import { claimCheck, missingBodyReason, paceNoticeCall, retryBodyReason, type NoticeOutcome } from './notice-checks';
+import { afterGrantReason, evaluate, selectHistory, type Assessment, type AssessmentMode, type AssessmentSummary, type Delivered, type DeliveredCitation } from './utilization';
+import { claimCheck, confirmedAssessment, grantDispatch, missingBodyReason, paceNoticeCall, retryBodyReason, type NoticeOutcome } from './notice-checks';
 import { analyzeNotice, inventiveStep } from './notice-analysis';
 import { noticeInterpreter } from './notice-openai';
 import { examples, sampleHistory, isPracticeAssessment } from './assessment-sample';
@@ -21,12 +21,18 @@ function showSourceStatus(item:Pick<AssessmentSummary,'grade'|'reason'>) {
 export async function assessmentSummaries(c:Ctx, ids:string[]) {
   const result = new Map<string,AssessmentSummary[]>();
   if (!ids.length) return result;
-  const rows = await c.all<Pick<AssessmentSummary,'mode'|'grade'|'reason'> & {id:string; novelty:number|null; stale:number}>(
-    `SELECT r.id,u.mode,json_extract(u.assessment,'$.grade') AS grade,json_extract(u.assessment,'$.novelty') AS novelty,
-      CASE WHEN json_extract(u.assessment,'$.grade') IN ('review','awaiting') THEN json_extract(u.assessment,'$.reason') END AS reason,
-      u.delivery_revision<>${revision} AS stale FROM portal_utilization u JOIN portal_requests r ON u.request_id=r.id
-      WHERE u.request_id IN (SELECT value FROM json_each(?)) ORDER BY u.mode`,JSON.stringify(ids));
+  const rows = await c.all<Pick<AssessmentSummary,'mode'|'grade'|'reason'> & {id:string; novelty:number|null; stale:number; grantDispatch:string|null}>(
+    `SELECT r.id,a.mode,json_extract(a.assessment,'$.grade') AS grade,json_extract(a.assessment,'$.novelty') AS novelty,
+      CASE WHEN json_extract(a.assessment,'$.grade') IN ('review','awaiting') THEN json_extract(a.assessment,'$.reason') END AS reason,
+      ${grantDispatch} AS grantDispatch,a.delivery_revision<>${revision} AS stale
+      FROM portal_utilization a JOIN portal_requests r ON a.request_id=r.id
+      WHERE a.request_id IN (SELECT value FROM json_each(?)) ORDER BY a.mode`,JSON.stringify(ids));
   for (const row of rows) {
+    if (row.grantDispatch) {
+      row.grade='full';
+      row.novelty=0;
+      delete row.reason;
+    }
     showSourceStatus(row);
     const {id,mode,grade,novelty,stale,reason}=row;
     result.set(id,[...(result.get(id) ?? []),{mode,grade:stale ? 'review' : grade,
@@ -64,11 +70,22 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
     requestId,c.bureau,c.actor.id,Number(c.manager || c.demo));
   if (!row) throw notFound();
   if (c.method === 'GET') {
-    const saved = await c.first<{assessment:string;delivery_revision:number}>(
-      'SELECT assessment,delivery_revision FROM portal_utilization WHERE request_id=? AND mode=?',requestId,mode);
+    const saved = await c.first<{assessment:string;delivery_revision:number;grantDispatch:string|null}>(
+      `SELECT a.assessment,a.delivery_revision,${grantDispatch} AS grantDispatch
+       FROM portal_utilization a JOIN portal_requests r ON a.request_id=r.id WHERE a.request_id=? AND a.mode=?`,requestId,mode);
     const stale = !!saved && saved.delivery_revision !== row.revision;
     const assessment:Assessment|null=saved && !stale ? JSON.parse(saved.assessment) : null;
     if (assessment) {
+      if (saved?.grantDispatch && assessment.grade==='review') {
+        assessment.selected=[saved.grantDispatch];
+        assessment.grade='full';
+        assessment.reason=afterGrantReason;
+        assessment.novelty=false;
+        for (const model of assessment.models) {
+          model.grade='full';
+          model.novelty=false;
+        }
+      }
       showSourceStatus(assessment);
       assessment.notices.forEach(showSourceStatus);
       if (assessment.grade==='awaiting') for (const model of assessment.models)
@@ -175,8 +192,8 @@ async function assess(c:Ctx, requestId:string, row:RequestInfo, mode:AssessmentM
     ...(sample && {example:example as keyof typeof examples}),
   };
   const json = JSON.stringify(assessment);
-  if (assessment.grade==='awaiting' && await c.first(`SELECT 1 FROM portal_utilization
-    WHERE request_id=? AND mode=? AND delivery_revision=? AND json_extract(assessment,'$.grade') IN ('full','partial','none')`,
+  if (assessment.grade==='awaiting' && await c.first(`SELECT 1 FROM portal_utilization a JOIN portal_requests r ON a.request_id=r.id
+    WHERE a.request_id=? AND a.mode=? AND a.delivery_revision=? AND ${confirmedAssessment}`,
     requestId,mode,row.revision))
     throw new PortalError(502,'KIPRIS Plus에 통지서 원문이 없어 이전 판정을 유지했습니다.','NOTICE_SOURCE_MISSING');
   required(new TextEncoder().encode(json).length < 1_800_000,'평가 근거가 너무 많습니다. 통지서 원문을 확인해 주세요.');

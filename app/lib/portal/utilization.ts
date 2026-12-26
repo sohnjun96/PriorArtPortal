@@ -22,6 +22,8 @@ export type Grade = 'full' | 'partial' | 'none' | 'review' | 'pending' | 'awaiti
 export type AssessmentSummary = { mode: AssessmentMode; grade: Grade; novelty: boolean | null; stale: boolean; reason?:string };
 type Plan = { history: ExamEvent[]; selected: ExamEvent[]; grade?: 'full' | 'review' | 'pending'; reason: string };
 
+export const afterGrantReason = '의뢰일 이후 의견제출통지나 거절결정 없이 등록결정만 발송되어 착수등록으로 판정했습니다.';
+
 export function selectHistory(history: ExamEvent[], mode: AssessmentMode, requested: string): Plan {
   const sorted = [...history].sort((a,b) => a.date.localeCompare(b.date) || a.sendNumber.localeCompare(b.sendNumber));
   const scope = mode === 'after' ? sorted.filter(e => e.date > requested) : sorted;
@@ -38,13 +40,11 @@ export function selectHistory(history: ExamEvent[], mode: AssessmentMode, reques
       return {...plan, grade:'review', reason:'기준일에 통지서가 여러 건입니다. 발송 순서 확인이 필요합니다.'};
     return {...plan, selected:mode === 'after' ? notices : [target]};
   }
-  if (scope[0].kind === 'grant' && sorted.every(e => e.kind === 'grant')) {
-    return {...plan, grade:'full', selected:[mode === 'after' ? scope[0] : scope[scope.length - 1]], reason:'선행 의견제출통지 없이 바로 등록결정이 발송되었습니다.'};
+  if (scope.every(e => e.kind === 'grant')) {
+    return {...plan, grade:'full', selected:[mode === 'after' ? scope[0] : scope[scope.length - 1]],
+      reason:mode === 'after' ? afterGrantReason : '선행 의견제출통지 없이 바로 등록결정이 발송되었습니다.'};
   }
-  const reason = scope[0].kind==='refusal'
-    ? '거절결정서가 발송됐지만 평가 기간에 비교할 의견제출통지서가 없습니다.'
-    : '이전 통지나 거절결정이 있어 착수등록으로 볼 수 없고, 의뢰 후 비교할 의견제출통지서가 없습니다.';
-  return {...plan, grade:'review', reason};
+  return {...plan, grade:'review', reason:'거절결정서가 발송됐지만 평가 기간에 비교할 의견제출통지서가 없습니다.'};
 }
 
 // Convert the printed number, preserving country, kind and serial. A patent family is not a match.
