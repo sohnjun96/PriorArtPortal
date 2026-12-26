@@ -149,8 +149,9 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id
     LEFT JOIN portal_evaluations e ON e.result_id=j.result_id LEFT JOIN portal_org_logins l ON l.user_id=r.owner
     WHERE ${filters.join(' AND ')} GROUP BY r.id ${having}
-  ) SELECT *,count(*) OVER() AS total FROM cases WHERE (?='' OR state=?)
-    ORDER BY requestedAt DESC,requestId DESC LIMIT ? OFFSET ?`, ...args,state,state,size,offset);
+  ) SELECT *,count(*) OVER() AS total FROM cases
+    WHERE (?='' OR state=? OR (?='in_progress' AND state='partial'))
+    ORDER BY requestedAt DESC,requestId DESC LIMIT ? OFFSET ?`, ...args,state,state,state,size,offset);
   type JobRow = Omit<RecordJob,'avgScore'> & RatingTotals;
   const jobs = rows.length ? await c.all<JobRow>(`SELECT j.request_id AS requestId,j.id AS jobId,j.version,j.model,j.state,
       ${versionSql.model} AS modelVersion,${versionSql.prompt} AS promptVersion,${author} AS author,

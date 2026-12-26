@@ -722,6 +722,9 @@ async function checkCatalog(admin, worker) {
   const job = mine.jobs[0];
   const path = '/jobs/' + job.jobId;
   const {leaseId} = await worker(path + '/claim','POST',{});
+  const inProgress = cases + '?state=in_progress';
+  assert.deepEqual((await admin(inProgress)).items.map(item => item.requestId), [mine.requestId]);
+  assert.equal((await admin(cases + '?state=partial')).total,0);
   const payload = {model:job.model,claimSetId:job.claimSetId,
     citations:[{rank:1,kind:'npl',title:'이전 문헌'}]};
   const receipt = await worker(path + '/results','POST',{leaseId,payload});
@@ -764,7 +767,12 @@ async function checkCatalog(admin, worker) {
   assert.equal(latest.items[0].version,2);
   assert.equal(latest.items[0].referenceTitle,'수정 문헌');
   assert.equal((await admin(references + '?q=' + encodeURIComponent('이전 문헌'))).total,0);
-  assert.equal((await admin(cases + '?state=partial')).total,1);
+  // Partially delivered requests share the in-progress filter, but keep their delivery details.
+  const partial = await admin(cases + '?state=partial');
+  assert.equal(partial.total,1);
+  assert.equal(partial.items[0].delivered,1);
+  assert.deepEqual(await admin(inProgress),partial);
+  assert.deepEqual((await frontier(inProgress)).items.map(item => item.requestId), [mine.requestId]);
   // Claiming, delivering, revising and evaluating pre-existing jobs all work during a pause.
   const open = await admin(policyPath,'PUT',{...paused,bureauLimit:null,requestsPaused:false});
   assert.equal(open.bureauLimit, null);
@@ -838,6 +846,7 @@ async function checkCatalog(admin, worker) {
     });
     const before = await readCase();
     assert.equal(before.state,index ? 'rating' : 'partial');
+    assert.equal((await frontier(inProgress + '&' + caseQuery)).total,index ? 0 : 1);
     assert.equal(before.evaluation,undefined);
     assert.equal((await frontier(cases + '?' + caseQuery + '&utilization=unchecked')).total,0);
     assert.equal((await readMine()).evaluation,undefined);

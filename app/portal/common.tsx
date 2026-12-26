@@ -124,7 +124,7 @@ export const dateText = (value: string) => koreanDate.format(new Date(value));
 export const numberText = (value: string) => value.replace(/^(\d{2})(\d{4})(\d{7})$/, '$1-$2-$3');
 export const modelText = (model: string) => model === 'chatgpt' ? 'ChatGPT' : model === 'claude' ? 'Claude' : model;
 const statusNames: Record<string, string> = {
-  ...jobStateNames, pending: '접수', partial: '일부 납품', complete: '납품 완료', waiting: '평가 대기',
+  ...jobStateNames, pending: '접수', partial: jobStateNames.in_progress, complete: '납품 완료', waiting: '평가 대기',
   reviewing: '평가 중', rating: '일부 평가', evaluated: '평가 완료',
 };
 

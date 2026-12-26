@@ -24,7 +24,7 @@ function filterText(field: keyof typeof extra, value: string) {
   return field === 'model' ? modelText(value) : value;
 }
 const states = {
-  cases: { pending:'접수', in_progress:'조사 중', failed:'조사 실패', partial:'일부 납품', waiting:'평가 대기',
+  cases: { pending:'접수', in_progress:'조사 중', failed:'조사 실패', waiting:'평가 대기',
     rating:'일부 평가', evaluated:'평가 완료', cancelled:'취소' },
   literature: { waiting:'평가 대기', evaluated:'평가 완료' },
 };
