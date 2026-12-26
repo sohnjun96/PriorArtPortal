@@ -385,7 +385,8 @@ async function submitRequest(api, applicationNumber) {
 }
 
 const cases = '/admin/cases', references = '/admin/literature';
-const managerPaths = [cases, references, cases + '?detail=filters', references + '?detail=filters'];
+const ratingsPath = '/stats/monthly?detail=ratings';
+const managerPaths = [cases, references, cases + '?detail=filters', references + '?detail=filters', ratingsPath];
 const restricted = [rootPath + '/cases', rootPath + '/literature', cases + '?all=1', references + '?all=1',
   cases + '?includeDemo=1', references + '?includeDemo=1'];
 async function checkAdminRecords(admin) {
@@ -427,6 +428,39 @@ async function checkAdminRecords(admin) {
   const docs = [...page1.items,...page2.items];
   assert.equal(new Set(docs.map(r=>r.citationId)).size,30);
   assert.ok(docs.every(r=>r.demo && r.author && r.version===1 && !r.reportMd));
+  const rated = docs.filter(r=>r.score!=null);
+  const path = ratingsPath+'&includeDemo=1';
+  assert.equal((await admin(ratingsPath)).total,0);
+  assert.equal((await admin(path+'&month=1999-01')).total,0);
+  assert.equal((await admin(path+'&drillBureau='+encodeURIComponent('샘플'))).total,0);
+  for (const [citation, matches] of [
+    ['all',()=>true], ['confirmed',r=>r.cited!=null], ['cited',r=>r.cited===1],
+    ['uncited',r=>r.cited===0], ['undecided',r=>r.cited===null],
+  ]) {
+    const query=path+'&citation='+citation;
+    const expected=rated.filter(matches);
+    const result=await admin(query);
+    assert.equal(result.total,expected.length);
+    assert.deepEqual(result.items.map(r=>r.citationId),expected.map(r=>r.citationId));
+    for (const [i, r] of result.items.entries()) {
+      const doc=expected[i];
+      assert.deepEqual([r.applicationNumber,r.model,r.kind,r.title,r.documentNumber,r.score,r.cited],
+        [doc.applicationNumber,doc.model,doc.kind,doc.referenceTitle,doc.documentNumber,doc.score,doc.cited]);
+      assert.ok(!('examiner' in r || 'author' in r || 'comment' in r || 'memo' in r));
+    }
+    for (let score=1;score<=5;score++) {
+      const subset=expected.filter(r=>r.score===score);
+      const filtered=await admin(query+'&score='+score);
+      assert.equal(result.scores[score],subset.length);
+      assert.deepEqual(filtered.scores,result.scores);
+      assert.deepEqual(filtered.items.map(r=>r.citationId),subset.map(r=>r.citationId));
+    }
+  }
+  const scoped=await admin(path+'&drillBureau='+encodeURIComponent('샘플 납품 데모')+
+    '&division='+encodeURIComponent(rated[0].division)+'&model='+rated[0].model);
+  assert.deepEqual(scoped.items.map(r=>r.citationId),rated.filter(r=>r.division===rated[0].division && r.model===rated[0].model).map(r=>r.citationId));
+  for (const bad of ['score=6','score=0','score=2.5','citation=bad','page=0']) await admin(path+'&'+bad,'GET',undefined,400);
+  console.log('Passed quality details, per-score counts, citation status and scoped reference lists.');
   assert.equal((await admin(rootPath + '/literature?kind=npl')).total,10);
   assert.equal((await admin(rootPath + '/literature?state=waiting')).total,9);
   assert.equal((await admin(rootPath + '/literature?state=cited')).total,docs.filter(r=>r.cited===1).length);
@@ -743,6 +777,10 @@ async function checkCatalog(admin, worker) {
   assert.equal(completed.state,'evaluated');
   assert.deepEqual(completed.evaluation,{documents:8,cited:3,avgScore:3.13});
   assert.deepEqual(completed.jobs.map(j => j.avgScore),[3.33,3]);
+  const reviewed=await frontier(ratingsPath);
+  assert.equal(reviewed.total,8);
+  assert.equal((await frontier(ratingsPath+'&citation=cited')).total,completed.evaluation.cited);
+  assert.equal(reviewed.items.reduce((sum,r)=>sum+r.score,0),25);
   assert.deepEqual((await readMine()).evaluation,completed.evaluation);
   assert.equal((await examiner('/requests?overview=1&q=' + automatic.applicationNumber)).items.length,0);
   console.log('Passed matching completed evaluations across personal and admin lists, document weighting and owner isolation.');

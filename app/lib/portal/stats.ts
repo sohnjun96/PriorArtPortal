@@ -3,6 +3,7 @@ import { PUBLIC_BUREAUS } from '@/app/lib/bureaus';
 import { versionSql, type Ctx } from './store';
 import { noticeTargets } from './notice-checks';
 import { noticeCases, noticeStatsSql } from './notice-stats';
+import { ratingDetails } from './rating-stats';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
 const cpcPrefix = "substr(upper(replace(replace(code.value,' ',''),char(9),'')),1,4)";
@@ -121,6 +122,7 @@ export async function monthlyStats(c:Ctx) {
   ) `;
   if (c.query.get('detail') === 'notice-targets') return noticeTargets(c,base,args);
   if (c.query.get('detail') === 'notice-cases') return noticeCases(c,base,args,!!model);
+  if (c.query.get('detail') === 'ratings') return ratingDetails(c,base,args);
   const counts = `COUNT(t.score) AS ratings,COUNT(t.cited) AS confirmed,coalesce(SUM(t.cited),0) AS cited,ROUND(AVG(t.score),2) AS avgScore`;
   const utilization = (alias: 'j' | 'p') => `COUNT(DISTINCT CASE WHEN t.cited=1 THEN ${alias}.request_id END) AS utilized`;
   if (c.query.get('detail') === 'applications') {

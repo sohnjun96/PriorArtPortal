@@ -3,6 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import type { NoticeCounts, NoticeReason } from '@/app/lib/portal/notice-stats';
 import { breakdownLabels, breakdowns, classified, noticeCount, noticeLabels, percent, performanceRows, type Breakdown, type PerformanceRow, type Stats } from './statistics-report';
 import { UsageDialog, type UsageSelection } from './usage-dialog';
+import { QualityDialog, qualityMetric, type QualitySelection } from './quality-dialog';
 
 const count = (n: number) => n.toLocaleString('ko-KR') + '건';
 
@@ -70,17 +71,17 @@ function Distribution({ item, action }: {
   </div>;
 }
 
-function Rating({ row, score = false }: { row: PerformanceRow; score?: boolean }) {
-  const { avgScore, cited, confirmed, ratings } = row;
-  const ratio = score ? avgScore == null ? null : avgScore / 5 : confirmed ? cited / confirmed : null;
-  const value = score && avgScore !== null ? avgScore.toFixed(2) + '점' : percent(cited, confirmed);
-  const sample = score ? ratings.toLocaleString('ko-KR') + '개 문헌'
-    : cited.toLocaleString('ko-KR') + ' / ' + confirmed.toLocaleString('ko-KR');
-  return <td className="pp-stat-rating" data-score={score} data-label={score ? '품질점수' : '인용률'}>
-    {ratio === null ? '—' : <>
-      <div><strong>{value}</strong><small>{sample}</small></div>
-      <div className="pp-rating-track"><span style={{ width: ratio * 100 + '%' }} /></div>
-    </>}
+function Rating({ row, metric, busy, open }: QualitySelection & {
+  busy: boolean; open: (selection: QualitySelection) => void;
+}) {
+  const { label, value, sample, ratio } = qualityMetric({ row, metric });
+  return <td className="pp-stat-rating" data-score={metric === 'score'} data-label={label}>
+    {!row.ratings ? '—' : <button type="button" className="pp-rating-link" disabled={busy}
+      aria-haspopup="dialog" aria-label={row.name + ' ' + label + ' ' + value + ' ' + sample + ' 상세 보기'}
+      onClick={event => { event.stopPropagation(); open({ row, metric }); }}>
+      <span><strong>{value}</strong><small>{sample}</small></span>
+      <span className="pp-rating-track"><span style={{ width: ratio * 100 + '%' }} /></span>
+    </button>}
   </td>;
 }
 
@@ -92,7 +93,7 @@ export type ChartControls = {
 export function Charts({ stats: s, all, controls, busy, filter }: {
   stats: Stats; all: boolean; controls: ChartControls; busy: boolean; filter: string;
 }) {
-  const [selection, setSelection] = useState<UsageSelection>();
+  const [selection, setSelection] = useState<UsageSelection | QualitySelection>();
   const { view, changeView, openBureau } = controls;
   const groups = breakdowns(s);
   const group = groups.includes(view.group) ? view.group : 'model';
@@ -127,7 +128,8 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
         <td data-label="의뢰">{count(r.applications)}</td>
         <td data-label="납품 완료">{count(r.deliveredApplications)}</td>
         <td data-label="평가 완료">{count(r.evaluatedApplications)}</td>
-        <Rating row={r} /><Rating row={r} score />
+        <Rating row={r} metric="citation" busy={busy} open={setSelection} />
+        <Rating row={r} metric="score" busy={busy} open={setSelection} />
       </> : view.graph ? <td className="pp-stat-stack">
         {notice && decided ? <Distribution item={notice} action={key => action(r, key)} /> : '판정 완료 건 없음'}
       </td> : <>
@@ -175,6 +177,8 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
         {rows.length > 1 && <tfoot>{row(total, 'usage')}</tfoot>}
       </table>
     </section>
-    {selection && <UsageDialog {...selection} filter={filter} close={() => setSelection(undefined)} />}
+    {selection && ('metric' in selection
+      ? <QualityDialog {...selection} filter={filter} close={() => setSelection(undefined)} />
+      : <UsageDialog {...selection} filter={filter} close={() => setSelection(undefined)} />)}
   </>;
 }

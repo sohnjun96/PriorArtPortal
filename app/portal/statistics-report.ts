@@ -99,6 +99,20 @@ export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') 
 export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 앞 4자리' };
 export type Breakdown = keyof typeof breakdownLabels;
 
+// Drill down with the original identifiers, not the labels shown in the report.
+export function performanceScope(row: PerformanceRow, filter: string) {
+  const params = new URLSearchParams(filter);
+  if (row.modelGroup?.kind === 'division') params.set('division', row.modelGroup.division);
+  else if (row.bureau) params.set('drillBureau', row.bureau);
+  const month = params.get('month');
+  const bureau = params.get('drillBureau');
+  const model = row.model || params.get('model');
+  const context = [bureau && bureauLabel(bureau), params.get('division'), model && modelText(model)].filter(Boolean);
+  const subject = context.length ? context.join(' · ') : row.name;
+  const period = month ? month.slice(0, 4) + '년 ' + Number(month.slice(5)) + '월' : '전체 기간';
+  return { params, caption: subject + ' · ' + period };
+}
+
 // Administrators can drill from bureau to division on the overview.
 export function breakdowns(s: Stats): Breakdown[] {
   if (s.bureauPerformance) return ['model', 'bureau'];
