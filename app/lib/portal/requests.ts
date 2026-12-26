@@ -2,7 +2,7 @@ import { managedBureaus } from '@/app/lib/bureaus';
 import { validApplicationYear } from '@/app/lib/patent-number';
 import { conflict, day, id, integer, iso, object, PortalError, required, value } from './common';
 import { promptConflict, promptContentLimit } from './prompts';
-import { maxBureauLimit, maxExaminerLimit, pausedMessage, requestAvailability, type BureauIntake, type RequestQuota } from './quota';
+import { maxBureauLimit, maxExaminerLimit, pausedMessage, quotaPeriod, requestAvailability, type BureauIntake, type RequestQuota } from './quota';
 import { lookupApplication, lookupByteLimit } from './kipris';
 import { assessmentSummaries } from './assessments';
 import { evaluationSummary, ratingJoins, ratingTotals, type RatingTotals, type RequestEvaluation } from './request-evaluation';
@@ -64,17 +64,21 @@ function withJobs(row: RequestRow, jobs: ReturnType<typeof jobView>[]) {
       : evaluated ? 'partial' : delivered ? 'pending' : 'waiting' };
 }
 
-async function requestQuota(c:Ctx):Promise<RequestQuota> {
+const activeInMonth = 'r.cancelled IS NULL AND r.created>=? AND r.created<?';
+
+async function requestQuota(c:Ctx, at = Date.now()):Promise<RequestQuota> {
+  const { start, end } = quotaPeriod(at);
   const [{ limit, bureauLimit, requestsPaused }, usage] = await Promise.all([
     c.policy({ includeInactive:true }),
     c.first<{used:number; bureauUsed:number}>(`SELECT count(*) FILTER (WHERE owner=?) AS used, count(*) AS bureauUsed
-      FROM portal_requests WHERE bureau=? AND cancelled IS NULL`, c.actor.id, c.workspace),
+      FROM portal_requests r WHERE r.bureau=? AND ${activeInMonth}`, c.actor.id, c.workspace, start, end),
   ]);
   return { limit, bureauLimit, requestsPaused, used:usage?.used ?? 0, bureauUsed:usage?.bureauUsed ?? 0 };
 }
 
 export async function createRequest(c:Ctx) {
   c.allow(c.actor.bureau === c.bureau || c.admin);
+  const at = Date.now();
   return c.once(async () => {
     const lookupId = value(c.body.lookupId);
     const record = await c.first<{snapshot:string}>(
@@ -85,8 +89,9 @@ export async function createRequest(c:Ctx) {
     required(selected,'조회에서 확인한 청구범위를 선택해 주세요.');
     required(Object.keys(c.body).every(k=>['lookupId','claimSetId','searchReferenceDate','searchNotes'].includes(k)),
       '의뢰 항목을 확인해 주세요. 선택한 청구범위의 모든 청구항을 조사합니다.');
-    const created = iso();
-    const policy = await c.policy({ at: Date.parse(created) });
+    const created = new Date(at).toISOString();
+    const { start, end } = quotaPeriod(at);
+    const policy = await c.policy({ at });
     if (policy.requestsPaused) throw conflict(pausedMessage);
     const row = {id:id(),number:info.applicationNumber,title:info.title,created,claim_id:selected.claimSetId,
       cpc:JSON.stringify(info.cpc),version_label:selected.versionLabel,
@@ -96,15 +101,15 @@ export async function createRequest(c:Ctx) {
     const statements = [
       c.sql(`INSERT INTO portal_requests(id,owner,bureau,division,number,title,cpc,claim_id,claims,reference_date,notes,targets,policy,created)
         SELECT ?,?,?,?,?,?,?,?,?,?,?,'[]',?,?
-        WHERE (SELECT COUNT(*) FROM portal_requests WHERE bureau=? AND owner=? AND cancelled IS NULL) < ?
-        AND (? IS NULL OR (SELECT COUNT(*) FROM portal_requests WHERE bureau=? AND cancelled IS NULL) < ?)
+        WHERE (SELECT COUNT(*) FROM portal_requests r WHERE r.bureau=? AND r.owner=? AND ${activeInMonth}) < ?
+        AND (? IS NULL OR (SELECT COUNT(*) FROM portal_requests r WHERE r.bureau=? AND ${activeInMonth}) < ?)
         AND coalesce((SELECT version FROM portal_policies WHERE bureau=?),0)=?
         AND EXISTS(SELECT 1 FROM portal_lookups WHERE id=? AND expires>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
         row.id,c.actor.id,c.bureau,row.division,row.number,row.title,row.cpc,row.claim_id,
         JSON.stringify({...selected,applicationNumber:info.applicationNumber,publicationNumber:info.publicationNumber,
           publicationDate:info.publicationDate,applicationDate:info.applicationDate}),row.reference_date,row.notes,
-        JSON.stringify(policy),row.created,c.bureau,c.actor.id,policy.limit,
-        policy.bureauLimit,c.bureau,policy.bureauLimit,c.bureau,policy.version,lookupId),
+        JSON.stringify(policy),row.created,c.bureau,c.actor.id,start,end,policy.limit,
+        policy.bureauLimit,c.bureau,start,end,policy.bureauLimit,c.bureau,policy.version,lookupId),
       c.guard(), c.event(row.id),
     ];
     const jobs = policy.models.map(model => {
@@ -119,7 +124,7 @@ export async function createRequest(c:Ctx) {
     return {statements,response:withJobs(row,jobs)};
   }).catch(async error => {
     if (error instanceof PortalError && error.status === 409 && error.message.startsWith('작업 상태')) {
-      const { reason } = requestAvailability(await requestQuota(c));
+      const { reason } = requestAvailability(await requestQuota(c, at));
       throw conflict(reason || '이미 의뢰한 청구범위이거나 운영 설정이 변경됐습니다. 의뢰 목록을 새로고침해 주세요.');
     }
     throw error;
@@ -237,16 +242,17 @@ export async function bureauIntake(c:Ctx):Promise<{items:BureauIntake[]}> {
   c.allow(c.manager && (current || c.admin));
   const bureaus = current ? [c.bureau] : managedBureaus(c.actor);
   const defaults = defaultPolicy();
+  const { start, end } = quotaPeriod();
   // Include empty bureaus and keep both prompt and notice bodies out of the overview.
   type Row = Omit<BureauIntake,'requestsPaused'|'noticePublished'> & {requestsPaused:number; noticePublished:number};
   const rows = await c.all<Row>(`SELECT b.value AS bureau,
     coalesce(json_extract(p.policy,'$.limit'),?) AS "limit", json_extract(p.policy,'$.bureauLimit') AS bureauLimit,
     coalesce(json_extract(p.policy,'$.requestsPaused'),?) AS requestsPaused, coalesce(p.version,?) AS version,
     coalesce(n.markdown <> '',0) AS noticePublished,
-    (SELECT count(*) FROM portal_requests r WHERE r.bureau=b.value AND r.cancelled IS NULL) AS bureauUsed
+    (SELECT count(*) FROM portal_requests r WHERE r.bureau=b.value AND ${activeInMonth}) AS bureauUsed
     FROM json_each(?) b LEFT JOIN portal_policies p ON p.bureau=b.value
     LEFT JOIN portal_notices n ON n.bureau=b.value ORDER BY b.key`,
-    defaults.limit, Number(defaults.requestsPaused), defaults.version, JSON.stringify(bureaus));
+    defaults.limit, Number(defaults.requestsPaused), defaults.version, start, end, JSON.stringify(bureaus));
   return {items:rows.map(row => ({...row, requestsPaused:!!row.requestsPaused, noticePublished:!!row.noticePublished}))};
 }
 

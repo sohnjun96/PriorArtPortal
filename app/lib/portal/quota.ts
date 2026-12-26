@@ -1,6 +1,15 @@
 export const maxExaminerLimit = 10_000;
 export const maxBureauLimit = 1_000_000;
 
+// Requests are stored as UTC ISO strings. Bound the Korean calendar month without
+// applying a date function to the indexed created column.
+export function quotaPeriod(at = Date.now()) {
+  const offset = 9 * 60 * 60 * 1000;
+  const local = new Date(at + offset);
+  const boundary = (month: number) => new Date(Date.UTC(local.getUTCFullYear(), month, 1) - offset).toISOString();
+  return { start: boundary(local.getUTCMonth()), end: boundary(local.getUTCMonth() + 1) };
+}
+
 export type IntakePolicy = {
   limit: number;
   bureauLimit: number | null;
@@ -18,7 +27,7 @@ export function requestAvailability({ limit, used, bureauLimit, bureauUsed, requ
   const personal = limit - used;
   const shared = bureauLimit === null ? Infinity : bureauLimit - bureauUsed;
   const reason = requestsPaused ? pausedMessage
-    : shared <= 0 ? '심사국 전체 의뢰 한도에 도달했습니다.'
-    : personal <= 0 ? '심사관별 의뢰 한도에 도달했습니다.' : '';
+    : shared <= 0 ? '심사국의 이번 달 의뢰 한도에 도달했습니다.'
+    : personal <= 0 ? '이번 달 개인 의뢰 한도에 도달했습니다.' : '';
   return { remaining: reason ? 0 : Math.min(personal, shared), reason };
 }

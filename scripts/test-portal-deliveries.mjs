@@ -18,6 +18,13 @@ async function loadModule(file, resolve) {
   return exports;
 }
 const { setPromptActive } = await loadModule('app/lib/portal/prompts.ts');
+const { quotaPeriod } = await loadModule('app/lib/portal/quota.ts');
+assert.deepEqual(quotaPeriod(Date.parse('2024-02-29T14:59:59.999Z')), {
+  start:'2024-01-31T15:00:00.000Z', end:'2024-02-29T15:00:00.000Z',
+});
+assert.deepEqual(quotaPeriod(Date.parse('2024-12-31T15:00:00.000Z')), {
+  start:'2024-12-31T15:00:00.000Z', end:'2025-01-31T15:00:00.000Z',
+});
 const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.equal(id, './common');
   return { modelText: String, numberText: String, timeText: String };
@@ -563,6 +570,51 @@ async function checkRequestOrder(admin, chronological, searching) {
   assert.deepEqual([...first.items, ...rest.items], overview.items);
   assert.deepEqual(ids((await admin(path + '&status=evaluated')).items), ids(completed));
   console.log('Passed personal request status priority, newest-first ties, numbered pages and cursors.');
+}
+
+async function checkMonthlyQuotas(admin, db) {
+  const policyPath = '/admin/bureaus/' + encodeURIComponent('샘플') + '/policy';
+  const initial = await admin('/requests');
+  const policy = await admin(policyPath);
+  const limit = initial.used + 1, bureauLimit = initial.bureauUsed + 1;
+  const personal = await admin(policyPath, 'PUT', {version:policy.version, limit, bureauLimit:null, requestsPaused:false});
+  const { start, end } = quotaPeriod();
+  const previous = new Date(Date.parse(start)-1).toISOString();
+  const setDate = (row, date) => db.prepare("UPDATE portal_requests SET created=? WHERE bureau='샘플' AND id=?")
+    .bind(date,row.requestId).run();
+  async function checkUsage(extra) {
+    const data = await admin('/requests?overview=1&month=1999-01&includeDemo=1');
+    assert.deepEqual([data.used,data.bureauUsed],[initial.used+extra,initial.bureauUsed+extra]);
+    for (const suffix of ['', '?scope=current']) {
+      const {items:[row]} = await admin('/admin/intake'+suffix);
+      assert.equal(row.bureauUsed,data.bureauUsed);
+    }
+  }
+  const old = await submitRequest(admin,'10-2024-8800001');
+  await setDate(old,previous);
+  await checkUsage(0);
+  await setDate(old,start);
+  await checkUsage(1);
+  const lookup = await admin('/applications/lookup','POST',{applicationNumber:'10-2024-8800002'});
+  const submit = expected => admin('/requests','POST',{lookupId:lookup.lookupId,claimSetId:lookup.claimSets[0].claimSetId},expected);
+  await submit(409);
+  await setDate(old,end);
+  await checkUsage(0);
+  await setDate(old,previous);
+  const current = await submit(200);
+  await checkUsage(1);
+  await admin(policyPath,'PUT',{version:personal.version,limit:limit+1,bureauLimit});
+  const other = await admin('/applications/lookup','POST',{applicationNumber:'10-2024-8800003'});
+  const shared = expected => admin('/requests','POST',{lookupId:other.lookupId,claimSetId:other.claimSets[0].claimSetId},expected);
+  await shared(409);
+  await setDate(current,previous);
+  const accepted = await shared(200);
+  await checkUsage(1);
+  await admin('/requests/'+old.requestId+'/cancel','POST',{});
+  await checkUsage(1);
+  await admin('/requests/'+accepted.requestId+'/cancel','POST',{});
+  await checkUsage(0);
+  console.log('Passed Korean calendar boundaries, monthly personal and bureau quotas, and cancellation by request month.');
 }
 
 async function checkCatalog(admin, worker) {
@@ -1130,6 +1182,7 @@ try {
   assert.deepEqual(pages.map(p=>[p.total,p.pages,p.items.length]),[[30,2,25],[30,2,5]]);
   assert.equal(new Set(pages.flatMap(p=>p.items.map(item=>item.requestId))).size,30);
   console.log('Passed utilization filters, evaluation visibility, saved grades and pagination.');
+  await checkMonthlyQuotas(admin,db);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM portal_events WHERE detail LIKE '%샘플 검색 지시문%'").first()).n,0);
 } finally {
   await sandbox.dispose();

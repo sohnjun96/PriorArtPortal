@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Navigation from './navigation';
 import AppIcon from '@/app/components/app-icon';
 import { bureauPath, managedBureaus, parseBureau, SAMPLE_BUREAU } from '@/app/lib/bureaus';
+import { quotaPeriod } from '@/app/lib/portal/quota';
 import SignIn from './sign-in';
 import { ApiError, call, PortalContext, problem, useData, type FlushEvaluation } from './common';
 import type { Actor, View } from './types';
@@ -51,6 +52,27 @@ export default function Portal({ bureau }: { bureau: string }) {
     if (destination) window.location.replace(destination);
   }, [destination]);
   const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (!actor || (view.page !== 'requests' && view.page !== 'admin')) return;
+    let nextMonth = Date.parse(quotaPeriod().end);
+    let timer: number;
+    function checkMonth() {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      if (now >= nextMonth) {
+        nextMonth = Date.parse(quotaPeriod(now).end);
+        setRevision(value => value + 1);
+      }
+      // A full month can exceed the maximum browser timeout.
+      timer = window.setTimeout(checkMonth, Math.min(nextMonth - now, 2_147_483_647));
+    }
+    checkMonth();
+    document.addEventListener('visibilitychange', checkMonth);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', checkMonth);
+    };
+  }, [actor, view.page]);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const unsaved = useRef(false);

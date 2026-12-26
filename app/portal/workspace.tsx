@@ -190,9 +190,9 @@ export function Requests(props: ListProps<Filters>) {
     <Heading title="내 의뢰">
       <div className="pp-row pp-request-tools">
         {availability && summary && <span className="pp-work-limit" role="status"
-          title={'심사관별 한도 ' + summary.limit + '건 · 심사국 전체 ' + (summary.bureauLimit === null ? '제한 없음' : summary.bureauLimit + '건')}>
+          title={'심사관 월 한도 ' + summary.limit + '건 · 심사국 월 한도 ' + (summary.bureauLimit === null ? '제한 없음' : summary.bureauLimit + '건')}>
           {availability.reason ? <span className="pp-admin-warning">{availability.reason}</span>
-            : <>남은 의뢰 <strong>{availability.remaining}건</strong></>}
+            : <>이번 달 남은 의뢰 <strong>{availability.remaining}건</strong></>}
         </span>}
         {canRequest ? <button disabled={busy || !data || !availability?.remaining} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
           <AppIcon name="plus" size={20} />새 의뢰

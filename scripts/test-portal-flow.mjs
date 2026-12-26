@@ -734,7 +734,9 @@ try {
   assert.equal(policy.requestsPaused, false);
   if (policy.version === 0) assert.equal(policy.limit, 4);
   const before = await admin('/stats/monthly');
-  await intakeRow(policy, before.requests);
+  const month = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7);
+  const monthBefore = await admin('/stats/monthly?summary=1&month=' + month);
+  await intakeRow(policy, monthBefore.requests);
   await admin(policyPath, 'PUT', { version: policy.version }, 400);
   await admin(policyPath, 'PUT', { requestsPaused: true }, 400);
   const saved = await admin(policyPath, 'PUT', policy);
@@ -854,7 +856,7 @@ try {
   assert.equal((await examiner('/requests')).used, 1);
   console.log('Passed immutable lookup binding, duplicate requests, cancellation and quota restoration.');
   await checkLastSlot(policy.limit);
-  await checkIntake(request, inputs, requestToken, before.requests + 1);
+  await checkIntake(request, inputs, requestToken, monthBefore.requests + 1);
 
   const [a, b] = request.jobs;
   const job = '/jobs/' + a.jobId, second = '/jobs/' + b.jobId;
