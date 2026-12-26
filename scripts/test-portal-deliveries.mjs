@@ -513,6 +513,30 @@ async function checkAdminRecords(admin) {
   console.log('Passed admin case details, paginated literature, evaluation filters and historical demo versions.');
 }
 
+async function checkRequestOrder(admin, chronological, searching) {
+  // Start the newer of two pending evaluations so the older one must move ahead of it.
+  const [reviewing, waiting] = chronological.filter(item => item.evaluationState === 'pending');
+  const result = rootPath + '/results/' + reviewing.jobs[0].resultId;
+  const { payload, resultVersionId } = await admin(result);
+  await admin(result + '/evaluation?draft=1','PUT',{
+    resultVersionId, revision:null,
+    ratings:payload.citations.map(({citationId,rank}) => ({citationId,rank,score:null,cited:null})),
+  });
+  const path = '/requests?includeDemo=1&overview=1';
+  const overview = await admin(path);
+  const completed = chronological.filter(item => item.evaluationState === 'complete');
+  const ids = rows => rows.map(item => item.requestId);
+  assert.deepEqual(ids(overview.items), ids([waiting, reviewing, searching, ...completed]));
+  const first = await admin(path + '&limit=2&page=1');
+  const second = await admin(path + '&limit=2&page=2');
+  assert.deepEqual(ids(first.items), ids([waiting, reviewing]));
+  assert.deepEqual(ids(second.items), ids([searching, completed[0]]));
+  const rest = await admin(path + '&cursor=' + encodeURIComponent(first.nextCursor));
+  assert.deepEqual([...first.items, ...rest.items], overview.items);
+  assert.deepEqual(ids((await admin(path + '&status=evaluated')).items), ids(completed));
+  console.log('Passed personal request status priority, newest-first ties, numbered pages and cursors.');
+}
+
 async function checkCatalog(admin, worker) {
   const policyPath = '/admin/bureaus/' + encodeURIComponent('샘플') + '/policy';
   const frontier = client();
@@ -576,6 +600,7 @@ async function checkCatalog(admin, worker) {
   const mixedOverview = await admin('/requests?includeDemo=1&overview=1&status=searching');
   assert.deepEqual(mixedOverview.items.map(r => r.requestId),[mine.requestId]);
   assert.equal(mixedOverview.counts.all,11);
+  await checkRequestOrder(admin, all.items, mine);
   assert.equal((await examiner('/requests?overview=1')).counts.all,1);
   const listed = all.items.find(r => !r.demo).jobs.find(j => j.model === model).prompt;
   assert.equal(listed.version,'v2');

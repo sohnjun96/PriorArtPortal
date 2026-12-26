@@ -105,7 +105,7 @@
 .pp .pp-record-title button { width: 100%; }
 .pp .pp-record-title small { font-size: 13px; letter-spacing: 0; }
 .pp .pp-record-table .pp-status { padding-inline: 8px; }
-.pp :is(.pp-record-table,.pp-work-list) .pp-record-cited { color: var(--pp-muted); font-size: 14px; }
+.pp .pp-record-table .pp-record-cited { color: var(--pp-muted); font-size: 14px; }
 .pp .pp-record-cited[data-cited=true] { color: #00634e; font-weight: 700; }
 .pp dialog.pp-work-dialog.pp-record-dialog {
   --inset: 22px;

@@ -4,19 +4,19 @@ import { NoticePanel } from './notice';
 import { Pager } from './pager';
 import { jobStateNames, jobStates } from '@/app/lib/portal/job-states';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
-import { BureauPicker, call, dateText, Download, Empty, evaluationColumns, Heading, modelText, numberText, problem, RequestEvaluationCells, Status, timeText, useData, usePortal } from './common';
+import { BureauPicker, call, dateText, Download, Empty, Heading, modelText, numberText, problem, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
 
 type Case = RequestRow | Job;
 type Action = (job: Job, op: 'claim' | 'release' | 'failure' | 'retry' | 'recall', success: string, reason?: string) => void;
 
 function CaseRow({ item, state, open, details, children }: {
-  item: Case; state: string; open?: () => void; details?: () => void; children: ReactNode;
+  item: Case; state: string; open?: () => void; details?: () => void; children?: ReactNode;
 }) {
   const { busy } = usePortal();
   const number = numberText(item.applicationNumber);
   const request = 'jobs' in item;
-  return <tr className="pp-work-row" data-item={request ? item.requestId : item.jobId} data-evaluated={request ? !!item.evaluation : undefined} data-clickable={!!open && !busy} onClick={event => {
+  return <tr className="pp-work-row" data-item={request ? item.requestId : item.jobId} data-clickable={!!open && !busy} onClick={event => {
     if (!open || busy || event.defaultPrevented || !(event.target instanceof Element)) return;
     if (event.target.closest('button, a, dialog, input, select, textarea') || window.getSelection()?.type === 'Range') return;
     open();
@@ -25,13 +25,14 @@ function CaseRow({ item, state, open, details, children }: {
       ? <button className="pp-work-link" type="button" disabled={busy} onClick={details ?? open}
           aria-haspopup={details ? 'dialog' : undefined} title={details && '의뢰 상세'} aria-label={details && number + ' 상세 보기'}>{number}</button> : number}</th>
     <td className="pp-work-title">{request
-      ? <span className="pp-request-title" title={item.title}>{item.title}</span>
+      ? <button type="button" className="pp-case-open" disabled={busy} onClick={open} aria-haspopup={open === details ? 'dialog' : undefined}>
+          <span className="pp-request-title" title={item.title}>{item.title}</span>
+        </button>
       : <>{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}</>}</td>
     {request ? <td className="pp-work-date"><time dateTime={item.requestedAt} title={timeText(item.requestedAt)}>{dateText(item.requestedAt)}</time></td>
       : <td className="pp-work-summary">{modelText(item.model)}</td>}
-    {request && <RequestEvaluationCells evaluation={item.evaluation} />}
     <td className="pp-work-state"><Status state={state} /></td>
-    <td className="pp-work-action"><div>{children ?? '—'}</div></td>
+    {!request && <td className="pp-work-action"><div>{children ?? '—'}</div></td>}
   </tr>;
 }
 
@@ -43,8 +44,8 @@ function WorkList({ requests = false, children, restore }: {
       <thead><tr>
         <th scope="col">출원번호</th><th scope="col">발명의 명칭</th>
         <th scope="col">{requests ? '의뢰일' : 'AI 모델'}</th>
-        {requests && evaluationColumns.map(column => <th key={column} scope="col">{column}</th>)}
-        <th scope="col">{requests ? '진행 상태' : '상태'}</th><th scope="col">{requests ? <span className="ui-sr-only">보기</span> : '작업'}</th>
+        <th scope="col">{requests ? '진행 상태' : '상태'}</th>
+        {!requests && <th scope="col">작업</th>}
       </tr></thead>
       <tbody>{children}</tbody>
     </table>
@@ -56,19 +57,13 @@ function openResult(go: Go, item: RequestRow, job: Job, showResults = false) {
 }
 
 function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; showDetails: () => void }) {
-  const { busy } = usePortal();
   const unfinished = item.jobs.filter(job => job.resultId && !job.evaluated);
   const next = unfinished.sort((a, b) => (b.draftAt ?? -1) - (a.draftAt ?? -1))[0]
     ?? item.jobs.find(job => job.resultId);
   const open = next ? () => openResult(go, item, next, item.evaluationState === 'complete') : showDetails;
   const state = item.evaluationState === 'reviewing' ? 'reviewing' : next && !next.evaluated ? 'waiting'
     : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'in_progress' : item.state;
-  return <CaseRow item={item} state={state} open={open} details={showDetails}>
-    <button type="button" className="pp-case-open" disabled={busy} onClick={open} data-waiting={state === 'waiting' || state === 'reviewing'}
-      aria-haspopup={next ? undefined : 'dialog'}>
-      {state === 'reviewing' ? '이어서 평가' : next ? '결과 보기' : '상세 보기'}<span className="pp-chevron pp-chevron-right" aria-hidden="true" />
-    </button>
-  </CaseRow>;
+  return <CaseRow item={item} state={state} open={open} details={showDetails} />;
 }
 
 function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go: Go; close: () => void; onCancelled: () => void }) {
@@ -164,7 +159,7 @@ function useWorkList<T extends ListFilters>({ filters, setFilters, returnTo }: L
 }
 
 const tabs = [
-  ['all', '전체'], ['searching', '조사 중'], ['waiting', '평가 대기'], ['reviewing', '평가 중'], ['evaluated', '평가 완료'],
+  ['all', '전체'], ['waiting', '평가 대기'], ['reviewing', '평가 중'], ['searching', '조사 중'], ['evaluated', '평가 완료'],
 ] as const;
 type Tab = typeof tabs[number][0];
 type Filters = ListFilters & { tab: Tab; month: string };

@@ -158,12 +158,17 @@ async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string
     counts[row.status] += row.n;
     counts.all += row.n;
   }
-  const rows = await c.all<RequestRow>(grouped + `
-    SELECT r.id,r.number,r.title,r.created,r.claim_id,r.bureau,r.division,r.reference_date,r.notes,r.cancelled,
+  // The cursor and numbered pages must use the same status priority and newest-first tie breakers.
+  const rows = await c.all<RequestRow & {sortKey:string}>(grouped + `, ranked AS (
+    SELECT id, CASE status WHEN 'waiting' THEN '4' WHEN 'reviewing' THEN '3' WHEN 'searching' THEN '2' ELSE '1' END
+      || created || id AS sortKey
+    FROM grouped WHERE matches AND (?='' OR month=?) AND (?='' OR status=?)
+  )
+    SELECT g.sortKey,r.id,r.number,r.title,r.created,r.claim_id,r.bureau,r.division,r.reference_date,r.notes,r.cancelled,
       r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label
-    FROM grouped g JOIN portal_requests r ON r.id=g.id
-    WHERE g.matches AND (?='' OR g.month=?) AND (?='' OR g.status=?) AND (?='' OR g.created||g.id < ?)
-    ORDER BY g.created DESC,g.id DESC LIMIT ? OFFSET ?`,...bindings,month,month,status,status,cursor,cursor,size+1,offset);
+    FROM ranked g JOIN portal_requests r ON r.id=g.id
+    WHERE (?='' OR g.sortKey < ?)
+    ORDER BY g.sortKey DESC LIMIT ? OFFSET ?`,...bindings,month,month,status,status,cursor,cursor,size+1,offset);
   const total = status ? counts[status as keyof typeof counts] : counts.all;
   return {rows,counts,total,months:[...new Set(totals.map(row => row.month))]};
 }
@@ -204,7 +209,7 @@ export async function requests(c:Ctx, requestId?:string) {
   const items = records.map(item => ({ ...item,
     assessments:summaries?.get(item.requestId), evaluation:evaluations.get(item.requestId) }));
   if (requestId) return items[0];
-  const nextCursor = rows.length>size ? page[size-1].created + page[size-1].id : undefined;
+  const nextCursor = rows.length>size ? overview?.rows[size-1].sortKey ?? page[size-1].created + page[size-1].id : undefined;
   let pages: number | undefined;
   if (numbered) {
     const total = overview?.total ?? (await c.first<{n:number}>(
