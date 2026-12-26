@@ -1,71 +1,34 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import AppIcon from '@/app/components/app-icon';
+import { useId, useState } from 'react';
 import { ReportMarkdown } from './report-reader';
 import { normalizeLiteratureDocuments } from '@/app/lib/evaluation';
 import { bibliographyFields, citationKey, citationText, hasStructuredData, normalizeCitation, type Citation } from '@/app/lib/portal/citations';
 import { problem, usePortal } from './common';
 
-function Editor({ title, label, changed, save, close, children, error }: {
-  title: string; label: string; changed: boolean; save: () => void; close: () => void; children: ReactNode;
-  error?: string;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const id = useId();
-  useLayoutEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    node.querySelector<HTMLElement>('[data-first]')?.focus();
-    return () => node.close();
-  }, []);
-  useEffect(() => {
-    if (!changed) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [changed]);
-  function cancel() {
-    if (!changed || confirm('변경한 내용을 저장하지 않고 닫을까요?')) close();
-  }
-  return <dialog ref={dialog} className="pp-work-dialog pp-result-edit" aria-labelledby={id}
-    onCancel={e => { e.preventDefault(); cancel(); }}>
-    <header className="pp-head">
-      <h2 id={id}>{title}</h2>
-      <button type="button" aria-label="닫기" onClick={cancel}><AppIcon name="x" size={20} /></button>
-    </header>
-    <form onSubmit={e => { e.preventDefault(); save(); }}>
-      <div className="pp-result-fields pp-stack">{children}</div>
-      <footer>
-        {error && <p className="pp-result-error" role="alert">{error}</p>}
-        <div className="pp-row">
-          <button type="button" onClick={cancel}>취소</button>
-          <button className="pp-primary">{label}</button>
-        </div>
-      </footer>
-    </form>
-  </dialog>;
-}
+export type CitationDraft = { item: Citation; claims: string };
 
-export function CitationEditor({ rank, entries, commit, close }: {
-  rank: number; entries: Citation[]; commit: (next: Citation) => void; close: () => void;
+export function CitationEditor({ rank, entries, limit, value, changeDraft, close, commit }: {
+  rank: number; entries: Citation[]; limit: number; value?: CitationDraft; changeDraft: (draft: CitationDraft) => void;
+  close: () => void; commit: (next: Citation) => void;
 }) {
+  const { busy } = usePortal();
+  const id = useId();
   const original = entries[rank - 1];
-  const [item, setItem] = useState<Citation>(() => {
-    if (!original) return { rank, kind: 'patent', title: '' };
-    if (original.kind === 'patent' && original.title === original.documentNumber) return { ...original, title: '' };
-    return original;
-  });
-  const [claims, setClaims] = useState(original?.relatedClaims?.join(', ') || '');
+  const item: Citation = value?.item ?? (original
+    ? { ...original, title: original.title === original.documentNumber ? '' : original.title }
+    : { rank, kind: 'patent', title: '' });
+  const claims = value?.claims ?? original?.relatedClaims?.join(', ') ?? '';
   const [error, setError] = useState('');
-  const [changed, setChanged] = useState(false);
   const patent = item.kind === 'patent';
   const legacy = original?.kind === 'npl' && original.bibliography && !hasStructuredData(original) &&
     original.bibliography !== citationText(original);
-  function change(patch: Partial<Citation>) {
-    setError(''); setChanged(true); setItem(current => ({ ...current, ...patch }));
+  function change(patch: Partial<Citation>, nextClaims = claims) {
+    setError('');
+    changeDraft({ item: { ...item, ...patch }, claims: nextClaims });
   }
   function save() {
     try {
-      const common = { kind: item.kind, url: item.url, reportMd: item.reportMd,
+      if (rank > limit) throw new Error(`문헌은 최대 ${limit}건까지 추가할 수 있습니다.`);
+      const common = { kind: item.kind, url: item.url, reportMd: original?.reportMd,
         relatedClaims: claims ? claims.split(',').map(Number) : undefined };
       const data: Record<string, unknown> = { ...common };
       if (patent) {
@@ -92,46 +55,55 @@ export function CitationEditor({ rank, entries, commit, close }: {
       commit(next);
     } catch (cause) { setError(problem(cause)); }
   }
-  return <Editor title={original ? '문헌 ' + rank + ' 수정' : '문헌 추가'} label={original ? '변경 저장' : '목록에 추가'}
-    close={close} save={save} changed={changed} error={error}>
-    <div className="pp-reader-tabs pp-citation-kind" role="group" aria-label="문헌 종류">
-      <button type="button" aria-pressed={patent} onClick={() => !patent && change({ kind: 'patent' })}>특허문헌</button>
-      <button type="button" aria-pressed={!patent} onClick={() => patent && change({ kind: 'npl' })}>비특허문헌</button>
+  return <form className="pp-citation-editor" aria-labelledby={id}
+    onSubmit={event => { event.preventDefault(); if (!busy) save(); }}>
+    <div className="pp-head">
+      <h2 id={id}>{original ? '문헌 ' + rank + ' 수정' : '문헌 추가'}</h2>
+      <div className="pp-reader-tabs pp-citation-kind" role="group" aria-label="문헌 종류">
+        <button type="button" disabled={busy} aria-pressed={patent} onClick={() => !patent && change({ kind: 'patent' })}>특허문헌</button>
+        <button type="button" disabled={busy} aria-pressed={!patent} onClick={() => patent && change({ kind: 'npl' })}>비특허문헌</button>
+      </div>
     </div>
-    <div className="pp-source-fields">
+    <fieldset className="pp-entry-fields" disabled={busy}>
       {patent ? <label>특허 문헌번호
         <input data-first="" required maxLength={60} value={item.documentNumber || ''} placeholder="KR20100001234A"
           onChange={e => change({ documentNumber: e.target.value })} />
       </label> : <label>논문명·문서 제목
-        <input data-first="" required maxLength={600} value={item.title} onChange={e => change({ title: e.target.value })} />
+        <input data-first="" required maxLength={600} value={item.title}
+          onChange={e => change({ title: e.target.value })} />
       </label>}
-    </div>
-    <div className="pp-grid">
-      <label><span>원문 URL <small>(선택)</small></span><input type="url" maxLength={2048} placeholder="https://" value={item.url || ''}
-        onChange={e => change({ url: e.target.value })} /></label>
-      <label><span>관련 청구항 <small>(선택)</small></span><input placeholder="1, 2, 3" pattern="[0-9]+(, *[0-9]+)*" value={claims}
-        onChange={e => { setClaims(e.target.value); setChanged(true); setError(''); }} /></label>
-    </div>
-    {patent && original?.kind === 'patent' && original.title !== original.documentNumber &&
-      <label>문헌명 (선택)<input maxLength={600} value={item.title} onChange={e => change({ title: e.target.value })} /></label>}
-    {patent && original?.kind === 'patent' && original.publicationDate &&
-      <label>공개일 (선택)<input type="date" value={item.publicationDate || ''} onChange={e => change({ publicationDate: e.target.value })} /></label>}
-    {!patent && <fieldset>
-      <legend>서지정보 <small>(선택)</small></legend>
-      {legacy && <label>기존 서지정보<textarea rows={2} value={item.bibliography || ''} maxLength={3000}
-        onChange={e => change({ bibliography: e.target.value })} /></label>}
-      {legacy && item.bibliography?.trim() && <p>항목별로 입력하려면 기존 서지정보를 비워 주세요.</p>}
-      <div className="pp-grid pp-biblio">
-        {bibliographyFields.map(field =>
-          <label key={field.key}>{field.label}
-            <input placeholder={'example' in field ? field.example : undefined} value={item[field.key] || ''}
-              maxLength={field.key.endsWith('Date') ? 10 : 2000}
-              disabled={!!legacy && !!item.bibliography?.trim() && field.key !== 'publicationDate'}
-              onChange={e => change({ [field.key]: e.target.value })} />
-          </label>)}
+      <div className="pp-citation-details">
+        <label><span>원문 URL <small>(선택)</small></span><input type="url" maxLength={2048} placeholder="https://" value={item.url || ''}
+          onChange={e => change({ url: e.target.value })} /></label>
+        <label><span>관련 청구항 <small>(선택)</small></span><input placeholder="1, 2, 3" pattern="[0-9]+(, *[0-9]+)*" value={claims}
+          onChange={e => change({}, e.target.value)} /></label>
       </div>
-    </fieldset>}
-  </Editor>;
+      {patent && original?.kind === 'patent' && original.title !== original.documentNumber &&
+        <label>문헌명 (선택)<input maxLength={600} value={item.title} onChange={e => change({ title: e.target.value })} /></label>}
+      {patent && original?.kind === 'patent' && original.publicationDate &&
+        <label>공개일 (선택)<input type="date" value={item.publicationDate || ''} onChange={e => change({ publicationDate: e.target.value })} /></label>}
+      {!patent && <fieldset>
+        <legend>서지정보 <small>(선택)</small></legend>
+        {legacy && <label>기존 서지정보<textarea rows={2} value={item.bibliography || ''} maxLength={3000}
+          onChange={e => change({ bibliography: e.target.value })} /></label>}
+        {legacy && item.bibliography?.trim() && <p>항목별로 입력하려면 기존 서지정보를 비워 주세요.</p>}
+        <div className="pp-biblio">
+          {bibliographyFields.map(field =>
+            <label key={field.key}>{field.label}
+              <input placeholder={'example' in field ? field.example : undefined} value={item[field.key] || ''}
+                maxLength={field.key.endsWith('Date') ? 10 : 2000}
+                disabled={!!legacy && !!item.bibliography?.trim() && field.key !== 'publicationDate'}
+                onChange={e => change({ [field.key]: e.target.value })} />
+            </label>)}
+        </div>
+      </fieldset>}
+    </fieldset>
+    {error && <p className="pp-result-error" role="alert">{error}</p>}
+    <div className="pp-row pp-citation-actions">
+      <button type="button" disabled={busy} onClick={close}>취소</button>
+      <button type="submit" className="pp-primary" disabled={busy}>{original ? '변경 저장' : '목록에 추가'}</button>
+    </div>
+  </form>;
 }
 
 export function ReportEditor({ rank, text, change }: {
