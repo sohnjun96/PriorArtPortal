@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { currentOperationMonth } from '@/app/lib/evaluation';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
-import { BureauPicker, Empty, Heading, modelText, problem, ScopePicker, timeText, useData, usePortal } from './common';
+import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
+import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
 import { bureauLabel, detailTables, exportTables, percent, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './administration';
 import type { Actor } from './types';
@@ -136,28 +136,6 @@ function Details({ stats, all, active, batch, filter, openModels }: {
   </>;
 }
 
-type FilterOptions = {
-  months: string[]; divisions: string[]; examiners?: string[]; models: string[]; cpcs: string[];
-};
-
-type VersionPair = { modelVersion: string; promptVersion: string };
-const initialFilters = (demo: boolean, allBureaus: boolean) => ({
-  all: allBureaus ? '1' : '', month: demo ? '' : currentOperationMonth(), division: '', examiner: '', model: '', modelVersion: '', promptVersion: '', cpc: '',
-});
-type Filters = ReturnType<typeof initialFilters>;
-
-function statsQuery(filters: Partial<Filters> & { drillBureau?: string; cpc4?: string }, combined: boolean) {
-  const params = new URLSearchParams();
-  if (combined) params.set('includeDemo', '1');
-  for (const [name, value] of Object.entries(filters)) if (value) params.set(name, value);
-  if (filters.cpc) params.set('cpcExact', '1');
-  return params.toString();
-}
-
-function monthText(month: string) {
-  return month.slice(0, 4) + '년 ' + Number(month.slice(5)) + '월';
-}
-
 export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolean }) {
   const { bureau, bureaus, busy, revision, refresh, run, dataPrefix, scope: selection } = usePortal();
   const combined = selection === 'combined';
@@ -182,30 +160,15 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   const drillBureau = admin && group?.kind === 'division' ? group.bureau : drill?.bureau;
   const top = useRef<HTMLDivElement>(null);
   const { all, month, model, modelVersion, examiner, cpc } = filters;
-  const division = group?.kind === 'division' ? group.division : filters.division;
+  const pinnedDivision = group?.kind === 'division' ? group.division : undefined;
+  const division = pinnedDivision ?? filters.division;
   const cpc4 = group?.kind === 'cpc' ? group.cpc4 : undefined;
-  const scopeFilters = { all, month, division, drillBureau, cpc4 };
-  const filter = statsQuery({ ...filters, ...scopeFilters }, combined);
+  const filter = statsQuery({ ...filters, division, drillBureau, cpc4 }, combined);
   const batch = useNoticeBatch(filter);
-  const choices = statsQuery(scopeFilters, combined);
-  const options = useData<FilterOptions>(bureau, dataPrefix + '/stats/monthly?detail=filters' + (choices && '&' + choices), revision);
-  const lists = options.data;
-  const versionQuery = statsQuery({ ...scopeFilters, model, examiner, cpc }, combined);
-  const versions = useData<{ items: VersionPair[] }>(bureau, model
-    ? dataPrefix + '/stats/monthly?detail=versions&' + versionQuery : '', revision);
-  const pairs = versions.data?.items ?? [];
-  const modelVersions = [...new Set(pairs.map(p => p.modelVersion).filter(Boolean))];
-  const promptVersions = [...new Set(pairs.filter(p => !modelVersion || p.modelVersion === modelVersion)
-    .map(p => p.promptVersion).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   const { data, error } = useData<Stats>(bureau, dataPrefix + '/stats/monthly' + (filter && '?' + filter), revision);
   const label = dataPrefix ? '데모' : combined ? '데모 포함' : '';
   const scope = [drillBureau ? bureauLabel(drillBureau) : !dataPrefix && (all ? '전체 심사국' : bureau), !drillBureau && label, month || '전체 기간', division, cpc4 && 'CPC ' + cpc4, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
-  const months = Array.from(new Set([currentOperationMonth(), ...(lists?.months ?? [])])).sort().reverse();
-  const index = months.indexOf(month);
-  const earlier = index >= 0 ? months[index + 1] : undefined;
-  const later = index > 0 ? months[index - 1] : undefined;
-  const showBureau = chooseBureau && !drill && group?.kind !== 'division';
   const showAll = !!all && !drillBureau;
   function selectSection(next: Section) {
     if (detail) setFilters(detail.parent);
@@ -230,32 +193,9 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
     setFilters(defaults());
   }
 
-  function change(name: keyof Filters, value: string) {
+  function change(next: Filters) {
     if (!detailed && typeof view !== 'string') setView(view.group.kind);
-    if (name === 'all' || name === 'month' || name === 'division') {
-      setFilters({ ...filters, division: '', examiner: '', model: '', modelVersion: '', promptVersion: '', cpc: '', [name]: value });
-    } else if (name === 'model' || name === 'examiner' || name === 'cpc') {
-      setFilters({ ...filters, modelVersion: '', promptVersion: '', [name]: value });
-    } else if (name === 'modelVersion') {
-      setFilters({ ...filters, modelVersion: value, promptVersion: '' });
-    } else setFilters({ ...filters, [name]: value });
-  }
-
-  function picker(name: keyof Filters, label: string, values: string[] = [], format = (value: string) => value) {
-    const selected = name === 'division' ? division : filters[name];
-    const pinned = name === 'division' && group?.kind === 'division';
-    const noVersions = (name === 'modelVersion' || name === 'promptVersion') && !values.length;
-    return <label>{label}
-      <span className="pp-stat-picker">
-        <select name={name} value={selected} disabled={busy || pinned || noVersions || (!lists && name !== 'month')}
-          onChange={e => change(name, e.target.value)}>
-          <option value="">{name === 'month' ? '전체 기간' : noVersions ? versions.data ? '버전 없음' : '조회 중' : '전체'}</option>
-          {selected && !values.includes(selected) && <option value={selected}>{format(selected)}</option>}
-          {values.map(value => <option key={value} value={value}>{format(value)}</option>)}
-        </select>
-        <span aria-hidden="true" className="pp-chevron" />
-      </span>
-    </label>;
+    setFilters(next);
   }
 
   return <div className="pp-stat" ref={top}>
@@ -265,14 +205,13 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
           management.current?.focus();
           management.current?.scrollIntoView({ block: 'start' });
         }}>의뢰·공지 관리<span className="pp-chevron" aria-hidden="true" /></button>}
-        <button type="button" className="pp-small" disabled={busy} onClick={refresh}>
-          <AppIcon name="refresh" size={18} />새로고침
+        <button type="button" className="pp-small" aria-label="새로고침" title="새로고침" disabled={busy} onClick={refresh}>
+          <AppIcon name="refresh" size={18} /><span>새로고침</span>
         </button>
-        {admin && <span className="pp-stat-picker"><ScopePicker /><span aria-hidden="true" className="pp-chevron" /></span>}
-        <button className="pp-small" aria-label="조회 결과 인쇄" disabled={!data?.jobs || busy} onClick={() => window.print()}>
+        <button className="pp-small" aria-label="조회 결과 인쇄" title="인쇄" disabled={!data?.jobs || busy} onClick={() => window.print()}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
             <path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM16 11h2"/>
-          </svg>인쇄
+          </svg><span>인쇄</span>
         </button>
         <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" disabled={!data?.jobs || busy}
           onClick={() => data && run(() => download(data, scope, showAll))}>
@@ -287,34 +226,8 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       </button>
       <strong>{bureauLabel(drill.bureau)} · {detailed ? '상세 통계' : chart.group === 'division' ? '심사과별 통계' : 'AI 종류별 통계'}</strong>
     </div>}
-    <div className="pp-stat-filters" role="group" aria-label="통계 조회 조건" data-wide={showBureau && admin}>
-      <div className="pp-stat-period">
-        {picker('month', '의뢰월', months, monthText)}
-        {months.length > 1 && <>
-          <button type="button" aria-label="이전 의뢰월" title={earlier && monthText(earlier)} disabled={busy || !earlier}
-            onClick={() => earlier && change('month', earlier)}><AppIcon name="arrow-left" size={17} /></button>
-          <button type="button" aria-label="다음 의뢰월" title={later && monthText(later)} disabled={busy || !later}
-            onClick={() => later && change('month', later)}><AppIcon name="arrow-right" size={17} /></button>
-        </>}
-      </div>
-      {showBureau && <label>심사국
-        <span className="pp-stat-picker">
-          <BureauPicker all={admin ? !!all : undefined} onChange={value => change('all', value ? '1' : '')} />
-          <span aria-hidden="true" className="pp-chevron" />
-        </span>
-      </label>}
-      {picker('division', '심사과', lists?.divisions)}
-      {admin && picker('examiner', '심사관 ID', lists?.examiners)}
-      {picker('model', 'AI 모델', lists?.models, modelText)}
-      {picker('cpc', 'CPC', lists?.cpcs)}
-      <button type="button" className="pp-stat-reset" onClick={reset} disabled={busy}>
-        <AppIcon name="refresh" size={17} />초기화
-      </button>
-      {model && <div className="pp-stat-versions">
-        {picker('modelVersion', '모델 버전', modelVersions)}
-        {picker('promptVersion', '프롬프트 버전', promptVersions)}
-      </div>}
-    </div>
+    <StatisticsFilters admin={admin} filters={filters} setFilters={change} reset={reset}
+      drillBureau={drillBureau} pinnedDivision={pinnedDivision} cpc4={cpc4} />
     {detailed && <div className="pp-stat-panel pp-stat-detail">
       <header>
         <div className="pp-stat-tabs" role="group" aria-label="상세 통계 기준">
@@ -329,10 +242,10 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       </button>
       <strong>{group.kind === 'division' ? bureauLabel(group.bureau) + ' · ' + group.division : 'CPC ' + group.cpc4} · AI 모델별 통계</strong>
     </div>}
-    {(error || options.error || versions.error) ? <div role="alert" className="pp-hint pp-alert">{problem(error || options.error || versions.error)} <button onClick={refresh}>다시 시도</button></div>
+    {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
       : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
       : !data.requests ? <>{!detailed && <Overview stats={data} />}<div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
-        {month ? <button type="button" className="pp-small" onClick={() => change('month', '')}>전체 기간 보기</button>
+        {month ? <button type="button" className="pp-small" onClick={() => change({ ...defaults(), all, month: '' })}>전체 기간 보기</button>
           : (division || examiner || model || cpc) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
       </Empty></div></>
       : detailed ? <Details stats={data} all={showAll} active={active} filter={filter} batch={batch}

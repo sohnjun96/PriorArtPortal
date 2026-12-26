@@ -1,8 +1,9 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { AdminCase, AdminReference, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
 import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalContext, problem, RequestEvaluationCells, ScopePicker, Status, useData, usePortal } from './common';
 import { ReportDocument } from './report-reader';
+import { RecordDialog } from './admin-dialog';
 import { Pager } from './pager';
 import { Utilization, UtilizationSummary } from './utilization';
 import type { Evaluation, Result } from './types';
@@ -56,28 +57,6 @@ function ScoreFilter({ value, onChange }: { value: string; onChange: (value: str
       </label>)}
     </div>
   </>;
-}
-
-function RecordDialog({ title, children, close, back, size }: {
-  title: ReactNode; children: ReactNode; close: () => void; back?: () => void; size: 'filters' | 'case' | 'report';
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const id = useId();
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  useLayoutEffect(() => { ref.current?.querySelector<HTMLButtonElement>('header button')?.focus(); }, [size]);
-  return <dialog ref={ref} className="pp-work-dialog pp-record-dialog" data-size={size} aria-labelledby={id}
-    onCancel={event => { event.preventDefault(); (back ?? close)(); }}>
-    <header className="pp-head">
-      {back && <button type="button" aria-label="의뢰 상세로 돌아가기" onClick={back}><AppIcon name="arrow-left" /></button>}
-      <h2 id={id}>{title}</h2>
-      <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
-    </header>
-    {children}
-  </dialog>;
 }
 
 function ReportDetails({ report }: { report: Report }) {

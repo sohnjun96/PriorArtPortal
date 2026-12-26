@@ -2,6 +2,31 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import AppIcon from '@/app/components/app-icon';
 import { usePortal } from './common';
 
+export function RecordDialog({ title, children, close, back, size }: {
+  title: ReactNode; children: ReactNode; close: () => void; back?: () => void; size: 'filters' | 'case' | 'report';
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    (dialog.querySelector<HTMLElement>('[data-initial]:enabled') ?? dialog.querySelector<HTMLButtonElement>('header button'))?.focus();
+  }, [size]);
+  return <dialog ref={ref} className="pp-work-dialog pp-record-dialog" data-size={size} aria-labelledby={id}
+    onCancel={event => { event.preventDefault(); (back ?? close)(); }}>
+    <header className="pp-head">
+      {back && <button type="button" aria-label="의뢰 상세로 돌아가기" onClick={back}><AppIcon name="arrow-left" /></button>}
+      <h2 id={id}>{title}</h2>
+      <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
+    </header>
+    {children}
+  </dialog>;
+}
+
 type Action = {
   label: string;
   submit: () => Promise<unknown>;
