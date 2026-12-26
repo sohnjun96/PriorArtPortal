@@ -1,49 +1,29 @@
 # Reicon 아이콘
 
-공식 [Reicon 아이콘 목록](https://reicon.dev/icons/)의 Outline SVG를 사용합니다.
-문자 기호 아이콘과 기존 홈 이동 SVG를 공통 `AppIcon`으로 교체했습니다.
-포털의 로그인과 업무 화면에서 같은 문서 검색 아이콘을 사용합니다. 계정 이니셜과 단계 번호, PDF·ZIP 형식은 텍스트로 표시합니다.
+[Reicon 아이콘 목록](https://reicon.dev/icons/)에서 고른 SVG를 [AppIcon](../app/components/app-icon.tsx)으로 표시합니다. [고정한 원본 데이터](https://github.com/dqev/reicon/blob/a4b274828f1e6e09b137b7b613c77c5ccfa6206e/data/icon-data.json)에서 필요한 도형만 JSX로 옮겨 외부 요청 없이 사용합니다. [MIT 라이선스 원문](../public/licenses/reicon-MIT.txt)을 함께 배포합니다.
 
-- 원본: https://github.com/dqev/reicon/blob/a4b274828f1e6e09b137b7b613c77c5ccfa6206e/data/icon-data.json
-- 고정 원본 커밋: `a4b274828f1e6e09b137b7b613c77c5ccfa6206e`
-- 라이선스: MIT, `public/licenses/reicon-MIT.txt`에 원문 포함
-- 사용 위치: 심사국 선택, 공지사항, 관리자·심사관·AI 담당자 메뉴, 평가 목록, 사건 검토, 문헌 링크, PDF 오류 알림
+- 기본 아이콘은 20px 선형(Outline)입니다. 색은 `currentColor`를 따릅니다.
+- 포털 메뉴는 22px로 표시합니다. 현재 메뉴는 `aria-current="page"`를 지정하고 `filled` 속성으로 채움형(Filled)을 표시합니다. 메뉴에 쓸 수 있는 `SelectableIconName`은 두 형태가 모두 있는 아이콘으로 한정합니다.
+- 운영 현황의 조사 의뢰, 납품 완료, 평가 완료, 심사관별 한도, 심사국별 한도에는 채움형을 사용합니다.
+- 아이콘은 장식 요소로 처리합니다. 버튼과 링크에는 텍스트나 `aria-label`로 기능을 명시합니다.
 
-필요한 SVG 도형만 JSX로 포함하므로 아이콘을 표시할 때 외부 CDN 요청이나 별도 패키지가 필요하지 않습니다.
-크기는 기본 20px, 메뉴·공지사항 24px, 빈 목록 28px입니다.
-색은 `currentColor`를 따르며 아이콘은 모두 장식 요소로 처리합니다.
-버튼·링크의 텍스트와 기존 접근성 이름을 유지합니다.
-
-| AppIcon 이름 | 원본 카테고리 |
-| --- | --- |
-| chart-square | business |
-| users | users |
-| cpu | devices |
-| calendar | time |
-| document-text | newicons |
-| notification | notifications |
-| clipboard-list | notes |
-| search | search |
-| arrow-right-up | arrows |
-| arrow-right | arrows |
-| arrow-left | arrows |
-| document-download | newicons |
-| x | ui |
-| info-circle | ui |
-| book-open | school |
-| clock-circle | time |
-| hierarchy | newicons |
-| folder | folders |
-| user-circle | users |
-| user | users |
-| key | security |
-| eye | security |
-| eye-off | security |
-| shield-user | security |
-| logout | arrows-action |
-| arrow-swap-horizontal | newicons |
-| menu | ui |
-| refresh | arrows |
-| plus | ui |
-| home | ui |
-| receipt-search | newicons |
+| 원본 카테고리 | Outline | Filled |
+| --- | --- | --- |
+| arrows | `arrow-down`, `arrow-down2`, `arrow-left`, `arrow-left2`, `arrow-right`, `arrow-right-up`, `arrow-right2`, `arrow-up`, `refresh`, `restart`, `sort-v` | — |
+| arrows-action | `logout` | — |
+| building | — | `building` |
+| business | `chart-bar-trend-up`, `chart-square` | `chart-bar-trend-up` |
+| devices | `cpu`, `printer` | `cpu` |
+| files | — | `file-send` |
+| folders | `folder`, `folder-files` | `folder-files` |
+| messages | — | `inbox-in` |
+| newicons | `arrow-swap-horizontal`, `document-download`, `document-text`, `edit2`, `element4`, `hierarchy`, `receipt-search`, `sidebar-left2`, `sidebar-right2` | `element4` |
+| notes | `clipboard-list` | `clipboard-check`, `clipboard-list` |
+| notifications | `bell`, `notification` | — |
+| school | `book-open` | `book-open` |
+| search | `search`, `search4` | `search4` |
+| security | `eye`, `eye-off`, `key`, `shield-user` | `key` |
+| settings | `tuning4` | — |
+| time | `calendar`, `clock-circle` | — |
+| ui | `copy`, `download3`, `home`, `info-circle`, `menu`, `plus`, `x` | — |
+| users | `user`, `user-circle`, `users`, `users3` | `user`, `user-circle`, `users3` |

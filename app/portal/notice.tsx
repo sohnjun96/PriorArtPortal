@@ -43,7 +43,7 @@ export function NoticePanel() {
   return <section className="pp-card pp-notice" aria-labelledby="pp-notice-title">
     <header className="pp-head">
       <div className="pp-row">
-        <h2 id="pp-notice-title"><AppIcon name="notification" size={22} />{bureau} 공지사항</h2>
+        <h2 id="pp-notice-title"><AppIcon name="bell" size={22} />{bureau} 공지사항</h2>
         {data.updatedAt && <small><time dateTime={data.updatedAt}>{timeText(data.updatedAt)} 수정</time></small>}
       </div>
     </header>

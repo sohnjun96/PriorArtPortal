@@ -108,7 +108,7 @@ export function CitationInfo({ citation: c, showClaims, actions }: {
           {c.url ? '원문 열기' : '문헌 검색'}
         </LiteratureLink>}
         {citation && <button type="button" className="pp-small pp-reader-copy" onClick={copyCitation} aria-label="인용 문구 복사">
-          {copy === 'done' ? <span className="pp-tick" aria-hidden="true" /> : <AppIcon name="clipboard-list" size={16} />}
+          {copy === 'done' ? <span className="pp-tick" aria-hidden="true" /> : <AppIcon name="copy" size={16} />}
           {copy === 'done' ? '복사됨' : '인용 문구 복사'}
         </button>}
       </div>

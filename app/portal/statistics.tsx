@@ -43,9 +43,7 @@ function Grid({ table, openModels }: { table: Table; openModels?: OpenModels }) 
       <thead><tr>{table.columns.map((col, i) => <th key={col} className={styles[i]} scope="col"
         aria-sort={canSort && sort?.index === i ? sort.direction : undefined}>
         {canSort ? <button type="button" onClick={() => order(i)}>{col}
-          <svg viewBox="0 0 12 16" width="12" height="16" fill="currentColor" aria-hidden="true">
-            <path d="M1.5 6.5 6 1.5l4.5 5Z" /><path d="M1.5 9.5 6 14.5l4.5-5Z" />
-          </svg>
+          <AppIcon name={sort?.index !== i ? 'sort-v' : sort.direction === 'ascending' ? 'arrow-up' : 'arrow-down'} size={16} />
         </button> : col}
       </th>)}</tr></thead>
       <tbody>{rows.map(renderRow)}</tbody>
@@ -89,14 +87,14 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
   const view = views.includes(selected) ? selected : views[0];
   if (!view) return null;
   return <details className="pp-stat-panel pp-stat-analysis">
-    <summary>모델 추가 분석<span className="pp-chevron" aria-hidden="true" /></summary>
+    <summary>모델 추가 분석<AppIcon name="arrow-down2" size={17} /></summary>
     <header>
       <h2>{tables[view].name}</h2>
       <span className="pp-stat-picker">
         <select aria-label="모델 분석 기준" value={view} onChange={e => select(e.target.value as ModelView)}>
           {views.map(key => <option key={key} value={key}>{modelViews[key]}</option>)}
         </select>
-        <span className="pp-chevron" aria-hidden="true" />
+        <AppIcon name="arrow-down2" size={17} />
       </span>
     </header>
     <Grid key={view} table={tables[view]} />
@@ -194,16 +192,14 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
     <Heading title={detailed ? '상세 통계' : '운영 현황'}>
       <div className="pp-row pp-stat-actions">
         <button type="button" className="pp-small" aria-label="새로고침" title="새로고침" disabled={busy} onClick={refresh}>
-          <AppIcon name="refresh" size={18} />
+          <AppIcon name="refresh" />
         </button>
         <button className="pp-small" aria-label="조회 결과 인쇄" title="인쇄" disabled={!data?.jobs || busy} onClick={() => window.print()}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
-            <path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM16 11h2"/>
-          </svg>
+          <AppIcon name="printer" />
         </button>
         <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" disabled={!data?.jobs || busy}
           onClick={() => data && run(() => download(data, scope, showAll))}>
-          <AppIcon name="document-download" size={18} />엑셀 저장
+          <AppIcon name="download3" size={19} />엑셀 저장
         </button>
       </div>
     </Heading>

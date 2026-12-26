@@ -40,9 +40,11 @@ function IntakeActions({ policy, edit }: { policy: BureauIntake; edit: (editor: 
     run(async () => edit({ bureau, notice: await call<PortalNotice>(bureau, '/notice') }));
   }
   return <div className="pp-intake-actions" role="group" aria-label={bureau + ' 의뢰·공지 관리'}>
-    <button type="button" disabled={busy} className="pp-small" aria-haspopup="dialog" onClick={() => edit({ policy })}>한도 수정</button>
+    <button type="button" disabled={busy} className="pp-small" aria-haspopup="dialog" onClick={() => edit({ policy })}>
+      <AppIcon name="edit2" size={18} />한도 수정
+    </button>
     <button type="button" disabled={busy} className="pp-small" aria-haspopup="dialog" onClick={openNotice}>
-      {policy.noticePublished ? '공지 수정' : '공지 작성'}
+      <AppIcon name="bell" size={18} />{policy.noticePublished ? '공지 수정' : '공지 작성'}
     </button>
   </div>;
 }
@@ -97,11 +99,11 @@ export function OperationControls({ bureau, all }: { bureau: string; all: boolea
   return <>
     <dl className="pp-stat-limits" aria-label="의뢰 한도" aria-busy={!data}>
       <div>
-        <dt><AppIcon name="user" size={21} />심사관별 한도</dt>
+        <dt><AppIcon name="user" filled />심사관별 한도</dt>
         <LimitValue items={items} field="limit" />
       </div>
       <div>
-        <dt><AppIcon name="hierarchy" size={21} />심사국별 한도</dt>
+        <dt><AppIcon name="building" filled />심사국별 한도</dt>
         <LimitValue items={items} field="bureauLimit" />
       </div>
     </dl>
@@ -109,7 +111,7 @@ export function OperationControls({ bureau, all }: { bureau: string; all: boolea
       <IntakeStatus items={items} />
       {all ? <button type="button" className="pp-small" disabled={!data || busy}
         aria-expanded={expanded} aria-controls="pp-intake-bureaus" onClick={() => setExpanded(!expanded)}>
-        심사국별 관리<span className="pp-chevron" aria-hidden="true" />
+        심사국별 관리<AppIcon name="arrow-down2" size={17} />
       </button> : items[0] && <IntakeActions policy={items[0]} edit={edit} />}
     </div>
     {all && <ul id="pp-intake-bureaus" className="pp-intake-bureaus" aria-label="심사국별 관리" hidden={!expanded}>

@@ -1,6 +1,6 @@
 import { useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import Link from 'next/link';
-import AppIcon, { type AppIconName } from '@/app/components/app-icon';
+import AppIcon, { type SelectableIconName } from '@/app/components/app-icon';
 import { SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import { usePortal } from './common';
 import { roles } from './sign-in';
@@ -15,18 +15,18 @@ function watchWidth(notify: () => void) {
 const isCompact = () => window.matchMedia(compactMenu).matches;
 const desktop = () => false;
 
-type MenuItem = { page: Exclude<View['page'], 'read' | 'deliver' | 'lookup'>; label: string; icon: AppIconName };
+type MenuItem = { page: Exclude<View['page'], 'read' | 'deliver' | 'lookup'>; label: string; icon: SelectableIconName };
 
 function workMenu(canManage: boolean) {
   const items: MenuItem[] = [{ page: 'requests', label: '내 의뢰', icon: 'clipboard-list' }];
   if (canManage) items.push(
-    { page: 'jobs', label: 'AI 검색', icon: 'search' },
-    { page: 'admin', label: '운영 현황', icon: 'shield-user' },
-    { page: 'stats', label: '상세 통계', icon: 'chart-square' },
+    { page: 'jobs', label: 'AI 검색', icon: 'search4' },
+    { page: 'admin', label: '운영 현황', icon: 'element4' },
+    { page: 'stats', label: '상세 통계', icon: 'chart-bar-trend-up' },
     { page: 'keys', label: 'API 키', icon: 'key' },
-    { page: 'cases', label: '의뢰 목록', icon: 'document-text' },
+    { page: 'cases', label: '의뢰 목록', icon: 'folder-files' },
     { page: 'literature', label: 'AI 선행기술 목록', icon: 'book-open' },
-    { page: 'examiners', label: '심사관 관리', icon: 'users' },
+    { page: 'examiners', label: '심사관 관리', icon: 'users3' },
     { page: 'models', label: 'AI 모델과 프롬프트', icon: 'cpu' },
   );
   items.push({ page: 'profile', label: '내 정보', icon: 'user-circle' });
@@ -82,16 +82,13 @@ export default function Navigation({ actor, view, go, signOut }: {
         {!compact && pages.includes('requests') &&
           <button className="pp-rail-toggle" onClick={toggle} title={toggleLabel} aria-label={toggleLabel}
             aria-controls="pp-navigation" aria-expanded={!narrow}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="2.5" y="3.5" width="19" height="17" rx="3" /><path d="M9 4v16" />
-              <path d={narrow ? 'm14 9 3 3-3 3' : 'm17 9-3 3 3 3'} />
-            </svg>
+            <AppIcon name={narrow ? 'sidebar-right2' : 'sidebar-left2'} />
           </button>}
       </div>}
       {links.map(item => <button key={item.page} className="pp-nav-item" data-section={item.page}
         aria-current={active === item.page ? 'page' : undefined} title={item.label} aria-label={item.label}
         onClick={() => { close(); go({ page: item.page }); }} disabled={busy}>
-        <AppIcon name={item.icon} size={21} />{narrow ? shortNames[item.page] ?? item.label : item.label}
+        <AppIcon name={item.icon} filled={active === item.page} size={22} />{narrow ? shortNames[item.page] ?? item.label : item.label}
       </button>)}
     </div>;
   };

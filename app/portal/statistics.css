@@ -23,15 +23,15 @@
 }
 .pp .pp-stat-actions button.pp-primary { padding-inline: 18px; }
 .pp .pp-stat-actions button[title] { width: 44px; padding-inline: 0; }
-.pp .pp-intake-tools [aria-expanded=true] .pp-chevron,
-.pp .pp-stat details[open] > summary .pp-chevron { transform: rotate(180deg); }
+.pp .pp-intake-tools [aria-expanded=true] .app-icon,
+.pp .pp-stat-analysis[open] > summary .app-icon { transform: rotate(180deg); }
 .pp .pp-stat-picker { display: flex; align-items: center; position: relative; min-width: 0; }
 .pp .pp-stat .pp-stat-picker select {
   width: 100%; min-height: 44px; padding: 8px 28px 8px 12px; appearance: none;
   border-color: var(--pp-field); text-overflow: ellipsis; font-size: 15px;
 }
 .pp .pp-stat .pp-stat-picker select:enabled:hover { border-color: #8396b1; }
-.pp .pp-stat-picker .pp-chevron { position: absolute; right: 11px; width: 14px; height: 14px; color: var(--stat-text); pointer-events: none; }
+.pp .pp-stat-picker > .app-icon { position: absolute; right: 9px; color: var(--stat-text); pointer-events: none; }
 .pp .pp-stat-panel {
   background: white; border: 1px solid var(--stat-line); border-radius: var(--pp-radius); min-width: 0;
   box-shadow: var(--pp-panel-shadow); overflow: hidden;
@@ -128,13 +128,13 @@
 .pp .pp-stat-overview > .pp-stat-limits {
   background: var(--limit-bg); border-left: 1px solid var(--stat-line); --accent: #465d80; --tint: #e6edf8;
 }
-.pp .pp-stat-overview > dl > div { padding-inline: var(--stat-pad); }
+.pp .pp-stat-overview > dl > div { padding-inline: min(1.4cqw, var(--stat-pad)); }
 .pp .pp-stat-overview > dl > div + div { border-left: 1px solid var(--stat-line); }
 .pp .pp-stat-overview > dl dt {
   display: flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 15px; font-weight: 600; letter-spacing: -.025em;
 }
-.pp .pp-stat-overview dt svg {
-  flex: none; padding: 4px; width: 26px; height: 26px; background: var(--tint); color: var(--accent); border-radius: 7px;
+.pp .pp-stat-overview dt .app-icon {
+  padding: 4px; width: 28px; height: 28px; background: var(--tint); color: var(--accent); border-radius: 8px;
 }
 .pp .pp-stat-overview > dl dd {
   margin: 5px 0 0; font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -.025em;
@@ -147,9 +147,9 @@
   padding: 10px var(--stat-pad) 10px 0; gap: 5px; background: var(--limit-bg);
 }
 .pp .pp-intake-actions { display: flex; gap: 8px; }
-.pp .pp-intake-tools:empty { min-width: 172px; min-height: 56px; }
+.pp .pp-intake-tools:empty { min-width: 210px; min-height: 56px; }
 .pp :is(.pp-intake-tools, .pp-intake-actions) button.pp-small {
-  padding-inline: 13px; min-height: 42px; white-space: nowrap;
+  padding-inline: 12px; min-height: 42px; gap: 6px; white-space: nowrap;
 }
 .pp .pp-intake-tools > button, .pp .pp-intake-actions button:first-child {
   color: var(--stat-blue); border-color: var(--krds-primary-20); font-weight: 600;
@@ -280,7 +280,6 @@
 .pp .pp-stat-grid thead th button:hover:enabled, .pp .pp-stat-panel .pp-stat-grid th[aria-sort] { color: var(--pp-blue); }
 .pp .pp-stat-grid thead th button svg { flex: none; color: #77869c; }
 .pp .pp-stat-grid thead th[aria-sort] button svg { color: currentColor; }
-.pp .pp-stat-grid [aria-sort=ascending] path:last-child, .pp .pp-stat-grid [aria-sort=descending] path:first-child { opacity: .2; }
 .pp .pp-stat-panel .pp-table tbody tr:is(:hover,:focus-within) > * { background: var(--pp-light); }
 .pp .pp-stat-panel .pp-pager { padding: 12px; }
 .pp .pp-notice-overview [data-outcome=full] { --outcome: var(--stat-blue); }
@@ -349,9 +348,9 @@
 
 
 @container (max-width: 980px) {
-  .pp .pp-stat-overview > dl > div { padding-inline: 8px; text-align: center; }
-  .pp .pp-stat-overview > dl dt { justify-content: center; }
-  .pp .pp-stat-overview dt svg { display: none; }
+  .pp .pp-stat-overview > dl > div { padding-inline: 4px; text-align: center; }
+  .pp .pp-stat-overview > dl dt { justify-content: center; gap: 4px; }
+  .pp .pp-stat-overview dt .app-icon { width: 18px; height: 18px; padding: 0; border-radius: 0; background: transparent; }
   .pp .pp-stat-overview > dl dd { font-size: 24px; line-height: 30px; }
   .pp .pp-stat-overview dd.pp-limit-text { font-size: 18px; }
 }
@@ -391,7 +390,6 @@
   .pp .pp-stat-graph-toggle { gap: 6px; font-size: 14px; }
   .pp .pp-stat-drill { justify-content: space-between; }
   .pp .pp-stat-overview { grid-template-columns: minmax(0,1fr); }
-  .pp .pp-stat-overview > dl > div { padding-inline: 4px; }
   .pp .pp-stat-overview > dl dd { margin-top: 2px; font-size: 21px; line-height: 26px; overflow-wrap: anywhere; }
   .pp .pp-stat-overview > dl dd span { font-size: 14px; }
   .pp .pp-stat-overview dd.pp-limit-text { font-size: 17px; }

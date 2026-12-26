@@ -31,7 +31,6 @@
 .pp .pp-sidebar .pp-nav-item[aria-current], .pp .pp-sidebar .pp-nav-item[aria-current]:hover {
   color: white; background: #2d5ae6; font-weight: 700;
 }
-.pp .pp-nav-item[aria-current]::after { content: ""; border-radius: 50%; width: 6px; height: 6px; background: #bfd5ff; margin-left: auto; }
 .pp .pp-sidebar button:disabled { background: transparent; border-color: transparent; opacity: .65; color: inherit; }
 .pp .pp-side-tools::before { content: ""; display: block; border-top: 1px solid #293c59; margin: 0 14px 22px; }
 .pp .pp-side-account { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-left: 8px; margin-right: -8px; }
@@ -52,7 +51,6 @@
   .pp .pp-sidebar[data-narrow=true] { padding: 22px 9px 14px; }
   .pp [data-narrow=true] :is(.pp-side-top,.pp-nav-heading,.pp-side-account) { justify-content: center; margin: 0; padding: 0; }
   .pp [data-narrow=true] .pp-brand > span:last-child,
-  .pp [data-narrow=true] .pp-nav-item[aria-current]::after,
   .pp [data-narrow=true] :is(.pp-nav-heading h2,.pp-side-user) { display: none; }
   .pp [data-narrow=true] .pp-nav { margin-block: 12px 8px; }
   .pp [data-narrow=true] .pp-nav-heading:not(:has(button)) { display: none; }

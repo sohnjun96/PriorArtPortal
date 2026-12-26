@@ -81,7 +81,7 @@ function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, cl
           {selected && !values?.includes(selected) && <option value={selected}>{format(selected)}</option>}
           {values?.map(value => <option key={value} value={value}>{format(value)}</option>)}
         </select>
-        <span aria-hidden="true" className="pp-chevron" />
+        <AppIcon name="arrow-down2" size={17} />
       </span>
     </label>;
   }
@@ -107,7 +107,7 @@ function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, cl
       </div>
       <footer className="pp-row">
         <button type="button" className="pp-stat-reset" onClick={() => setDraft(empty)}>
-          <AppIcon name="refresh" size={17} />초기화
+          <AppIcon name="restart" size={18} />초기화
         </button>
         <button type="button" onClick={close}>취소</button>
         <button type="submit" className="pp-primary" disabled={!ready}>적용</button>
@@ -138,7 +138,7 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
   const changeMonth = (month: string) => setFilters({ all, month, ...empty });
   const resetButton = changed && <button type="button" className="pp-stat-reset" disabled={busy}
     onClick={() => { trigger.current?.focus(); reset(); }}>
-    <AppIcon name="refresh" size={17} />초기화
+    <AppIcon name="restart" size={18} />초기화
   </button>;
 
   return <div className="pp-stat-filters" role="group" aria-label="통계 조회 조건">
@@ -150,27 +150,25 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
               <option value="">전체 기간</option>
               {months.map(value => <option key={value} value={value}>{monthText(value)}</option>)}
             </select>
-            <span aria-hidden="true" className="pp-chevron" />
+            <AppIcon name="arrow-down2" size={17} />
           </span>
         </label>
         {months.length > 1 && <>
           <button type="button" aria-label="이전 의뢰월" title={earlier && monthText(earlier)} disabled={busy || !earlier}
-            onClick={() => earlier && changeMonth(earlier)}><AppIcon name="arrow-left" size={17} /></button>
+            onClick={() => earlier && changeMonth(earlier)}><AppIcon name="arrow-left2" /></button>
           <button type="button" aria-label="다음 의뢰월" title={later && monthText(later)} disabled={busy || !later}
-            onClick={() => later && changeMonth(later)}><AppIcon name="arrow-right" size={17} /></button>
+            onClick={() => later && changeMonth(later)}><AppIcon name="arrow-right2" /></button>
         </>}
       </div>
       {showBureau && <span className="pp-stat-picker pp-stat-bureau-picker">
         <BureauPicker showSingle={admin} all={admin ? !!all : undefined} onChange={value => setFilters({ month, all: value ? '1' : '', ...empty })} />
-        <span aria-hidden="true" className="pp-chevron" />
+        <AppIcon name="arrow-down2" size={17} />
       </span>}
       {!active.length && resetButton}
       <button ref={trigger} type="button" className="pp-stat-filter-button" aria-haspopup="dialog"
         aria-label={active.length ? '상세 필터, ' + active.length + '개 적용 중' : '상세 필터'}
         disabled={busy || !lists} onClick={e => { e.currentTarget.focus(); setOpen(true); }}>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-          <path d="M3 7h4m5 0h9M3 17h9m5 0h4" /><circle cx="9.5" cy="7" r="2.5" /><circle cx="14.5" cy="17" r="2.5" />
-        </svg>
+        <AppIcon name="tuning4" />
         상세 필터{active.length > 0 && <strong>{active.length}</strong>}
       </button>
     </div>

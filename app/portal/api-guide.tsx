@@ -29,7 +29,7 @@ function Example({ label, code }: { label: string; code: string }) {
       <button type="button" className="pp-small" disabled={busy} aria-label={label + ' 복사'} onClick={() => run(async () => {
         try { await navigator.clipboard.writeText(code); }
         catch { throw new Error('예시를 직접 선택해 복사하세요.'); }
-      }, '복사했습니다.')}><AppIcon name="clipboard-list" size={17} />복사</button>
+      }, '복사했습니다.')}><AppIcon name="copy" size={17} />복사</button>
     </div>
     <pre tabIndex={0} aria-label={label}><code>{code}</code></pre>
   </div>;

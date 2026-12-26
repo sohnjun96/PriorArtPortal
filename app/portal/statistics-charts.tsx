@@ -7,13 +7,13 @@ const count = (n: number) => n.toLocaleString('ko-KR') + '건';
 
 export function Overview({ stats }: { stats?: Stats }) {
   const cards = [
-    ['clipboard-list', '조사 의뢰', stats?.applications],
-    ['document-text', '납품 완료', stats?.deliveredApplications],
-    ['chart-square', '평가 완료', stats?.evaluatedApplications],
+    ['file-send', '조사 의뢰', stats?.applications],
+    ['inbox-in', '납품 완료', stats?.deliveredApplications],
+    ['clipboard-check', '평가 완료', stats?.evaluatedApplications],
   ] as const;
   return <dl className="pp-stat-counts" aria-label="의뢰 및 AI 검색 결과 현황">
     {cards.map(([icon, label, value]) => <div key={label}>
-      <dt><AppIcon name={icon} size={21} />{label}</dt>
+      <dt><AppIcon name={icon} filled />{label}</dt>
       <dd>{value === undefined ? '—' : <>{value.toLocaleString('ko-KR')}<span>건</span></>}</dd>
     </div>)}
   </dl>;
