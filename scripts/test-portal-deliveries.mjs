@@ -584,7 +584,7 @@ async function checkCatalog(admin, worker) {
   assert.equal(search.counts.all, 0);
   const cancelled = await examiner('/requests?overview=1&status=cancelled');
   assert.deepEqual(cancelled.items, []);
-  assert.deepEqual(cancelled.counts, {all:1,searching:0,waiting:0,evaluated:1,cancelled:0});
+  assert.deepEqual(cancelled.counts, {all:1,searching:0,waiting:0,reviewing:0,evaluated:1,cancelled:0});
   assert.equal((await admin(cases + '?state=cancelled')).items[0].requestId,withdrawn.requestId);
   assert.equal((await admin('/stats/monthly')).requests,2);
   console.log('Passed current-revision literature, partial delivery and cancelled case checks.');
@@ -790,7 +790,7 @@ try {
   assert.equal(items.length, 10);
   const browse = listPath + '?overview=1';
   const first = await admin(browse + '&status=waiting&limit=2');
-  assert.deepEqual(first.counts,{all:10,searching:0,waiting:3,evaluated:7,cancelled:0});
+  assert.deepEqual(first.counts,{all:10,searching:0,waiting:3,reviewing:0,evaluated:7,cancelled:0});
   assert.equal(first.items.length,2);
   const second = await admin(browse + '&status=waiting&limit=2&cursor=' + encodeURIComponent(first.nextCursor));
   assert.equal(second.items.length,1);

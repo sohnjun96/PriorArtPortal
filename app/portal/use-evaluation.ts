@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { call, problem, usePortal } from './common';
 import type { Evaluation, Rating, Result } from './types';
 
@@ -6,11 +6,12 @@ type PartialRating = Omit<Rating, 'score'> & { score: number | null };
 export type Review = PartialRating & { memo: string };
 export type EvaluationWork = {
   evaluation: Evaluation | null;
-  draft: { ratings: PartialRating[]; comment: string } | null;
+  draft: { ratings: PartialRating[]; comment: string; selectedCitationId?: string | null } | null;
   memos: Record<string, string>;
   revision: string | null;
 };
 type Form = { ratings: Review[]; comment: string };
+type Draft = Form & { selectedCitationId: string | null; viewedAt: number };
 export type ReviewState = 'clean' | 'saving' | 'draft' | 'error' | 'saved';
 
 function initialForm(result: Result, work?: EvaluationWork): Form {
@@ -25,16 +26,22 @@ function initialForm(result: Result, work?: EvaluationWork): Form {
 }
 
 // Each mounted delivery owns one queue, including while its model is hidden.
-export function useEvaluation(result: Result, work?: EvaluationWork) {
+export function useEvaluation(result: Result, work: EvaluationWork | undefined, switched: boolean) {
   const { bureau, dataPrefix, trackEvaluation, run, busy } = usePortal();
   const { resultVersionId } = result;
   const path = dataPrefix + '/results/' + result.resultId + '/evaluation';
   const [form, setForm] = useState(() => initialForm(result, work));
+  const [selected, setSelected] = useState(() => {
+    if (!work?.draft) return 0;
+    const last = form.ratings.findIndex(r => r.citationId === work.draft?.selectedCitationId);
+    // Drafts saved before position tracking resume at the first unrated document.
+    return last >= 0 ? last : Math.max(0, form.ratings.findIndex(r => r.score === null));
+  });
   const [submitted, setSubmitted] = useState(!!work?.evaluation);
   const [state, setState] = useState<ReviewState>(work?.draft ? 'draft' : work?.evaluation ? 'saved' : 'clean');
   const [error, setError] = useState('');
   const revision = useRef(work?.revision ?? null);
-  const queued = useRef<Form | null>(null);
+  const queued = useRef<Draft | null>(null);
   const sending = useRef<Promise<boolean> | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const mounted = useRef(true);
@@ -89,16 +96,34 @@ export function useEvaluation(result: Result, work?: EvaluationWork) {
     return sending.current;
   }
 
-  function edit(next: Form) {
-    if (!work || busy) return;
-    setForm(next);
-    queued.current = next;
-    setState('saving');
-    setError('');
+  function queueDraft(next: Form, index: number) {
+    queued.current = { ...next, selectedCitationId: next.ratings[index]?.citationId ?? null, viewedAt: Date.now() };
     trackEvaluation(resultVersionId, flush);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(flush, 550);
   }
+
+  function edit(next: Form, index = selected) {
+    if (!work || busy) return;
+    setForm(next);
+    setState('saving');
+    setError('');
+    queueDraft(next, index);
+  }
+
+  function select(index: number) {
+    if (index === selected) return;
+    setSelected(index);
+    if (!submitted || state === 'draft' || state === 'saving') edit(form, index);
+  }
+
+  // An explicit model switch changes where to resume, even on its first document.
+  const rememberModel = useEffectEvent(() => {
+    if (work && !submitted && form.ratings.length) queueDraft(form, selected);
+  });
+  useEffect(() => {
+    if (switched) rememberModel();
+  }, [switched]);
 
   function update<K extends 'score' | 'cited' | 'memo'>(index: number, field: K, value: Review[K]) {
     if (form.ratings[index][field] === value) return;
@@ -116,6 +141,6 @@ export function useEvaluation(result: Result, work?: EvaluationWork) {
     }, submitted ? '평가를 수정했습니다.' : '평가를 완료했습니다.');
   }
 
-  return { ...form, submitted, state, error, submit, update, flush,
+  return { ...form, selected, select, submitted, state, error, submit, update, flush,
     setComment: (comment: string) => edit({ ...form, comment }) };
 }

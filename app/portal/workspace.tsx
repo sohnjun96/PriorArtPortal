@@ -56,14 +56,16 @@ function openResult(go: Go, item: RequestRow, job: Job) {
 
 function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; showDetails: () => void }) {
   const { busy } = usePortal();
-  const next = item.jobs.find(job => job.resultId && !job.evaluated) ?? item.jobs.find(job => job.resultId);
+  const unfinished = item.jobs.filter(job => job.resultId && !job.evaluated);
+  const next = unfinished.sort((a, b) => (b.draftAt ?? -1) - (a.draftAt ?? -1))[0]
+    ?? item.jobs.find(job => job.resultId);
   const open = next ? () => openResult(go, item, next) : showDetails;
-  const state = next && !next.evaluated ? 'waiting'
+  const state = item.evaluationState === 'reviewing' ? 'reviewing' : next && !next.evaluated ? 'waiting'
     : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'in_progress' : item.state;
   return <CaseRow item={item} state={state} open={open} details={showDetails}>
-    <button type="button" className="pp-case-open" disabled={busy} onClick={open} data-waiting={state === 'waiting'}
+    <button type="button" className="pp-case-open" disabled={busy} onClick={open} data-waiting={state === 'waiting' || state === 'reviewing'}
       aria-haspopup={next ? undefined : 'dialog'}>
-      {next ? '결과 보기' : '상세 보기'}<span className="pp-chevron pp-chevron-right" aria-hidden="true" />
+      {state === 'reviewing' ? '이어서 평가' : next ? '결과 보기' : '상세 보기'}<span className="pp-chevron pp-chevron-right" aria-hidden="true" />
     </button>
   </CaseRow>;
 }
@@ -104,9 +106,11 @@ function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go
       </>}
     </dl>
     {item.jobs.map(job => <div className="pp-work-model" key={job.jobId}>
-      <strong>{modelText(job.model)}</strong><Status state={job.evaluated ? 'evaluated' : job.state} />
+      <strong>{modelText(job.model)}</strong><Status state={job.evaluated ? 'evaluated' : job.draftAt != null ? 'reviewing' : job.state} />
       {job.resultId && <button className={job.evaluated ? 'pp-small' : 'pp-primary pp-small'} disabled={busy}
-        onClick={() => { dialog.current?.close(); openResult(go, item, job); }}>{job.evaluated ? '결과 보기' : '결과 평가'}</button>}
+        onClick={() => { dialog.current?.close(); openResult(go, item, job); }}>
+        {job.evaluated ? '결과 보기' : job.draftAt != null ? '이어서 평가' : '결과 평가'}
+      </button>}
     </div>)}
     {item.canCancel && <div className="pp-work-options">
       <button className="pp-danger pp-small" disabled={busy} onClick={cancel}>의뢰 취소</button>
@@ -159,7 +163,7 @@ function useWorkList<T extends ListFilters>({ filters, setFilters, returnTo }: L
 }
 
 const tabs = [
-  ['all', '전체'], ['searching', '조사 중'], ['waiting', '평가 대기'], ['evaluated', '평가 완료'],
+  ['all', '전체'], ['searching', '조사 중'], ['waiting', '평가 대기'], ['reviewing', '평가 중'], ['evaluated', '평가 완료'],
 ] as const;
 type Tab = typeof tabs[number][0];
 type Filters = ListFilters & { tab: Tab; month: string };

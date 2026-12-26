@@ -80,8 +80,10 @@ try {
   await assert.rejects(insert(), /UNIQUE/);
   const page = await api('/requests?overview=1&month=2026-11');
   assert.equal(page.counts.all, 1);
-  assert.equal(page.counts.waiting, 1);
+  assert.equal(page.counts.waiting, 0);
+  assert.equal(page.counts.reviewing, 1);
   const [request] = page.items;
+  assert.equal(request.evaluationState, 'reviewing');
   assert.equal(request.division, input.owner.division);
   assert.match(request.searchNotes, /기존심사과/);
   assert.match(request.searchNotes, /종합 검토/);

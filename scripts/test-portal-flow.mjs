@@ -451,8 +451,14 @@ async function checkOptionalReports(pc) {
 
   // Removing empty reports from downloads must never renumber a later document.
   const report = '## 두 번째 문헌 분석\n\n가상 근거';
+  const originalRatings = initial.citations.map(({ citationId, rank }) => ({ citationId, rank, score: null, cited: false }));
+  await examiner(result + '/evaluation?draft=1', 'PUT', {
+    revision: null, resultVersionId: delivered.resultVersionId, selectedCitationId: originalRatings[1].citationId, ratings: originalRatings,
+  });
+  assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'reviewing');
   const mixed = { ...list, overallReportMd: null, citations: [{ ...patent, reportMd: '  ' }, { ...paper, reportMd: report }] };
   const edited = await pc(result, 'PUT', { version: delivered.version, payload: mixed });
+  assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'pending');
   await examiner(download + 'part=overall', 'GET', undefined, 404);
   await examiner(download + 'part=citation&rank=1', 'GET', undefined, 404);
   assert.equal(await (await examiner(download + 'part=citation&rank=2')).text(), report);
@@ -478,13 +484,19 @@ async function checkOptionalReports(pc) {
   const work = evaluation + '?draft=1';
   const initialWork = await examiner(work);
   assert.deepEqual(initialWork, { evaluation: null, revision: null, draft: null, memos: {} });
+  const overview = '/requests?overview=1&q=' + encodeURIComponent(first.applicationNumber);
+  const waiting = await examiner(overview + '&status=waiting');
+  assert.equal(waiting.items[0].requestId, first.requestId);
+  assert.equal(waiting.counts.reviewing, 0);
   const partial = { resultVersionId: latest.resultVersionId, revision: null, comment: '초안',
+    selectedCitationId: ratings[1].citationId, viewedAt: Date.now(),
     ratings: [{ ...ratings[0], score: null, cited: null, memo: '첫 문헌' }, { ...ratings[1], memo: '둘째 문헌' }] };
   await frontier(work, 'GET', undefined, 403);
   await admin(work, 'GET', undefined, 403);
   await other(work, 'PUT', partial, 403);
   await pc(work, 'GET', undefined, 403);
   await examiner(work, 'PUT', { ...partial, resultVersionId: edited.resultVersionId }, 409);
+  await examiner(work, 'PUT', { ...partial, selectedCitationId: 'not-in-delivery' }, 400);
   await examiner(work, 'PUT', { ...partial, ratings: [...partial.ratings].reverse() }, 400);
   await examiner(work, 'PUT', { ...partial, ratings: [{...ratings[0], memo: 'a'.repeat(2001)},ratings[1]] }, 400);
   await examiner(evaluation, 'PUT', partial, 400);
@@ -495,10 +507,20 @@ async function checkOptionalReports(pc) {
   assert.equal(stored.draft.ratings[0].score, null);
   assert.equal(stored.draft.ratings[0].cited, null);
   assert.equal(stored.draft.comment, partial.comment);
+  assert.equal(stored.draft.selectedCitationId, ratings[1].citationId);
   assert.deepEqual(stored.memos, { [ratings[0].citationId]: '첫 문헌', [ratings[1].citationId]: '둘째 문헌' });
-  assert.deepEqual(await examiner(work + '&version=1'), initialWork);
+  assert.equal((await examiner(work + '&version=1')).draft.selectedCitationId, originalRatings[1].citationId);
+  assert.deepEqual(await examiner(work + '&version=2'), initialWork);
   assert.deepEqual(await frontier(evaluation), { evaluation: null });
-  assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'pending');
+  const progress = await examiner(overview + '&status=reviewing&page=1');
+  assert.equal(progress.counts.waiting, 0);
+  assert.equal(progress.counts.reviewing, 1);
+  assert.equal(progress.pages, 1);
+  assert.equal(progress.items[0].evaluationState, 'reviewing');
+  assert.equal(progress.items[0].jobs[0].draftAt, partial.viewedAt);
+  assert.equal(progress.items[0].evaluation, undefined);
+  assert.equal((await examiner(overview + '&status=waiting')).items.length, 0);
+  assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'reviewing');
   await examiner(work, 'PUT', partial, 409);
   await examiner(evaluation, 'PUT', { resultVersionId: latest.resultVersionId, ratings }, 409);
   const complete = { ...partial, revision, ratings: [ratings[0], partial.ratings[1]] };
@@ -518,6 +540,7 @@ async function checkOptionalReports(pc) {
   assert.deepEqual((await examiner(evaluation)).evaluation, final.evaluation);
   await examiner(evaluation, 'PUT', { ...complete, revision: edit.revision, comment: '수정 완료' });
   assert.equal((await examiner(evaluation)).evaluation.comment, '수정 완료');
+  assert.equal((await examiner(overview)).counts.reviewing, 0);
   console.log('Passed private per-citation memos, versioned drafts, stale writes and explicit finalization.');
 
   const secondPath = '/jobs/' + second.jobId;
@@ -533,6 +556,18 @@ async function checkOptionalReports(pc) {
   assert.equal(online.acquiredDate, '2020-03-12');
   assert.equal(online.dateNote, '발행일 불명');
   assert.equal(await (await examiner(summaryPath + '/download?part=combined')).text(), overall.overallReportMd);
+  const remaining = await examiner(overview + '&status=reviewing');
+  assert.equal(remaining.items[0].evaluationState, 'reviewing');
+  assert.equal(remaining.items[0].jobs[0].evaluated, true);
+  assert.equal(remaining.items[0].jobs[1].evaluated, false);
+  const lastRatings = (await examiner(summaryPath)).payload.citations.map(({ citationId, rank }) =>
+    ({ citationId, rank, score: 4, cited: true }));
+  await examiner(summaryPath + '/evaluation', 'PUT', { resultVersionId: summary.resultVersionId, ratings: lastRatings });
+  const finished = await examiner(overview + '&status=evaluated');
+  assert.equal(finished.counts.reviewing, 0);
+  assert.equal(finished.counts.evaluated, 1);
+  assert.equal(finished.items[0].evaluationState, 'complete');
+  console.log('Passed review status counts, saved citation identity, partial model submission and completion.');
   console.log('Passed list-only delivery and ratings, structured references, sparse reports, versioned downloads and summary-only delivery.');
 }
 

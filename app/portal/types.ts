@@ -18,12 +18,12 @@ export type RequestRow = {
   requestId: string; applicationNumber: string; title: string; requestedAt: string; claimSetId: string;
   bureau: string; division: string; searchReferenceDate: string; searchNotes: string;
   state: string; jobs: Job[]; canCancel: boolean;
-  cpc?: string[]; versionLabel?: string; evaluationState?: 'waiting' | 'pending' | 'partial' | 'complete';
+  cpc?: string[]; versionLabel?: string; evaluationState?: 'waiting' | 'pending' | 'reviewing' | 'partial' | 'complete';
 };
 export type Job = Omit<RequestRow, 'jobs' | 'canCancel' | 'evaluationState' | 'evaluation'> & {
   prompt?: ModelPrompt;
   jobId: string; model: string; mine: boolean; leaseId?: string; assignmentRevision?: number;
-  resultId?: string; evaluated: boolean; version?: number; failureReason?: string; maxCitations: number;
+  resultId?: string; evaluated: boolean; draftAt?: number; version?: number; failureReason?: string; maxCitations: number;
 };
 export type Payload = {
   model: string; modelVersion: string; methodVersion: string; searchedAt: string; claimSetId: string;

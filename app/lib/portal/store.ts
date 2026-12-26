@@ -98,7 +98,7 @@ export type JobRow = {
   cpc:string; version_label:string;
   claim_id:string; reference_date:string; notes:string; created:string; max_citations:number; prompt_json:string|null;
   state:string; assignee:string|null; lease:string|null; failure:string|null; pc_key:string|null;
-  result_id:string|null; version:number; revision:number; evaluated:number;
+  result_id:string|null; version:number; revision:number; evaluated:number; draft_at?:number|null;
 };
 // Every delivery or revision increments one job's version, including zero-document results.
 // This must cover every job of r, even when the report filters on one model.
@@ -112,14 +112,17 @@ export const versionSql = {
     WHERE json_extract(p.value,'$.model')=j.model LIMIT 1),'')`,
 };
 // One request can contain eight full prompts. Fetch only the matching one for each job.
-export function jobSelect({ metadataOnly = false } = {}) {
+export function jobSelect({ metadataOnly = false, includeReview = false } = {}) {
   const prompt = metadataOnly ? "json_remove(p.value,'$.content')" : 'p.value';
+  // Only the personal request list needs the draft order. Older drafts have no timestamp.
+  const review = includeReview ? `, (SELECT coalesce(json_extract(w.draft,'$.viewedAt'),0)
+    FROM portal_evaluation_work w WHERE w.result_id=j.result_id AND w.draft IS NOT NULL) AS draft_at` : '';
   return `SELECT j.*,pc.key_id AS pc_key,r.number,r.title,r.owner,r.bureau,r.division,r.claim_id,
     r.cpc,json_extract(r.claims,'$.versionLabel') AS version_label,
     r.reference_date,r.notes,r.created,json_extract(r.policy,'$.maxCitations') AS max_citations,
     (SELECT ${prompt} FROM json_each(r.policy,'$.prompts') p
       WHERE json_extract(p.value,'$.model')=j.model LIMIT 1) AS prompt_json,
-    e.result_id IS NOT NULL AS evaluated
+    e.result_id IS NOT NULL AS evaluated${review}
     FROM portal_jobs j JOIN portal_requests r ON r.id=j.request_id
     LEFT JOIN portal_pc_assignments pc ON pc.id=j.lease
     LEFT JOIN portal_evaluations e ON e.result_id=j.result_id`;
@@ -139,6 +142,7 @@ export function jobView(row: JobRow, actor: Actor) {
     maxCitations:row.max_citations,
     prompt:actor.via === 'session' && (actor.role === 'admin' || actor.frontierBureaus.includes(row.bureau)) ? jobPrompt(row) : undefined,
     state, mine, evaluated:!!row.evaluated, untouched:row.revision===0,
+    ...(row.draft_at != null && { draftAt:row.draft_at }),
     leaseId:mine && state === 'in_progress' ? row.lease : undefined,
     assignmentRevision:actor.role === 'admin' && state === 'in_progress' ? row.revision : undefined,
     resultId:row.result_id ? row.id : undefined,

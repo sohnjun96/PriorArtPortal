@@ -67,8 +67,8 @@
 .pp .pp-reader-references h2 small { font-weight: 700; font-size: 17px; }
 .pp .pp-reader-delivery { font-size: 14px; gap: 10px; font-variant-numeric: tabular-nums; }
 .pp .pp-reader-delivery time { color: var(--pp-muted); font-size: 14px; border-left: 1px solid var(--pp-field); line-height: 1.1; padding-left: 10px; }
-.pp .pp-reader-references:has(.pp-reader-models) .pp-reader-delivery strong { display: none; }
-.pp .pp-reader-references:has(.pp-reader-models) .pp-reader-delivery time { border: none; padding-left: 0; }
+.pp .pp-reader-models ~ .pp-reader-session .pp-reader-delivery strong { display: none; }
+.pp .pp-reader-models ~ .pp-reader-session .pp-reader-delivery time { border: none; padding-left: 0; }
 .pp .pp-reader-overall .pp-head { margin-bottom: 13px; }
 .pp .pp-reader-overall button.pp-reader-jump { font-size: 14px; min-height: 40px; padding: 6px 11px; color: var(--pp-blue); }
 .pp .pp-reader-overall .pp-reader-jump svg { transform: rotate(90deg); }
@@ -96,7 +96,6 @@
   scroll-margin-top: var(--reader-top);
 }
 .pp .pp-reader-session > .pp-reader-references { margin-top: 8px; }
-.pp .pp-reader-session > .pp-reader-references:has(.pp-reader-models) { margin-top: 0; }
 .pp .pp-reader-references > header {
   min-height: 70px; padding-block: 10px; gap: 8px 16px; background: var(--krds-gray-5);
 }

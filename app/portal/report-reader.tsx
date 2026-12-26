@@ -10,7 +10,7 @@ import type { Citation, Go, Job, Result, View } from './types';
 type Reader = Extract<View, { page: 'read' }>;
 type Published = Job & { resultId: string };
 type PanelProps = {
-  job: Published; go: Go; models: ReactNode; change: (id: string, state: ReviewState) => void;
+  job: Published; go: Go; entry: 'initial' | 'switch' | 'hidden'; change: (id: string, state: ReviewState) => void;
 };
 
 const kind = (c: Citation) => c.kind === 'patent' ? '특허' : '비특허';
@@ -204,16 +204,16 @@ export function References({ citations, ratings, selected, select, showReports =
   </nav>;
 }
 
-function Workspace({ job, result, work, version, changeVersion, change, go, models }: PanelProps & {
+function Workspace({ job, result, work, version, changeVersion, change, go, entry }: PanelProps & {
   result: Result; work?: EvaluationWork; version: number; changeVersion: (n: number) => void;
 }) {
   const { busy } = usePortal();
   const { citations, overallReportMd, shortfallReason } = result.payload;
   const overall = overallReportMd?.trim();
   const evaluate = result.canEvaluate && !version;
-  const [selected, setSelected] = useState(0);
+  const { ratings, comment, setComment, submitted, state, error, update, flush, submit, selected, select: selectCitation }
+    = useEvaluation(result, work, entry === 'switch');
   const citation = citations[selected];
-  const { ratings, comment, setComment, submitted, state, error, update, flush, submit } = useEvaluation(result, work);
   useEffect(() => {
     if (evaluate) change(job.resultId, state);
   }, [change, evaluate, job.resultId, state]);
@@ -225,8 +225,18 @@ function Workspace({ job, result, work, version, changeVersion, change, go, mode
   const latest = Math.max(job.version || 1, result.version);
   const canEdit = result.canEdit && !version && !submitted;
 
+  useLayoutEffect(() => {
+    const section = list.current;
+    if (entry !== 'initial' || !work?.draft || !section) return;
+    // Keep the model buttons in view when possible. Skip a long overall report on resume.
+    if (section.getBoundingClientRect().top > window.innerHeight / 2) {
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'start' });
+    }
+  }, [entry, work]);
+
   function select(index: number) {
-    setSelected(index);
+    selectCitation(index);
     const section = list.current;
     if (section && section.getBoundingClientRect().top < 0) section.scrollIntoView({ block: 'start' });
   }
@@ -278,7 +288,6 @@ function Workspace({ job, result, work, version, changeVersion, change, go, mode
       list.current?.scrollIntoView({ block: 'start' });
     } : undefined} />}
     <section className="pp-reader-references" ref={list} tabIndex={-1} aria-label="선행기술">
-      {models}
       <header className="pp-head">
         <h2>선행기술 <small>{citations.length}건</small></h2>
         {!overall && delivery}
@@ -324,7 +333,7 @@ function Workspace({ job, result, work, version, changeVersion, change, go, mode
 }
 
 function ModelPanel(props: PanelProps) {
-  const { job, models } = props;
+  const { job } = props;
   const { bureau, dataPrefix } = usePortal();
   const [{ version, revision }, setRequest] = useState({ version: 0, revision: 0 });
   // Returning from a read-only version must fetch the latest autosave before mounting the form.
@@ -338,9 +347,9 @@ function ModelPanel(props: PanelProps) {
   const evaluation = useData<EvaluationWork>(bureau,
     needsEvaluation ? path + '/evaluation?draft=1&version=' + result.version : '', revision);
   const error = response.error || evaluation.error;
-  if (error) return <>{models}<div className="pp-hint pp-alert" role="alert">{problem(error)}
-    <button type="button" onClick={() => loadVersion(version)}>다시 시도</button></div></>;
-  if (!result || (needsEvaluation && !evaluation.data)) return <>{models}<div className="pp-wait" role="status">검색 결과 불러오는 중</div></>;
+  if (error) return <div className="pp-hint pp-alert" role="alert">{problem(error)}
+    <button type="button" onClick={() => loadVersion(version)}>다시 시도</button></div>;
+  if (!result || (needsEvaluation && !evaluation.data)) return <div className="pp-wait" role="status">검색 결과 불러오는 중</div>;
   return <Workspace key={result.resultVersionId} {...props} result={result}
     work={evaluation.data} version={version} changeVersion={loadVersion} />;
 }
@@ -382,9 +391,9 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   }
   const models = jobs.length > 1 && <nav className="pp-reader-tabs pp-reader-models" aria-label="AI 모델">
     {jobs.map(job => {
-      const state = states[job.resultId];
+      const state = states[job.resultId] ?? (job.draftAt != null ? 'draft' : undefined);
       const current = active === job.resultId;
-      return <button type="button" key={job.resultId} aria-pressed={current} autoFocus={current && opened.length > 1}
+      return <button type="button" key={job.resultId} aria-pressed={current}
         disabled={busy} onClick={() => switchModel(job.resultId)}>
         {modelText(job.model)}
         {state === 'error' ? <small data-state="error">저장 실패</small>
@@ -400,10 +409,12 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
       <div className="pp-reader-heading">
         <h1>{view.title}</h1>
       </div>
+      {models}
       {/* Keep each visited report and its save queue mounted when switching models. */}
       {jobs.filter(job => opened.includes(job.resultId)).map(job =>
         <div className="pp-reader-session" key={job.resultId} hidden={active !== job.resultId}>
-          <ModelPanel job={job} go={go} change={change} models={active === job.resultId && models} />
+          <ModelPanel job={job} go={go} change={change}
+            entry={active !== job.resultId ? 'hidden' : opened.length === 1 ? 'initial' : 'switch'} />
         </div>)}
     </div>
   </>;

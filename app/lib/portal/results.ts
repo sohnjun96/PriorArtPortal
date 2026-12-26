@@ -141,6 +141,12 @@ async function evaluation(c:Ctx, row:JobRow, resultId:string) {
   // A private memo alone never reopens an already submitted evaluation.
   const hasDraft = draft && (!submitted || submitted.comment!==comment || ratings.some((r,i)=>
     r.score!==submitted.ratings[i].score || r.cited!==submitted.ratings[i].cited));
+  const selectedCitationId = c.body.selectedCitationId ?? null;
+  required(selectedCitationId===null || citations.some(citation=>citation.citationId===selectedCitationId),
+    '현재 납품본의 문헌을 선택해 주세요.');
+  // Model saves may arrive out of order. Use the time of the interaction, not arrival.
+  const viewedAt = c.body.viewedAt == null ? Date.now() : integer(c.body.viewedAt,1,Number.MAX_SAFE_INTEGER);
+  const draftData = hasDraft ? JSON.stringify({ratings,comment,selectedCitationId,viewedAt}) : null;
   const revision = id();
   const previous = c.body.revision;
   const legacy = previous===undefined && !draft;
@@ -154,7 +160,7 @@ async function evaluation(c:Ctx, row:JobRow, resultId:string) {
       AND ${condition}
       ON CONFLICT(result_id) DO UPDATE SET revision=excluded.revision,draft=excluded.draft,
         memos=CASE WHEN ? THEN memos ELSE excluded.memos END`,
-      resultId,revision,hasDraft ? JSON.stringify({ratings,comment}) : null,JSON.stringify(memos),
+      resultId,revision,draftData,JSON.stringify(memos),
       row.id,resultId,resultId,...(legacy ? [] : [previous ?? null]),Number(legacy)),c.guard(),
   ];
   const updated = iso();

@@ -52,6 +52,7 @@ export async function lookup(c:Ctx) {
 function withJobs(row: RequestRow, jobs: ReturnType<typeof jobView>[]) {
   const delivered = jobs.filter(job => job.state === 'delivered').length;
   const evaluated = jobs.filter(job => job.evaluated).length;
+  const reviewing = delivered > evaluated && (evaluated > 0 || jobs.some(job => job.draftAt != null));
   const state = row.cancelled ? 'cancelled' : delivered === jobs.length ? 'complete' : delivered ? 'partial'
     : jobs.some(job => job.state === 'in_progress') ? 'in_progress' : jobs.some(job => job.state === 'failed') ? 'failed' : 'pending';
   return { requestId:row.id,applicationNumber:row.number,title:row.title,requestedAt:row.created,
@@ -59,7 +60,8 @@ function withJobs(row: RequestRow, jobs: ReturnType<typeof jobView>[]) {
     claimSetId:row.claim_id,bureau:row.bureau,division:row.division,searchReferenceDate:row.reference_date,
     searchNotes:row.notes,state,jobs,
     canCancel:state==='pending' && jobs.every(job=>job.untouched),
-    evaluationState:evaluated === jobs.length ? 'complete' : evaluated ? 'partial' : delivered ? 'pending' : 'waiting' };
+    evaluationState:evaluated === jobs.length ? 'complete' : reviewing ? 'reviewing'
+      : evaluated ? 'partial' : delivered ? 'pending' : 'waiting' };
 }
 
 async function requestQuota(c:Ctx):Promise<RequestQuota> {
@@ -131,24 +133,26 @@ async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string
   const month = c.query.get('month') || '';
   const status = c.query.get('status') || '';
   required(!month || /^\d{4}-(0[1-9]|1[0-2])$/.test(month), '의뢰월을 확인해 주세요.');
-  required(['', 'searching', 'waiting', 'evaluated', 'cancelled'].includes(status), '진행 상태를 확인해 주세요.');
+  required(['', 'searching', 'waiting', 'reviewing', 'evaluated', 'cancelled'].includes(status), '진행 상태를 확인해 주세요.');
   const grouped = `WITH scoped AS (
     SELECT id,created,strftime('%Y-%m',created,'+9 hours') AS month,
       (instr(lower(title),lower(?))>0 OR (?<>'' AND instr(replace(number,'-',''),?)>0)) AS matches
     FROM portal_requests WHERE ${scope}
   ), grouped AS (
     SELECT s.id,s.created,s.month,s.matches,CASE
-      WHEN COUNT(j.result_id)>COUNT(e.result_id) THEN 'waiting'
+      WHEN COUNT(j.result_id)>COUNT(e.result_id) THEN
+        CASE WHEN COUNT(e.result_id)>0 OR COUNT(w.draft)>0 THEN 'reviewing' ELSE 'waiting' END
       WHEN COUNT(j.id)>0 AND COUNT(j.id)=COUNT(e.result_id) THEN 'evaluated'
       ELSE 'searching' END AS status
     FROM scoped s LEFT JOIN portal_jobs j ON j.request_id=s.id
-    LEFT JOIN portal_evaluations e ON e.result_id=j.result_id GROUP BY s.id
+    LEFT JOIN portal_evaluations e ON e.result_id=j.result_id
+    LEFT JOIN portal_evaluation_work w ON w.result_id=j.result_id GROUP BY s.id
   )`;
   const bindings = [q,number,number,...args];
-  const totals = await c.all<{month:string; status:'searching'|'waiting'|'evaluated'; n:number}>(
+  const totals = await c.all<{month:string; status:'searching'|'waiting'|'reviewing'|'evaluated'; n:number}>(
     grouped + ' SELECT month,status,SUM(matches) AS n FROM grouped GROUP BY month,status ORDER BY month DESC',...bindings);
   // Older clients still query the cancelled tab and expect a zero count.
-  const counts = {all:0, searching:0, waiting:0, evaluated:0, cancelled:0};
+  const counts = {all:0, searching:0, waiting:0, reviewing:0, evaluated:0, cancelled:0};
   for (const row of totals) {
     if (month && row.month !== month) continue;
     counts[row.status] += row.n;
@@ -187,7 +191,7 @@ export async function requests(c:Ctx, requestId?:string) {
     ORDER BY created DESC,id DESC LIMIT ? OFFSET ?`,...args,requestId||'',requestId||'',cursor,cursor,size+1,requestId ? 0 : offset);
   if (requestId && !rows.length) throw notFound();
   const page = rows.slice(0,size);
-  const jobs = page.length ? await c.all<JobRow>(jobSelect({metadataOnly:true}) + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
+  const jobs = page.length ? await c.all<JobRow>(jobSelect({metadataOnly:true,includeReview:true}) + ' WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY j.rowid',
     JSON.stringify(page.map(row => row.id))) : [];
   const records = page.map(row => {
     const item = withJobs(row,jobs.filter(job => job.request_id === row.id).map(job => jobView(job,c.actor)));
