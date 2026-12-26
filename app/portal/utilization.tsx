@@ -57,6 +57,17 @@ function Notice({notice}:{notice:Assessment['notices'][number]}) {
   </div>;
 }
 
+export function NoticeEvidence({ item }: { item: Item }) {
+  const { bureau, revision } = usePortal();
+  const path = (item.demo ? '/admin/deliveries' : '') + '/requests/' + encodeURIComponent(item.requestId) + '/utilization?mode=after';
+  const { data, error } = useData<ResponseData>(item.demo ? bureau : item.bureau, path, revision);
+  if (error) return <p role="alert">{problem(error)}</p>;
+  if (!data) return <p role="status">판정 근거 불러오는 중</p>;
+  const first = data.assessment?.notices[0];
+  if (!first || data.stale) return <p>판정 자료가 변경되었습니다. 통계를 새로고침해 주세요.</p>;
+  return <Notice notice={first} />;
+}
+
 function Outcome({data}:{data:Assessment}) {
   const focus = data.history.find(e => e.sendNumber === data.selected[0]);
   const [first,...rest] = data.notices;

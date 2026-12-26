@@ -9,7 +9,7 @@ export type NoticeCounts = {
 export type NoticeCases = {
   page:number; hasMore:boolean;
   items:{ applicationNumber:string; bureau:string; requested:string; dispatch:string; reason:string;
-    requestId?:string; checked?:string; demo?:boolean }[];
+    requestId?:string|null; checked?:string; demo?:boolean }[];
 };
 
 // Grounds belong to a dispatch. A later manual evaluation in the other mode can
@@ -74,17 +74,12 @@ function scoredRequests(singleModel:boolean) {
 }
 
 const unresolved = "started AND coalesce(grade,'') NOT IN ('full','partial','none')";
-export type OrganizationLevel = 'division' | 'bureau';
-
-export function noticeStatsSql(singleModel:boolean, levels: OrganizationLevel[]) {
-  // Use the request's combined verdict once per organizational level, even with multiple AIs.
-  const organization = (level: OrganizationLevel) => `UNION ALL
-    SELECT s.*,r.bureau,${level === 'division' ? 'r.division' : 'NULL'} FROM scored s
-    JOIN portal_requests r ON r.id=s.id WHERE s.model IS NULL`;
+export function noticeStatsSql(singleModel:boolean, grouped:boolean) {
   return scoredRequests(singleModel) + `, breakdown AS (
-    SELECT s.*,NULL AS bureau,NULL AS division FROM scored s
-    ${levels.map(organization).join(' ')}
-  ) SELECT model,bureau,division,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
+    SELECT s.*,NULL AS bureau,NULL AS division,NULL AS cpc4 FROM scored s
+    ${grouped ? `UNION ALL SELECT s.*,g.bureau,g.division,g.cpc4 FROM scored s
+      JOIN request_groups g ON g.request_id=s.id WHERE s.model IS NULL` : ''}
+  ) SELECT model,bureau,division,cpc4,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
     COUNT(*) FILTER (WHERE checked AND NOT started AND NOT decided) AS waiting,
     COUNT(*) FILTER (WHERE started AND retryable) AS retryable,
     COUNT(*) FILTER (WHERE started AND retryable AND grade='awaiting') AS awaiting,
@@ -97,27 +92,40 @@ export function noticeStatsSql(singleModel:boolean, levels: OrganizationLevel[])
     COUNT(*) FILTER (WHERE started AND novelty=1) AS novelty,
     COUNT(*) FILTER (WHERE started AND primary_match) AS primaryMatch,
     COUNT(*) FILTER (WHERE ${unresolved}) AS unresolved
-  FROM breakdown GROUP BY model,bureau,division ORDER BY model,bureau,division`;
+  FROM breakdown GROUP BY model,bureau,division,cpc4 ORDER BY model,bureau,division,cpc4`;
 }
+
+// Filtered totals use the selected model's matches, not the combined AI matches.
+const verdictReason = `WHEN s.basis='grant' THEN '의뢰 후 의견제출통지 없이 등록결정이 발송되었습니다.'
+    WHEN s.grade='full' AND s.basis='noInventive' THEN '첫 통지서에 진보성 거절이유가 없습니다.'
+    ELSE coalesce((SELECT '통지서 인용문헌 '||json_extract(a.assessment,'$.total')||'건 중 이 모델의 제공 문헌과 '||
+        json_extract(m.value,'$.matched')||'건이 일치합니다.'
+      FROM json_each(a.assessment,'$.models') m WHERE json_extract(m.value,'$.model')=?),
+      json_extract(a.assessment,'$.reason'))`;
 
 // No provider calls. Older confirmed matches may lack the stored inventive-step flag.
 export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:boolean):Promise<NoticeCases> {
   c.allow(c.actor.via==='session' && (c.manager || c.demo));
   const model = value(c.query.get('noticeModel'),40,true) || null;
-  const missing = c.query.get('reason')==='basis';
+  const reason = c.query.get('reason');
+  const missing = reason==='basis';
+  const grade = reason==='full' || reason==='partial' || reason==='none' ? reason : '';
+  const match = missing ? "started AND grade='full' AND basis IS NULL" : grade ? 'started AND grade=?' : unresolved;
   const page = integer(Number(c.query.get('page') || 1),1,1_000_000);
   const size = 30;
   const rows = await c.all<NoticeCases['items'][number]>(base + scoredRequests(singleModel) + `, selected AS (
-    SELECT s.id,s.current_delivery,s.grade FROM scored s JOIN portal_requests r ON r.id=s.id
-    WHERE s.model IS ? AND (${missing ? "started AND grade='full' AND basis IS NULL" : unresolved})
+    SELECT s.id,s.current_delivery,s.grade,s.basis FROM scored s JOIN portal_requests r ON r.id=s.id
+    WHERE s.model IS ? AND (${match})
     ORDER BY r.created DESC,r.id LIMIT ? OFFSET ?
   ) SELECT r.number AS applicationNumber,r.bureau,date(r.created,'+9 hours') AS requested,
     ${missing ? "r.id AS requestId,a.checked," : ''}
+    ${grade ? "CASE WHEN json_array_length(a.assessment,'$.notices[0].findings')>0 THEN r.id END AS requestId," : ''}
     (SELECT json_extract(h.value,'$.date')||' '||json_extract(h.value,'$.title')
-     FROM json_each(CASE WHEN a.request_id IS NULL OR l.checked>a.checked THEN l.assessment ELSE a.assessment END,'$.history') h
+     FROM json_each(${grade ? 'a.assessment' : 'CASE WHEN a.request_id IS NULL OR l.checked>a.checked THEN l.assessment ELSE a.assessment END'},'$.history') h
      WHERE json_extract(h.value,'$.date')>date(r.created,'+9 hours')
+     ${grade ? "AND (s.basis='grant' OR json_extract(h.value,'$.sendNumber')=json_extract(a.assessment,'$.selected[0]'))" : ''}
      ORDER BY json_extract(h.value,'$.date') LIMIT 1) AS dispatch,
-    CASE
+    CASE ${grade ? verdictReason : `
       WHEN s.grade='full' AND json_type(a.assessment,'$.notices[0].inventiveStep') IS NULL
         THEN '이전 평가에 진보성 여부가 저장되지 않았습니다. 활용 등급은 유지됩니다.'
       WHEN s.grade='full' THEN '첫 통지서에서 진보성 여부를 판별하지 못했습니다. 활용 등급은 유지됩니다.'
@@ -127,9 +135,11 @@ export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:bo
       WHEN s.grade='awaiting' AND json_extract(a.assessment,'$.grade')='review' THEN '${retryBodyReason}'
       WHEN json_extract(a.assessment,'$.grade') IN ('review','awaiting') THEN json_extract(a.assessment,'$.reason')
       ELSE '해당 모델의 납품 문헌과 인용문헌을 대조해 주세요.'
+      `}
     END AS reason
     FROM selected s JOIN portal_requests r ON r.id=s.id ${historyJoins} ORDER BY r.created DESC,r.id`,
-    ...args,model,size+1,(page-1)*size);
+    ...args,model,...(grade ? [grade] : []),size+1,(page-1)*size,
+    ...(grade ? [model ?? c.query.get('model')] : []));
   const items=rows.slice(0,size).map(row=>row.bureau===c.demoBureau ? {...row,demo:true} : row);
   return {page,hasMore:rows.length>size,items};
 }

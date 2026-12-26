@@ -63,7 +63,7 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.equal(report.classified({full:0,partial:0,none:0,unresolved:3,started:3}),0);
 }
 
-function checkReport(stats, items) {
+function checkReport(stats) {
   const screen = report.reportTables(stats, false, 'screen');
   const full = report.reportTables(stats, false);
   assert.deepEqual(screen.groups.total, ['전체', 10, 10, 3, 7, '70.0%']);
@@ -84,11 +84,13 @@ function checkReport(stats, items) {
   assert.deepEqual(screen.notices.total,['AI 전체',0,...Array(8).fill('—'),0]);
   assert.equal(full.distribution.total[1], '10 (47.6%)');
   assert.deepEqual(full.accounts.total.slice(2),[10,10,3,7,'70.0%',10,10,7]);
-  const applications = report.applicationTable(items, { all: false });
-  const exported = report.applicationTable(items);
-  assert.equal(applications.columns.length, 8);
-  assert.equal(exported.columns.length, 13);
-  for (const table of [...Object.values(screen), ...Object.values(full), applications, exported]) {
+  const exported = report.exportTables(stats, false);
+  for (const name of ['AI 종류별 성과','심사과별 성과','CPC 앞 4자리별 성과','심사국별 성과']) {
+    assert.ok(exported.some(table => table.name===name));
+  }
+  assert.ok(exported.every(table => !table.columns.includes('출원번호')));
+  const detailed = ['model','division','cpc'].flatMap(key => Object.values(report.detailTables(stats,false,key)));
+  for (const table of [...Object.values(screen), ...exported, ...detailed]) {
     for (const row of report.tableRows(table)) assert.equal(row.length, table.columns.length, table.name);
   }
   console.log('Passed compact statistics, weighted scores, citation denominators and full export columns.');
@@ -160,6 +162,48 @@ async function checkNoticeStats(admin, items, db) {
       directGrant:0,noInventive:1,fullMatch:0,novelty:0,primaryMatch:0},
   ]);
   const details=path+'?detail=notice-cases';
+  for (const grade of ['full','partial','none']) {
+    const list=await admin(details+'&reason='+grade);
+    assert.equal(list.items.length,total[grade]);
+    assert.ok(list.items.every(item=>item.reason && item.demo && item.dispatch));
+    for (const m of models) {
+      const perModel=await admin(details+'&reason='+grade+'&noticeModel='+m.model);
+      assert.equal(perModel.items.length,m[grade]);
+      assert.deepEqual(perModel,await admin(details+'&reason='+grade+'&model='+m.model));
+    }
+  }
+  const [partial]=(await admin(details+'&reason=partial')).items;
+  assert.match(partial.reason,/일치/);
+  assert.ok(partial.requestId);
+  assert.equal((await admin(details+'&reason=full')).items.filter(item=>item.reason.includes('등록결정')).length,2);
+  assert.equal((await admin('/stats/monthly?detail=notice-cases&reason=partial')).items.length,0);
+
+  // One application can have several codes in the same subclass and several different subclasses.
+  const original=await db.prepare('SELECT cpc FROM portal_requests WHERE id=?').bind(partial.requestId).first();
+  const setCpc=cpc=>db.prepare('UPDATE portal_requests SET cpc=? WHERE id=?').bind(cpc,partial.requestId).run();
+  try {
+    await setCpc(JSON.stringify(['X99Z 1/00',' x99z 1/02','Y99X 2/03','invalid']));
+    const changed=await admin(path);
+    const single=await admin(path+'?cpc=X99Z');
+    assert.equal(single.applications,1);
+    const scores=report.scoreTotals(single.models);
+    for (const prefix of ['X99Z','Y99X']) {
+      const r=changed.cpcPerformance.find(row=>row.cpc4===prefix);
+      assert.equal(r.applications,1);
+      assert.equal(r.ratings,scores.ratings);
+      assert.deepEqual(r.notice,single.noticeStats.total);
+      assert.equal(r.notice.partial,1);
+    }
+    const cpc=report.performanceTable(changed,false,'cpc');
+    assert.deepEqual(cpc.total,sheet.total);
+    const {evaluation,usage}=report.detailTables(changed,false,'cpc');
+    assert.deepEqual(evaluation.total,['전체',10,10,'100.0%',7,'70.0%','10 / 18','55.6%',21,'3.43점']);
+    assert.deepEqual(usage.total,['전체',7,'3건 (60.0%)','1건 (20.0%)','1건 (20.0%)',2,1,1]);
+    assert.equal(usage.rows.find(row=>row[0]==='X99Z')[3],'1건 (100.0%)');
+    await setCpc('[]');
+    const missing=(await admin(path)).cpcPerformance.find(row=>row.cpc4==='미분류');
+    assert.ok(missing.notice.partial);
+  } finally { await setCpc(original.cpc); }
   const unresolved=await admin(details);
   assert.equal(unresolved.items.length,total.unresolved);
   assert.ok(unresolved.items.some(item=>item.reason.includes('마지막 결정만')));
@@ -833,7 +877,7 @@ try {
   assert.deepEqual([initial.divisions.length,initial.accounts.length,initial.models.length], [4,5,2]);
   const applications = await admin(summary + '?detail=applications');
   assert.equal(applications.items.length, 10);
-  checkReport(initial, applications.items);
+  checkReport(initial);
   assert.equal((await admin(summary + '?detail=filters')).examiners.length, 5);
   const result = '/results/' + items[0].jobs[0].resultId;
   await checkAdminRecords(admin);

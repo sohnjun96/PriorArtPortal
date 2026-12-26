@@ -47,7 +47,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   const [jobFilters, setJobFilters] = useState(initialJobFilters);
   const [returnTo, setReturnTo] = useState<string>();
   const [chosenScope, setScope] = useState<DataScope>('combined');
-  const scope = actor?.role === 'admin' && ['stats', 'cases'].includes(view.page) ? chosenScope : 'real';
+  const scope = actor?.role === 'admin' && ['admin', 'stats', 'cases'].includes(view.page) ? chosenScope : 'real';
   const demo = view.page === 'read' ? view.demo : scope === 'demo';
   const dataPrefix = actor?.role === 'admin' && demo ? '/admin/deliveries' : '';
   useEffect(() => {
@@ -176,10 +176,10 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'jobs': page = target && <Jobs key={target} go={go} actor={actor} filters={jobFilters} setFilters={setJobFilters} returnTo={returnTo} />; break;
       case 'read': page = <Read key={view.resultId} view={view} go={go} />; break;
       case 'deliver': page = <Deliver view={view} go={go} />; break;
-      case 'stats': page = target && <Statistics key={scope} actor={actor} />; break;
+      case 'admin':
+      case 'stats': page = target && <Statistics key={scope} actor={actor} detailed={view.page === 'stats'} />; break;
       case 'models':
-      case 'examiners':
-      case 'admin': page = target && <Administration key={target} actor={actor} section={view.page} go={go} />; break;
+      case 'examiners': page = target && <Administration key={target} actor={actor} section={view.page} />; break;
       case 'cases':
       case 'literature': page = target && <AdminRecords key={view.page + scope} section={view.page} admin={actor.role === 'admin'} />; break;
       case 'keys': page = target && <Accounts key={target} />; break;
@@ -193,7 +193,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
-        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin','models','examiners'].includes(view.page) &&
+        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin', 'stats', 'models', 'examiners'].includes(view.page) &&
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
       </main>

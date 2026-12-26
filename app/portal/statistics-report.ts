@@ -1,4 +1,4 @@
-import { modelText, numberText, timeText } from './common';
+import { modelText } from './common';
 import type { NoticeCounts } from '@/app/lib/portal/notice-stats';
 
 type ApplicationCounts = { applications: number; deliveredApplications: number; evaluatedApplications: number };
@@ -15,6 +15,7 @@ export type Stats = Progress & {
   noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; waiting:number; retryable:number; awaiting:number };
   divisions?: Division[];
   divisionPerformance?: (Performance & Pick<Division, 'bureau' | 'division'>)[];
+  cpcPerformance?: (Performance & { cpc4: string })[];
   bureauPerformance?: (Performance & { bureau: string })[];
   accounts?: (Division & { examiner: string })[];
   versions: (Count & { model: string; modelVersion: string; methodVersion: string; requests: number; utilized: number })[];
@@ -22,10 +23,6 @@ export type Stats = Progress & {
   ranks: (Count & { rank: number })[];
   paired: (Count & { model: string; peer: string; matched: number; eligible: number; utilized: number })[];
 };
-export type Applications = { page: number; hasMore: boolean; items: (Count & {
-  applicationNumber: string; requestedAt: string; model: string; examiner: string; bureau: string; division: string;
-  evaluated: number; state: string; documents: number; modelVersion: string; promptVersion: string;
-})[] };
 export type Row = (string | number)[];
 export type Table = { name: string; columns: string[]; rows: Row[]; total?: Row };
 
@@ -87,10 +84,10 @@ export function scoreTotals(models: Stats['models']) {
 type Performance = ApplicationCounts & Count & { notice?: NoticeCounts };
 export type PerformanceRow = Performance & { name: string; bureau?: string };
 export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') ? '데모' : bureau;
-export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과' };
+export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 앞 4자리' };
 export type Breakdown = keyof typeof breakdownLabels;
 
-// The API supplies bureau totals to administrators only. Keep the chart and workbook in sync.
+// Administrators can drill from bureau to division on the overview.
 export function breakdowns(s: Stats): Breakdown[] {
   if (s.bureauPerformance) return ['model', 'bureau'];
   if (s.divisionPerformance) return ['model', 'division'];
@@ -108,6 +105,8 @@ export function performanceRows(s: Stats, all: boolean, group: Breakdown) {
     rows = (s.bureauPerformance ?? []).map(b => ({ ...b, name: bureauLabel(b.bureau) }));
   } else if (group === 'division') {
     rows = (s.divisionPerformance ?? []).map(d => ({ ...d, name: subject(d, all) }));
+  } else if (group === 'cpc') {
+    rows = (s.cpcPerformance ?? []).map(c => ({ ...c, name: c.cpc4 }));
   } else {
     const notices = new Map(s.noticeStats.models.map(m => [m.model, m]));
     rows = s.models.map(m => ({ ...m, name: modelText(m.model), notice: notices.get(m.model) }));
@@ -131,6 +130,28 @@ export function performanceTable(s: Stats, all: boolean, group: Breakdown): Tabl
       '신규성 부정', '주인용발명'],
     rows: rows.map(values), total: values(total),
   };
+}
+
+export function detailTables(s: Stats, all: boolean, group: Exclude<Breakdown, 'bureau'>) {
+  const { rows, total } = performanceRows(s, all, group);
+  const label = group === 'model' ? 'AI 모델' : breakdownLabels[group];
+  const table = (title: string, columns: string[], values: (row: PerformanceRow) => Row): Table => ({
+    name: label + '별 ' + title, columns: [label, ...columns], rows: rows.map(values), total: values(total),
+  });
+  const evaluation = table('납품과 평가',
+    ['조사 의뢰', '납품 완료', '납품률', '평가 완료', '평가율', '인용 / 확정 문헌', '인용률', '평가 문헌', '품질점수'],
+    r => [r.name, r.applications, r.deliveredApplications, percent(r.deliveredApplications, r.applications),
+      r.evaluatedApplications, percent(r.evaluatedApplications, r.deliveredApplications), ratio(r.cited, r.confirmed),
+      percent(r.cited, r.confirmed), r.ratings, decimal(r.avgScore, '점')]);
+  const usage = table('통지서 활용',
+    ['착수', '전부활용', '일부활용', '미활용', '미판정', '신규성 부정', '주인용발명'], r => {
+      const n = r.notice;
+      const count = classified(n);
+      const grade = (v = 0) => count ? v + '건 (' + percent(v, count) + ')' : '—';
+      return [r.name, n?.started ?? 0, grade(n?.full), grade(n?.partial), grade(n?.none),
+        n?.unresolved ?? 0, n?.novelty ?? 0, n?.primaryMatch ?? 0];
+    });
+  return { evaluation, usage };
 }
 
 export type Sort = { index: number; direction: 'ascending' | 'descending' };
@@ -229,22 +250,12 @@ export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export
   } satisfies Record<string, Table>;
 }
 
-const jobNames: Record<string,string> = { queued: '조사 대기', in_progress: '조사 중', failed: '조사 실패', delivered: '평가 대기' };
-export function applicationTable(items: Applications['items'], screen?: { all: boolean }): Table {
-  return {
-    name: '출원별 AI 문헌 평가',
-    columns: screen ? ['출원번호', '심사과', '심사관 ID', 'AI 모델', '상태', '문헌 수', '인용 수', '평균 점수']
-      : ['출원번호', '의뢰 일시', '심사국', '심사과', '심사관 ID', '모델', '모델 버전', '프롬프트 버전', '상태', '문헌 수', '인용 수', '확정분 인용률', '평균 점수'],
-    rows: items.map(r => {
-      const state = r.evaluated ? '평가 완료' : jobNames[r.state] ?? r.state;
-      const cited = r.confirmed ? r.cited : '—';
-      const score = decimal(r.avgScore, '점');
-      return screen
-        ? [numberText(r.applicationNumber), subject(r, screen.all), r.examiner, modelText(r.model), state, r.documents, cited, score]
-        : [numberText(r.applicationNumber), timeText(r.requestedAt), r.bureau, r.division, r.examiner, modelText(r.model),
-          r.modelVersion || '—', r.promptVersion || '—', state, r.documents, cited, percent(r.cited, r.confirmed), score];
-    }),
-  };
+export function exportTables(s: Stats, all: boolean): Table[] {
+  const groups: Breakdown[] = ['model'];
+  if (s.bureauPerformance) groups.push('bureau');
+  if (s.divisionPerformance) groups.push('division');
+  if (s.cpcPerformance) groups.push('cpc');
+  return [...groups.map(group => performanceTable(s, all, group)), ...Object.values(reportTables(s, all))];
 }
 
 export const tableRows = (table: Table) => [table.columns, ...table.rows, ...(table.total ? [table.total] : [])];

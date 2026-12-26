@@ -2,9 +2,25 @@ import { integer, iso, required, value } from './common';
 import { PUBLIC_BUREAUS } from '@/app/lib/bureaus';
 import { versionSql, type Ctx } from './store';
 import { noticeTargets } from './notice-checks';
-import { noticeCases, noticeStatsSql, type OrganizationLevel } from './notice-stats';
+import { noticeCases, noticeStatsSql } from './notice-stats';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
+
+// Both document scores and notice verdicts use the same set of groups. A request
+// contributes at most once to each CPC subclass, even with several matching codes.
+function requestGroups(byBureau: boolean) {
+  const prefix = "substr(upper(replace(replace(code.value,' ',''),char(9),'')),1,4)";
+  return `, scoped AS (
+    SELECT DISTINCT request_id,bureau,division FROM jobs
+  ), request_groups AS (
+    SELECT request_id,bureau,division,NULL AS cpc4 FROM scoped
+    ${byBureau ? 'UNION ALL SELECT DISTINCT request_id,bureau,NULL,NULL FROM scoped' : ''}
+    UNION ALL
+    SELECT DISTINCT s.request_id,NULL,NULL,coalesce(${prefix},'미분류')
+    FROM scoped s JOIN portal_requests r ON r.id=s.request_id
+    LEFT JOIN json_each(r.cpc) code ON code.type='text' AND ${prefix} GLOB '[A-Z][0-9][0-9][A-Z]'
+  ) `;
+}
 
 export function reportScope(c:Ctx) {
   const all = c.query.get('all') === '1';
@@ -141,15 +157,14 @@ export async function monthlyStats(c:Ctx) {
     coalesce(SUM(rated=n AND used=1),0) AS utilized`;
   const summarySql = totals + 'SELECT ' + progress + ' FROM totals';
   if (c.query.get('summary') === '1') return c.first(summarySql,...args);
-  const levels: OrganizationLevel[] = c.admin || c.manager ? ['division'] : [];
-  if (c.admin && !drillBureau) levels.push('bureau');
-  // A null division identifies the bureau rollup. Aggregate the raw scores so that
-  // a division with more rated documents gets its full weight in the average.
-  const performanceSql = (level: OrganizationLevel) => `SELECT j.bureau,${level === 'division' ? 'j.division' : 'NULL'} AS division,
+  const byBureau = c.admin && !drillBureau;
+  const groups = c.admin || c.manager ? requestGroups(byBureau) : '';
+  const performanceSql = `SELECT g.bureau,g.division,g.cpc4,
     ${applications},COUNT(DISTINCT j.request_id) AS requests,COUNT(DISTINCT j.result_id) AS delivered,
     COUNT(DISTINCT CASE WHEN j.evaluated THEN j.result_id END) AS evaluated,${counts}
-    FROM tracked j LEFT JOIN portal_ratings t ON j.evaluated=1 AND t.result_id=j.result_id
-    GROUP BY j.bureau${level === 'division' ? ',j.division' : ''}`;
+    FROM tracked j JOIN request_groups g ON g.request_id=j.request_id
+    LEFT JOIN portal_ratings t ON j.evaluated=1 AND t.result_id=j.result_id
+    GROUP BY g.bureau,g.division,g.cpc4 ORDER BY g.bureau,g.division,g.cpc4`;
   const [summary,models,ranks,versions,paired,notices,performance,divisions,accounts] = await c.db.batch<Record<string, unknown>>([
     c.sql(summarySql,...args),
     c.sql(tracked + `, by_model AS (
@@ -179,8 +194,8 @@ export async function monthlyStats(c:Ctx) {
       ${counts},${utilization('p')}
     FROM compared p LEFT JOIN portal_ratings t ON p.matched AND t.result_id=p.result_id
     GROUP BY p.model,p.peer ORDER BY min(p.model,p.peer),max(p.model,p.peer),p.model`,...args),
-    c.sql(base + noticeStatsSql(!!model,levels),...args),
-    ...(levels.length ? [c.sql(tracked + levels.map(performanceSql).join(' UNION ALL ') + ' ORDER BY bureau,division',...args)] : []),
+    c.sql(base + groups + noticeStatsSql(!!model,!!groups),...args),
+    ...(groups ? [c.sql(tracked + groups + performanceSql,...args)] : []),
     ...(c.admin ? [
       c.sql(totals + `SELECT bureau,division,${progress} FROM totals GROUP BY bureau,division ORDER BY bureau,division`,...args),
       c.sql(totals + `SELECT t.bureau,t.division,coalesce(l.login_id,t.owner) AS examiner,${progress}
@@ -196,9 +211,9 @@ export async function monthlyStats(c:Ctx) {
       directGrant:0,noInventive:0,fullMatch:0,novelty:0,primaryMatch:0,
     } as Record<string,unknown>,
   };
-  const organizationNotices = new Map<string,Record<string,unknown>>();
-  for (const {waiting,retryable,awaiting,bureau,division,...row} of notices.results) {
-    if (bureau!==null) organizationNotices.set(JSON.stringify([bureau,division]),row);
+  const groupNotices = new Map<string,Record<string,unknown>>();
+  for (const {waiting,retryable,awaiting,bureau,division,cpc4,...row} of notices.results) {
+    if (bureau!==null || cpc4!==null) groupNotices.set(JSON.stringify([bureau,division,cpc4]),row);
     else if (row.model!==null) noticeStats.models.push(row);
     else {
       noticeStats.total=row;
@@ -209,14 +224,16 @@ export async function monthlyStats(c:Ctx) {
   }
   const divisionPerformance = [];
   const bureauPerformance = [];
-  for (const {bureau,division,...counts} of performance?.results ?? []) {
-    const notice = organizationNotices.get(JSON.stringify([bureau,division]));
-    if (division === null) bureauPerformance.push({ bureau,...counts,notice });
+  const cpcPerformance = [];
+  for (const {bureau,division,cpc4,...counts} of performance?.results ?? []) {
+    const notice = groupNotices.get(JSON.stringify([bureau,division,cpc4]));
+    if (cpc4 !== null) cpcPerformance.push({ cpc4,...counts,notice });
+    else if (division === null) bureauPerformance.push({ bureau,...counts,notice });
     else divisionPerformance.push({ bureau,division,...counts,notice });
   }
   return {...summary.results[0],month:month||null,asOf,models:models.results,ranks:ranks.results,versions:versions.results,paired:paired.results,
     noticeStats,
-    ...(levels.length ? { divisionPerformance } : {}),
-    ...(levels.includes('bureau') ? { bureauPerformance } : {}),
+    ...(groups ? { divisionPerformance, cpcPerformance } : {}),
+    ...(byBureau ? { bureauPerformance } : {}),
     ...(c.admin ? { divisions:divisions.results, accounts:accounts.results } : {})};
 }

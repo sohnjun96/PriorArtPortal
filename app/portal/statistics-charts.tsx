@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { NoticeCounts } from '@/app/lib/portal/notice-stats';
-import { NoticeBatch, NoticeBatchButton, type useNoticeBatch } from './notice-batch';
 import { breakdownLabels, breakdowns, classified, percent, performanceRows, type Breakdown, type PerformanceRow, type Stats } from './statistics-report';
 
 const count = (n: number) => n.toLocaleString('ko-KR') + '건';
 
 export function Overview({ stats: s }: { stats: Stats }) {
   const cards = [
-    ['clipboard-list', '조사 의뢰', s.applications, '출원번호 기준'],
+    ['clipboard-list', '조사 의뢰', s.applications, '참여 심사관 ' + s.participants.toLocaleString('ko-KR') + '명'],
     ['document-text', '납품 완료', s.deliveredApplications, '납품 대기 ' + count(s.applications - s.deliveredApplications)],
     ['chart-square', '평가 완료', s.evaluatedApplications, '평가 대기 ' + count(s.deliveredApplications - s.evaluatedApplications)],
   ] as const;
@@ -88,8 +87,8 @@ export type ChartControls = {
   view: ChartView; changeView: (next: ChartView) => void; openBureau: (bureau: string) => void;
 };
 
-export function Charts({ stats: s, all, controls, batch }: {
-  stats: Stats; all: boolean; controls: ChartControls; batch: ReturnType<typeof useNoticeBatch>;
+export function Charts({ stats: s, all, controls, busy }: {
+  stats: Stats; all: boolean; controls: ChartControls; busy: boolean;
 }) {
   const { view, changeView, openBureau } = controls;
   const groups = breakdowns(s);
@@ -102,8 +101,8 @@ export function Charts({ stats: s, all, controls, batch }: {
     const drill = group === 'bureau' && bureau ? () => openBureau(bureau) : undefined;
     const decided = classified(notice);
     return <tr key={name} className={drill ? 'pp-stat-bureau' : undefined}
-      onClick={drill && !batch.busy ? drill : undefined}>
-      <th scope="row">{drill ? <button type="button" disabled={batch.busy} aria-label={name + ' 심사과별 통계 보기'}>
+      onClick={drill && !busy ? drill : undefined}>
+      <th scope="row">{drill ? <button type="button" disabled={busy} aria-label={name + ' 심사과별 통계 보기'}>
         {name}<AppIcon name="arrow-right" size={16} />
       </button> : name}</th>
       {section === 'evaluation' ? <>
@@ -164,10 +163,6 @@ export function Charts({ stats: s, all, controls, batch }: {
       </table>
       <p>활용률은 전부활용·일부활용·미활용으로 판정된 {count(classified(total.notice))}을 기준으로 계산합니다.
         {!view.graph && ' 착수 건수에는 미판정 건이, 주인용발명 건수에는 신규성 부정 건이 포함됩니다.'}</p>
-      {s.noticeStats.total.delivered > 0 && <div className="pp-stat-history">
-        <NoticeBatchButton stats={s.noticeStats} batch={batch} />
-        <NoticeBatch stats={s.noticeStats} batch={batch} />
-      </div>}
     </section>
   </>;
 }

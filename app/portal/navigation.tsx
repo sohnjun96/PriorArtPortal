@@ -21,13 +21,13 @@ function workMenu(canManage: boolean) {
   const items: MenuItem[] = [{ page: 'requests', label: '내 의뢰', icon: 'clipboard-list' }];
   if (canManage) items.push(
     { page: 'jobs', label: 'AI 검색', icon: 'search' },
-    { page: 'stats', label: '통계', icon: 'chart-square' },
+    { page: 'admin', label: '운영 현황', icon: 'shield-user' },
+    { page: 'stats', label: '상세 통계', icon: 'chart-square' },
     { page: 'keys', label: 'API 키', icon: 'key' },
     { page: 'cases', label: '의뢰 목록', icon: 'document-text' },
     { page: 'literature', label: 'AI 선행기술 목록', icon: 'book-open' },
     { page: 'examiners', label: '심사관 관리', icon: 'users' },
     { page: 'models', label: 'AI 모델과 프롬프트', icon: 'cpu' },
-    { page: 'admin', label: '운영 관리', icon: 'shield-user' },
   );
   items.push({ page: 'profile', label: '내 정보', icon: 'user-circle' });
   return items;
@@ -109,7 +109,7 @@ export default function Navigation({ actor, view, go, signOut }: {
     </div>
     <nav className="pp-nav" aria-label="조사 포털">
       {group(['requests', 'jobs'], '조사 업무')}
-      {group(['stats', 'cases', 'literature', 'examiners', 'models', 'admin'], '관리')}
+      {group(['admin', 'stats', 'cases', 'literature', 'examiners', 'models'], '관리')}
       {group(['keys', 'profile'])}
     </nav>
     <div className="pp-side-tools">

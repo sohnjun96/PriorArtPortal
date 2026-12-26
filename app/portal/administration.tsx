@@ -7,11 +7,10 @@ import { IntakeOverview, Limits } from './intake';
 import { NoticePanel } from './notice';
 import { BureauPicker, call, Heading, modelText, problem, useData, usePortal } from './common';
 import { PromptVersions } from './prompt-versions';
-import { OperationsSummary } from './statistics';
 import type { Progress } from './statistics-report';
-import type { Actor, Go } from './types';
+import type { Actor } from './types';
 
-const sections = { examiners: '심사관 관리', models: 'AI 모델과 프롬프트', admin: '운영 관리' } as const;
+const sections = { examiners: '심사관 관리', models: 'AI 모델과 프롬프트' } as const;
 type Section = keyof typeof sections;
 type PolicyProps = { policy: Policy; save: (next: Policy) => Promise<Policy>; target: string };
 type Model = { name: string; active: boolean };
@@ -106,7 +105,7 @@ function Models(props: PolicyProps) {
   </section>;
 }
 
-function PolicyPanel({ target, section, used }: { target: string; section: Section; used?: number }) {
+function PolicyPanel({ target, section, used }: { target: string; section: 'models' | 'admin'; used?: number }) {
   const { revision, refresh } = usePortal();
   const [filter, setFilter] = useState('');
   const path = '/admin/bureaus/' + encodeURIComponent(target) + '/policy';
@@ -122,10 +121,25 @@ function PolicyPanel({ target, section, used }: { target: string; section: Secti
   </>;
 }
 
-export function Administration({ actor, go, section }: { actor: Actor; go: Go; section: Section }) {
-  const { bureau: target, bureaus, revision, refresh, busy } = usePortal();
-  const overview = section === 'admin' && actor.role === 'admin';
-  const summary = useData<Progress>(target, section === 'admin' ? '/stats/monthly?summary=1' : '', revision);
+export function OperationControls({ actor }: { actor: Actor }) {
+  const { bureau: target, bureaus, revision } = usePortal();
+  const admin = actor.role === 'admin';
+  const summary = useData<Progress>(target, admin ? '' : '/stats/monthly?summary=1', revision);
+  return <>
+    <div className="pp-head">
+      <h2>의뢰 접수와 공지 관리</h2>
+      {bureaus.length > 1 && <label className="pp-row">{admin ? '공지 심사국' : '적용 심사국'}
+        <BureauPicker label={admin ? '공지 심사국' : '적용 심사국'} />
+      </label>}
+    </div>
+    <p>접수 한도는 통계 조회 조건과 관계없이 전체 기간의 의뢰를 기준으로 적용합니다.</p>
+    {admin ? <IntakeOverview /> : <PolicyPanel section="admin" target={target} used={summary.data?.requests} />}
+    <NoticePanel manage />
+  </>;
+}
+
+export function Administration({ actor, section }: { actor: Actor; section: Section }) {
+  const { bureau: target, refresh, busy } = usePortal();
   return <>
     <Heading title={sections[section]}>
       <div className="pp-row">
@@ -137,12 +151,6 @@ export function Administration({ actor, go, section }: { actor: Actor; go: Go; s
     </Heading>
     {section === 'examiners'
       ? <Examiners actor={actor} />
-      : overview ? <IntakeOverview /> : <PolicyPanel section={section} target={target} used={summary.data?.requests} />}
-    {overview && bureaus.length > 1 && <div className="pp-row pp-intake-picker">
-      <h2>심사국별 공지와 운영 현황</h2>
-      <BureauPicker label="공지와 운영 현황을 볼 심사국" />
-    </div>}
-    {section === 'admin' && <NoticePanel manage />}
-    {section === 'admin' && <OperationsSummary go={go} data={summary.data} error={summary.error} />}
+      : <PolicyPanel section="models" target={target} />}
   </>;
 }
