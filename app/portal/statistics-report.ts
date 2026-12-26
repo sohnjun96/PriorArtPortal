@@ -1,7 +1,8 @@
 import { modelText, numberText, timeText } from './common';
 import type { NoticeCounts } from '@/app/lib/portal/notice-stats';
 
-export type Progress = {
+type ApplicationCounts = { applications: number; deliveredApplications: number; evaluatedApplications: number };
+export type Progress = ApplicationCounts & {
   requests: number; jobs: number; delivered: number; evaluated: number; failed: number; complete: number;
   participants: number; inProgress: number; partial: number; fullyDelivered: number;
   evaluating: number; documents: number; utilized: number;
@@ -17,7 +18,7 @@ export type Stats = Progress & {
   bureauPerformance?: (Performance & { bureau: string })[];
   accounts?: (Division & { examiner: string })[];
   versions: (Count & { model: string; modelVersion: string; methodVersion: string; requests: number; utilized: number })[];
-  models: (Count & Scores & { model: string; jobs: number; documents: number; delivered: number; evaluated: number; utilized: number; avgHours: number | null })[];
+  models: (ApplicationCounts & Count & Scores & { model: string; jobs: number; documents: number; delivered: number; evaluated: number; utilized: number; avgHours: number | null })[];
   ranks: (Count & { rank: number })[];
   paired: (Count & { model: string; peer: string; matched: number; eligible: number; utilized: number })[];
 };
@@ -30,13 +31,13 @@ export type Table = { name: string; columns: string[]; rows: Row[]; total?: Row 
 
 export const percent = (part: number, total: number) => total > 0 ? (part / total * 100).toFixed(1) + '%' : '—';
 const decimal = (n: number | null, unit: string) => n == null ? '—' : n.toFixed(2) + unit;
-const done = (s: Progress) => percent(s.complete, s.requests);
+const done = (s: Progress) => percent(s.evaluatedApplications, s.applications);
 const levels = (s: Scores, compact: boolean) => [
   ...[s.higher, s.equal, s.lower].map(n => !s.ratings ? '—' : compact ? n : n + ' (' + percent(n, s.ratings) + ')'),
   decimal(s.ratings ? s.points / s.ratings : null, '점'),
 ];
 const subject = (r: Pick<Division, 'bureau' | 'division'>, all: boolean) => r.bureau.endsWith('납품 데모') ? '데모 · ' + r.division : all ? r.bureau + ' · ' + r.division : r.division;
-const progress = (r: Progress) => [r.requests, r.fullyDelivered, r.fullyDelivered - r.complete, r.complete, done(r)];
+const progress = (r: Progress) => [r.applications, r.deliveredApplications, r.deliveredApplications - r.evaluatedApplications, r.evaluatedApplications, done(r)];
 const progressColumns = ['의뢰', '납품 완료', '평가 대기', '평가 완료', '완료율'];
 const qualityColumns = ['인용 의뢰 비율', '확정분 인용률', '평균 점수'];
 const quality = (row: Count & { utilized: number }, evaluated: number) =>
@@ -47,17 +48,21 @@ const performance = (row: Count & { utilized: number }, evaluated: number) => [
 ];
 
 export const unknownBasis = (r:NoticeCounts) => r.full - r.directGrant - r.noInventive - r.fullMatch;
+export const classified = (r?: NoticeCounts) => r ? r.full + r.partial + r.none : 0;
 
 function noticeTable(stats: Stats['noticeStats'], compact: boolean): Table {
   const counts = (r: NoticeCounts) => {
     const grades = [r.full, r.partial, r.none];
     const details = [r.directGrant,r.noInventive,r.fullMatch];
     const citations = [r.novelty,r.primaryMatch];
-    const rate = (n:number) => percent(n,r.started);
+    const decided = classified(r);
+    const rate = (n:number) => percent(n,decided);
+    const citationRate = (n:number) => percent(n,r.started);
+    const cell = (n:number, total:number) => total ? percent(n,total)+' ('+n+'건)' : '—';
     return compact
-      ? [r.started, ...[r.full,...details,r.partial,r.none,...citations].map(n=>r.started ? rate(n)+' ('+n+'건)' : '—'),r.unresolved]
+      ? [r.started, ...[r.full,...details,r.partial,r.none].map(n=>cell(n,decided)),...citations.map(n=>cell(n,r.started)),r.unresolved]
       : [r.delivered,r.checked,r.started,...grades,r.unresolved,...grades.map(rate),
-        ...details,unknownBasis(r),...citations,...details.map(rate),...citations.map(rate)];
+        ...details,unknownBasis(r),...citations,...details.map(rate),...citations.map(citationRate)];
   };
   const details = ['착수등록','진보성 미통지','전부활용'];
   return {
@@ -79,8 +84,9 @@ export function scoreTotals(models: Stats['models']) {
   }), { higher: 0, equal: 0, lower: 0, points: 0, ratings: 0, cited: 0, confirmed: 0 });
 }
 
-type Performance = Count & Pick<Progress,'requests' | 'delivered' | 'evaluated'> & { notice?: NoticeCounts };
-export type PerformanceRow = Performance & { name: string };
+type Performance = ApplicationCounts & Count & { notice?: NoticeCounts };
+export type PerformanceRow = Performance & { name: string; bureau?: string };
+export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') ? '데모' : bureau;
 export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과' };
 export type Breakdown = keyof typeof breakdownLabels;
 
@@ -94,17 +100,17 @@ export function breakdowns(s: Stats): Breakdown[] {
 export function performanceRows(s: Stats, all: boolean, group: Breakdown) {
   const scores = scoreTotals(s.models);
   const total: PerformanceRow = {
-    name: '전체', requests: s.requests, delivered: s.delivered, evaluated: s.evaluated,
+    name: '전체', applications: s.applications, deliveredApplications: s.deliveredApplications, evaluatedApplications: s.evaluatedApplications,
     ...scores, avgScore: scores.ratings ? scores.points / scores.ratings : null, notice: s.noticeStats.total,
   };
   let rows: PerformanceRow[];
   if (group === 'bureau') {
-    rows = (s.bureauPerformance ?? []).map(b => ({ ...b, name: b.bureau.endsWith('납품 데모') ? '데모' : b.bureau }));
+    rows = (s.bureauPerformance ?? []).map(b => ({ ...b, name: bureauLabel(b.bureau) }));
   } else if (group === 'division') {
     rows = (s.divisionPerformance ?? []).map(d => ({ ...d, name: subject(d, all) }));
   } else {
     const notices = new Map(s.noticeStats.models.map(m => [m.model, m]));
-    rows = s.models.map(m => ({ ...m, name: modelText(m.model), requests: m.jobs, notice: notices.get(m.model) }));
+    rows = s.models.map(m => ({ ...m, name: modelText(m.model), notice: notices.get(m.model) }));
   }
   return { rows, total };
 }
@@ -114,15 +120,15 @@ export function performanceTable(s: Stats, all: boolean, group: Breakdown): Tabl
   const label = breakdownLabels[group];
   function values(row: PerformanceRow) {
     const n = row.notice;
-    const grades = [n?.full ?? 0, n?.partial ?? 0, n?.none ?? 0, n?.unresolved ?? 0];
-    return [row.name, row.requests, row.delivered, row.evaluated, row.cited, row.confirmed, percent(row.cited, row.confirmed),
-      row.ratings, decimal(row.avgScore, '점'), n?.started ?? 0, ...grades, ...grades.map(v => percent(v, n?.started ?? 0)),
+    const grades = [n?.full ?? 0, n?.partial ?? 0, n?.none ?? 0];
+    return [row.name, row.applications, row.deliveredApplications, row.evaluatedApplications, row.cited, row.confirmed, percent(row.cited, row.confirmed),
+      row.ratings, decimal(row.avgScore, '점'), n?.started ?? 0, ...grades, n?.unresolved ?? 0, ...grades.map(v => percent(v, classified(n))),
       n?.novelty ?? 0, n?.primaryMatch ?? 0];
   }
   return {
-    name: label + '별 성과', columns: [label, '의뢰', 'AI 검색 결과 납품', '평가 완료', '인용 문헌', '확정 문헌', '인용률',
+    name: label + '별 성과', columns: [label, '조사 의뢰', '납품 완료', '평가 완료', '인용 문헌', '확정 문헌', '인용률',
       '평가 문헌', '품질점수', '착수', '전부활용', '일부활용', '미활용', '미판정', '전부활용률', '일부활용률', '미활용률',
-      '미판정률', '신규성 부정', '주인용발명'],
+      '신규성 부정', '주인용발명'],
     rows: rows.map(values), total: values(total),
   };
 }
@@ -146,13 +152,13 @@ export function sortRows(rows: Row[], { index, direction }: Sort) {
 
 export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export' = 'export') {
   const compact = display === 'screen';
-  const groupCounts = (r: Progress) => compact ? progress(r) : [r.participants, r.requests, r.partial, r.fullyDelivered, r.complete, done(r)];
-  const accountCounts = (r: Progress) => compact ? progress(r) : [r.requests, r.jobs, r.delivered, r.evaluated, r.complete, done(r)];
+  const groupCounts = (r: Progress) => compact ? progress(r) : [r.participants, ...progress(r)];
+  const accountCounts = (r: Progress) => compact ? progress(r) : [...progress(r), r.jobs, r.delivered, r.evaluated];
   const totals = scoreTotals(s.models);
   return {
     groups: {
       name: '심사과별 진행',
-      columns: compact ? ['심사과', ...progressColumns] : ['심사과', '참여 심사관', '의뢰', '일부 납품', '납품 완료', '평가 완료', '완료율'],
+      columns: compact ? ['심사과', ...progressColumns] : ['심사과', '참여 심사관', ...progressColumns],
       rows: (s.divisions ?? []).map(r => [subject(r, all), ...groupCounts(r)]),
       total: ['전체', ...groupCounts(s)],
     },
@@ -177,7 +183,7 @@ export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export
     },
     accounts: {
       name: compact ? '심사관별 진행' : '계정별 진행',
-      columns: compact ? ['심사과', '심사관 ID', ...progressColumns] : ['심사과', '심사관 ID', '의뢰', 'AI 작업', '납품', '평가한 보고서', '평가 완료 의뢰', '완료율'],
+      columns: compact ? ['심사과', '심사관 ID', ...progressColumns] : ['심사과', '심사관 ID', ...progressColumns, 'AI 작업', '납품한 보고서', '평가한 보고서'],
       rows: (s.accounts ?? []).map(r => [subject(r, all), r.examiner, ...accountCounts(r)]),
       total: ['전체', s.participants + '명', ...accountCounts(s)],
     },

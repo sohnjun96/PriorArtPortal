@@ -59,7 +59,8 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   const table = report.performanceTable({models,noticeStats:{models:[]}},false,'model');
   assert.deepEqual(table.rows.map(row=>row.slice(6,9)), [['—',0,'—'],['0.0%',4,'2.00점'],['75.0%',5,'4.00점']]);
   assert.deepEqual(table.total.slice(6,9), ['50.0%',9,'3.11점']);
-  assert.deepEqual(table.rows[0].slice(14,18), ['—','—','—','—']);
+  assert.deepEqual(table.rows[0].slice(14,17), ['—','—','—']);
+  assert.equal(report.classified({full:0,partial:0,none:0,unresolved:3,started:3}),0);
 }
 
 function checkReport(stats, items) {
@@ -82,7 +83,7 @@ function checkReport(stats, items) {
   assert.deepEqual(screen.distribution.total, ['전체', 10, 7, 4, '3.43점']);
   assert.deepEqual(screen.notices.total,['AI 전체',0,...Array(8).fill('—'),0]);
   assert.equal(full.distribution.total[1], '10 (47.6%)');
-  assert.equal(full.accounts.columns.length, 8);
+  assert.deepEqual(full.accounts.total.slice(2),[10,10,3,7,'70.0%',10,10,7]);
   const applications = report.applicationTable(items, { all: false });
   const exported = report.applicationTable(items);
   assert.equal(applications.columns.length, 8);
@@ -126,7 +127,7 @@ async function checkNoticeStats(admin, items) {
   }
   const sheet = report.performanceTable(stats,false,'division');
   assert.equal(sheet.rows.length,4);
-  assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점',7,2,1,1,3,'28.6%','14.3%','14.3%','42.9%',1,1]);
+  assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점',7,2,1,1,3,'50.0%','25.0%','25.0%',1,1]);
   assert.deepEqual(report.breakdowns(stats),['model','bureau']);
   const bureauSheet = report.performanceTable(stats,false,'bureau');
   assert.equal(bureauSheet.name,'심사국별 성과');
@@ -174,12 +175,12 @@ async function checkNoticeStats(admin, items) {
   assert.equal((await admin(path+'?examiner='+encodeURIComponent('가상04'))).noticeStats.total.delivered,2);
   const screen = report.reportTables(stats,false,'screen').notices;
   assert.deepEqual(screen.columns.slice(-3),['신규성 부정','주인용발명','미판정']);
-  assert.deepEqual(screen.total,['AI 전체',7,'28.6% (2건)','14.3% (1건)','14.3% (1건)','0.0% (0건)',
-    '14.3% (1건)','14.3% (1건)','14.3% (1건)','14.3% (1건)',3]);
-  assert.deepEqual(screen.rows[0],['chatgpt',4,'25.0% (1건)','25.0% (1건)','0.0% (0건)','0.0% (0건)',
-    '25.0% (1건)','25.0% (1건)','25.0% (1건)','25.0% (1건)',1]);
+  assert.deepEqual(screen.total,['AI 전체',7,'50.0% (2건)','25.0% (1건)','25.0% (1건)','0.0% (0건)',
+    '25.0% (1건)','25.0% (1건)','14.3% (1건)','14.3% (1건)',3]);
+  assert.deepEqual(screen.rows[0],['chatgpt',4,'33.3% (1건)','33.3% (1건)','0.0% (0건)','0.0% (0건)',
+    '33.3% (1건)','33.3% (1건)','25.0% (1건)','25.0% (1건)',1]);
   assert.deepEqual(report.reportTables(stats,false).notices.total,
-    ['AI 전체',10,9,7,2,1,1,3,'28.6%','14.3%','14.3%',1,1,0,0,1,1,'14.3%','14.3%','0.0%','14.3%','14.3%']);
+    ['AI 전체',10,9,7,2,1,1,3,'50.0%','25.0%','25.0%',1,1,0,0,1,1,'25.0%','25.0%','0.0%','14.3%','14.3%']);
   assert.equal((await admin('/stats/monthly')).noticeStats.total.started,0);
   assert.deepEqual((await admin('/stats/monthly?includeDemo=1')).noticeStats,stats.noticeStats);
   // Recheck a saved review with a real notice only when explicitly selected. A refusal
@@ -404,6 +405,19 @@ async function checkCatalog(admin, worker) {
   assert.equal(bureauSheet.rows[0][6],'—');
   assert.equal(bureauSheet.rows[0][8],'—');
   assert.equal(bureauSheet.total[1],12);
+  for (const b of combined.bureauPerformance) {
+    const scope = '/stats/monthly?all=1&includeDemo=1&drillBureau='+encodeURIComponent(b.bureau);
+    const single = await admin(scope);
+    assert.deepEqual(report.breakdowns(single),['model','division']);
+    assert.equal(single.applications,b.applications);
+    assert.equal(single.deliveredApplications,b.deliveredApplications);
+    assert.equal(single.evaluatedApplications,b.evaluatedApplications);
+    assert.ok(single.divisionPerformance.every(d=>d.bureau===b.bureau));
+    assert.deepEqual((await admin(scope+'&detail=filters')).divisions, single.divisionPerformance.map(d=>d.division));
+    assert.ok((await admin(scope+'&detail=applications')).items.every(r=>r.bureau===b.bureau));
+    await frontier('/stats/monthly?drillBureau='+encodeURIComponent(b.bureau),'GET',undefined,403);
+  }
+  assert.equal((await admin('/stats/monthly?drillBureau='+encodeURIComponent('샘플 납품 데모'))).requests,0);
   assert.equal((await admin('/stats/monthly?includeDemo=1&detail=applications')).items.length,14);
   assert.equal((await admin('/stats/monthly?includeDemo=1&detail=filters')).examiners.length,7);
   assert.equal((await admin('/stats/monthly?includeDemo=1&examiner=' + encodeURIComponent('가상01'))).requests,2);

@@ -582,6 +582,9 @@ try {
   await examiner('/requests/' + parallel.requestId, 'GET', undefined, 404);
   const namesakes = await admin('/stats/monthly?examiner=' + encodeURIComponent(examinerLogin));
   assert.equal(namesakes.participants, 2);
+  assert.equal(namesakes.applications, 1);
+  assert.equal(namesakes.bureauPerformance[0].applications, 1);
+  assert.deepEqual(namesakes.divisionPerformance.map(d=>d.applications), [1,1]);
   assert.deepEqual(namesakes.accounts.map(row => row.division).sort(), [division, '예시심사과'].sort());
   const candidates = await admin('/stats/monthly?detail=filters&division=' + encodeURIComponent(parallel.division));
   assert.ok(candidates.divisions.includes(division) && candidates.divisions.includes(parallel.division));
@@ -604,6 +607,10 @@ try {
   await examiner('/requests', 'POST', { ...publicationInput, targetClaimNumbers: [2] }, 400);
   const cancelled = await examiner('/requests', 'POST', publicationInput);
   assert.equal(cancelled.applicationNumber, request.applicationNumber);
+  const versionsProgress = await admin('/stats/monthly?examiner=' + encodeURIComponent(examinerLogin));
+  assert.equal(versionsProgress.requests,2);
+  assert.equal(versionsProgress.applications,1);
+  assert.ok(versionsProgress.models.every(m=>m.applications===1));
   assert.equal(cancelled.versionLabel, publication.versionLabel);
   const priorClaims = await admin('/jobs/' + cancelled.jobs[0].jobId + '/claims');
   assert.equal(priorClaims.claimSetId, publication.claimSetId);
@@ -688,6 +695,11 @@ try {
   const scope = '/stats/monthly?examiner=' + encodeURIComponent(examinerLogin);
   const partial = await admin(scope);
   assert.equal(partial.partial, 1);
+  const applications = s => [s.applications, s.deliveredApplications, s.evaluatedApplications];
+  for (const group of [partial,partial.bureauPerformance[0],partial.divisionPerformance[0],...partial.models,
+    await admin(scope + '&model=' + encodeURIComponent(a.model))]) {
+    assert.deepEqual(applications(group),[1,0,0], 'One AI is still missing');
+  }
   assert.equal(partial.evaluating, 1);
   assert.equal(partial.documents, 1, 'Only latest delivery counts');
   assert.equal(partial.models.find(row => row.model === a.model).confirmed, 0);
@@ -723,6 +735,7 @@ try {
   const noMatch = await frontier(second + '/results', 'POST', { leaseId: retry.leaseId, payload: {
     ...payload(b), citations: [], shortfallReason: '검색 범위 내 관련 문헌 없음',
   } });
+  assert.deepEqual(applications(await admin(scope)),[1,Number(policy.models.length===2),0]);
   await examiner('/results/' + noMatch.resultId + '/evaluation', 'PUT', {
     resultVersionId: noMatch.resultVersionId, ratings: [], comment: '검색 결과 없음 확인',
   });
@@ -738,6 +751,16 @@ try {
   const aggregate = await frontier('/stats/monthly');
   assert.ok(!('accounts' in aggregate) && !('divisions' in aggregate));
   const mine = await admin(scope);
+  const completed = Number(policy.models.length === 2);
+  for (const group of [mine,mine.bureauPerformance[0],mine.divisionPerformance[0],...mine.models]) {
+    assert.deepEqual(applications(group),[1,completed,completed]);
+  }
+  // A second active claim version keeps the same number open until all its work is done.
+  const again = await examiner('/applications/lookup','POST',{applicationNumber:example});
+  const reopened = await examiner('/requests','POST',{lookupId:again.lookupId,claimSetId:publication.claimSetId});
+  assert.deepEqual(applications(await admin(scope)),[1,0,0]);
+  await examiner('/requests/' + reopened.requestId + '/cancel','POST',{});
+  assert.deepEqual(applications(await admin(scope)),[1,completed,completed]);
   assert.equal(mine.accounts.length, 1);
   assert.equal(mine.accounts[0].examiner, examinerLogin);
   assert.equal(mine.divisions.length, 1);

@@ -43,6 +43,12 @@ export async function monthlyStats(c:Ctx) {
   c.allow(c.staff);
   if (c.query.get('examiner')) c.allow(c.admin);
   const { filters, args, month, division } = reportScope(c);
+  const drillBureau = value(c.query.get('drillBureau'),200,true);
+  if (drillBureau) {
+    // Narrow the existing scope, including the separate demo workspace.
+    c.allow(c.admin);
+    filters.push('r.bureau=?'); args.push(drillBureau);
+  }
   filters.push('r.cancelled IS NULL');
   if (c.query.get('detail') === 'filters') return filterOptions(c, filters.join(' AND '), args, month, division);
   if (month) {
@@ -107,14 +113,27 @@ export async function monthlyStats(c:Ctx) {
       GROUP BY j.id ORDER BY j.created DESC,j.request_id,j.model`,...args,size+1,(page-1)*size);
     return { items: items.slice(0,size), page, hasMore: items.length>size };
   }
-  // Aggregate at request level before grouping. Count only the current delivery, including when an evaluation is pending.
-  const totals = base + `, totals AS (
-    SELECT request_id,owner,bureau,division,COUNT(*) AS n,COUNT(result_id) AS done,SUM(evaluated) AS rated,
+  // A model filter selects requests, but cannot hide another unfinished AI on the same request.
+  const tracked = base + `, completion AS (
+    SELECT a.request_id,MIN(a.result_id IS NOT NULL) AS all_delivered,MIN(e.result_id IS NOT NULL) AS all_evaluated
+    FROM portal_jobs a LEFT JOIN portal_evaluations e ON e.result_id=a.result_id
+    WHERE a.request_id IN (SELECT request_id FROM jobs) GROUP BY a.request_id
+  ), tracked AS (
+    SELECT j.*,replace(replace(j.number,'-',''),' ','') AS application,c.all_delivered,c.all_evaluated
+    FROM jobs j JOIN completion c ON c.request_id=j.request_id
+  ) `;
+  // One unfinished request excludes the whole application number from the completed count.
+  const applications = `COUNT(DISTINCT application) AS applications,
+    COUNT(DISTINCT application)-COUNT(DISTINCT CASE WHEN NOT all_delivered THEN application END) AS deliveredApplications,
+    COUNT(DISTINCT application)-COUNT(DISTINCT CASE WHEN NOT all_evaluated THEN application END) AS evaluatedApplications`;
+  const totals = tracked + `, totals AS (
+    SELECT request_id,owner,bureau,division,application,all_delivered,all_evaluated,
+      COUNT(*) AS n,COUNT(result_id) AS done,SUM(evaluated) AS rated,
       SUM(state='in_progress') AS active,SUM(state='failed') AS failed,
       SUM((SELECT COUNT(*) FROM portal_citations a WHERE a.result_id=j.result_id)) AS documents,
       MAX(EXISTS(SELECT 1 FROM portal_ratings t WHERE t.result_id=j.result_id AND t.cited=1)) AS used
-    FROM jobs j GROUP BY request_id) `;
-  const progress = `COUNT(*) AS requests,COUNT(DISTINCT owner) AS participants,coalesce(SUM(n),0) AS jobs,
+    FROM tracked j GROUP BY request_id) `;
+  const progress = `${applications},COUNT(*) AS requests,COUNT(DISTINCT owner) AS participants,coalesce(SUM(n),0) AS jobs,
     coalesce(SUM(done),0) AS delivered,coalesce(SUM(rated),0) AS evaluated,coalesce(SUM(active),0) AS inProgress,
     coalesce(SUM(failed),0) AS failed,coalesce(SUM(done>0 AND done<n),0) AS partial,
     coalesce(SUM(done=n),0) AS fullyDelivered,coalesce(SUM(rated=n),0) AS complete,
@@ -122,20 +141,21 @@ export async function monthlyStats(c:Ctx) {
     coalesce(SUM(rated=n AND used=1),0) AS utilized`;
   const summarySql = totals + 'SELECT ' + progress + ' FROM totals';
   if (c.query.get('summary') === '1') return c.first(summarySql,...args);
-  const levels: OrganizationLevel[] = c.admin ? ['division','bureau'] : c.manager ? ['division'] : [];
+  const levels: OrganizationLevel[] = c.admin || c.manager ? ['division'] : [];
+  if (c.admin && !drillBureau) levels.push('bureau');
   // A null division identifies the bureau rollup. Aggregate the raw scores so that
   // a division with more rated documents gets its full weight in the average.
   const performanceSql = (level: OrganizationLevel) => `SELECT j.bureau,${level === 'division' ? 'j.division' : 'NULL'} AS division,
-    COUNT(DISTINCT j.request_id) AS requests,COUNT(DISTINCT j.result_id) AS delivered,
+    ${applications},COUNT(DISTINCT j.request_id) AS requests,COUNT(DISTINCT j.result_id) AS delivered,
     COUNT(DISTINCT CASE WHEN j.evaluated THEN j.result_id END) AS evaluated,${counts}
-    FROM jobs j LEFT JOIN portal_ratings t ON j.evaluated=1 AND t.result_id=j.result_id
+    FROM tracked j LEFT JOIN portal_ratings t ON j.evaluated=1 AND t.result_id=j.result_id
     GROUP BY j.bureau${level === 'division' ? ',j.division' : ''}`;
   const [summary,models,ranks,versions,paired,notices,performance,divisions,accounts] = await c.db.batch<Record<string, unknown>>([
     c.sql(summarySql,...args),
-    c.sql(base + `, by_model AS (
-      SELECT model,COUNT(*) AS jobs,COUNT(result_id) AS delivered,SUM(evaluated) AS evaluated,
+    c.sql(tracked + `, by_model AS (
+      SELECT model,${applications},COUNT(*) AS jobs,COUNT(result_id) AS delivered,SUM(evaluated) AS evaluated,
         SUM((SELECT COUNT(*) FROM portal_citations a WHERE a.result_id=j.result_id)) AS documents,
-        SUM(state='failed') AS failed,ROUND(AVG(hours),2) AS avgHours FROM jobs j GROUP BY model
+        SUM(state='failed') AS failed,ROUND(AVG(hours),2) AS avgHours FROM tracked j GROUP BY model
       ), scores AS (
       SELECT j.model,${counts},${utilization('j')},
         SUM(t.score>=4) AS higher,SUM(t.score=3) AS equal,SUM(t.score<=2) AS lower,SUM(t.score) AS points
@@ -160,7 +180,7 @@ export async function monthlyStats(c:Ctx) {
     FROM compared p LEFT JOIN portal_ratings t ON p.matched AND t.result_id=p.result_id
     GROUP BY p.model,p.peer ORDER BY min(p.model,p.peer),max(p.model,p.peer),p.model`,...args),
     c.sql(base + noticeStatsSql(!!model,levels),...args),
-    ...(levels.length ? [c.sql(base + levels.map(performanceSql).join(' UNION ALL ') + ' ORDER BY bureau,division',...args)] : []),
+    ...(levels.length ? [c.sql(tracked + levels.map(performanceSql).join(' UNION ALL ') + ' ORDER BY bureau,division',...args)] : []),
     ...(c.admin ? [
       c.sql(totals + `SELECT bureau,division,${progress} FROM totals GROUP BY bureau,division ORDER BY bureau,division`,...args),
       c.sql(totals + `SELECT t.bureau,t.division,coalesce(l.login_id,t.owner) AS examiner,${progress}
@@ -197,5 +217,6 @@ export async function monthlyStats(c:Ctx) {
   return {...summary.results[0],month:month||null,asOf,models:models.results,ranks:ranks.results,versions:versions.results,paired:paired.results,
     noticeStats,
     ...(levels.length ? { divisionPerformance } : {}),
-    ...(c.admin ? { bureauPerformance, divisions:divisions.results, accounts:accounts.results } : {})};
+    ...(levels.includes('bureau') ? { bureauPerformance } : {}),
+    ...(c.admin ? { divisions:divisions.results, accounts:accounts.results } : {})};
 }

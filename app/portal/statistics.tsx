@@ -1,18 +1,18 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { currentOperationMonth } from '@/app/lib/evaluation';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { BureauPicker, call, Data, Empty, Heading, modelText, problem, ScopePicker, timeText, useData, usePortal } from './common';
-import { applicationTable, breakdowns, percent, performanceTable, reportTables, sortRows, tableRows, type Applications, type Breakdown, type Progress, type Sort, type Stats, type Table } from './statistics-report';
+import { applicationTable, breakdowns, bureauLabel, percent, performanceTable, reportTables, sortRows, tableRows, type Applications, type Progress, type Sort, type Stats, type Table } from './statistics-report';
 import type { Actor, Go } from './types';
 import { useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
 import { detailPages, Pager } from './pager';
-import { Charts, Overview } from './statistics-charts';
+import { Charts, Overview, type ChartControls, type ChartView } from './statistics-charts';
 
 function Metrics({ stats: s }: { stats: Progress }) {
-  const completion = percent(s.complete, s.requests);
+  const completion = percent(s.evaluatedApplications, s.applications);
   return <dl className="pp-stat-metrics">
     <div>
       <dt><AppIcon name="users" size={21} />참여 심사관</dt>
@@ -20,16 +20,16 @@ function Metrics({ stats: s }: { stats: Progress }) {
     </div>
     <div>
       <dt><AppIcon name="clipboard-list" size={21} />조사 의뢰</dt>
-      <dd>{s.requests.toLocaleString('ko-KR')}<small>건</small></dd>
+      <dd>{s.applications.toLocaleString('ko-KR')}<small>건</small></dd>
     </div>
     <div>
-      <dt><AppIcon name="document-text" size={21} />AI 납품</dt>
-      <dd>{s.delivered.toLocaleString('ko-KR')}<small> / {s.jobs.toLocaleString('ko-KR')}건</small></dd>
+      <dt><AppIcon name="document-text" size={21} />납품 완료</dt>
+      <dd>{s.deliveredApplications.toLocaleString('ko-KR')}<small>건</small></dd>
     </div>
     <div>
       <dt><AppIcon name="chart-square" size={21} />평가 완료</dt>
-      <dd>{s.complete.toLocaleString('ko-KR')}<small>건</small>
-        {s.requests > 0 && <small>({completion})</small>}
+      <dd>{s.evaluatedApplications.toLocaleString('ko-KR')}<small>건</small>
+        {s.applications > 0 && <small>({completion})</small>}
       </dd>
     </div>
   </dl>;
@@ -98,9 +98,11 @@ async function download(bureau: string, filter: string, s: Stats, scope: string,
   if (!destination) return;
   const sheets: ExportSheet[] = [{ name: '운영 현황', rows: [
     ['항목', '집계'], ['조회 범위', scope], ['조회 시각', timeText(s.asOf)], ['참여 심사관', s.participants],
-    ['조사 의뢰', s.requests], ['납품 문헌', s.documents], ['AI 작업', s.jobs], ['AI 검색 결과 납품', s.delivered], ['평가 완료 결과', s.evaluated],
-    ['조사 중', s.inProgress], ['실패', s.failed], ['일부 납품', s.partial], ['납품 완료 의뢰', s.fullyDelivered],
-    ['평가 완료 의뢰', s.complete], ['의뢰 완료율', percent(s.complete, s.requests)], ['납품 후 평가율', percent(s.complete, s.fullyDelivered)],
+    ['집계 기준', '출원번호별로 배정된 모든 AI의 납품·평가 완료 여부'], ['조사 의뢰', s.applications],
+    ['납품 완료', s.deliveredApplications], ['평가 완료', s.evaluatedApplications],
+    ['의뢰 완료율', percent(s.evaluatedApplications, s.applications)], ['납품 후 평가율', percent(s.evaluatedApplications, s.deliveredApplications)],
+    ['납품 문헌', s.documents], ['AI 작업', s.jobs], ['조사 중인 작업', s.inProgress], ['실패한 작업', s.failed],
+    ['활용률 기준', '전부활용·일부활용·미활용으로 판정된 건의 합계'],
   ] }];
   for (const table of tables) if (table.rows.length) sheets.push({ name: table.name, rows: tableRows(table) });
   if (s.accounts) {
@@ -128,9 +130,9 @@ const labels = { ...qualityViews, ...workViews };
 type Choices = { section: Section; quality: Detail; work: Detail; expanded: boolean };
 const initialChoices: Choices = { section: 'quality', quality: 'performance', work: 'models', expanded: false };
 
-function Report({ stats: s, filter, all, choices, changeView, batch, chart, changeChart }: {
+function Report({ stats: s, filter, all, choices, changeView, batch, controls }: {
   stats: Stats; filter: string; all: boolean; choices: Choices; changeView: (next: Choices) => void;
-  batch: ReturnType<typeof useNoticeBatch>; chart: Breakdown; changeChart: (next: Breakdown) => void;
+  batch: ReturnType<typeof useNoticeBatch>; controls: ChartControls;
 }) {
   const tables = reportTables(s, all, 'screen');
   const assessed = s.models.some(m => m.evaluated || m.ratings);
@@ -147,7 +149,7 @@ function Report({ stats: s, filter, all, choices, changeView, batch, chart, chan
   const { expanded } = choices;
   return <div className="pp-stat-report">
     <Overview stats={s} />
-    <Charts stats={s} all={all} view={chart} changeView={changeChart} batch={batch} />
+    <Charts stats={s} all={all} controls={controls} batch={batch} />
     <button type="button" className="pp-stat-expand" aria-expanded={expanded} aria-controls="stat-detail"
       onClick={() => changeView({ ...choices, expanded: !expanded })}>
       상세 통계 {expanded ? '접기' : '보기'}<span className="pp-chevron" aria-hidden="true" />
@@ -198,7 +200,7 @@ const initialFilters = (demo: boolean, allBureaus: boolean) => ({
 });
 type Filters = ReturnType<typeof initialFilters>;
 
-function statsQuery(filters: Partial<Filters>, combined: boolean) {
+function statsQuery(filters: Partial<Filters> & { drillBureau?: string }, combined: boolean) {
   const params = new URLSearchParams();
   if (combined) params.set('includeDemo', '1');
   for (const [name, value] of Object.entries(filters)) if (value) params.set(name, value);
@@ -218,14 +220,17 @@ export function Statistics({ actor }: { actor: Actor }) {
   const defaults = () => initialFilters(!!dataPrefix, admin && chooseBureau);
   const [filters, setFilters] = useState(defaults);
   const [views, setViews] = useState(initialChoices);
-  const [chart, setChart] = useState<Breakdown>('model');
-  const filter = statsQuery(filters, combined);
+  const [chart, setChart] = useState<ChartView>({ group: 'model', graph: false });
+  const [drill, setDrill] = useState<{ bureau: string; parent: Filters }>();
+  const drillBureau = drill?.bureau;
+  const top = useRef<HTMLDivElement>(null);
+  const filter = statsQuery({ ...filters, drillBureau }, combined);
   const batch = useNoticeBatch(filter);
   const { all, month, division, model, modelVersion, examiner, cpc } = filters;
-  const choices = statsQuery({ all, month, division }, combined);
+  const choices = statsQuery({ all, month, division, drillBureau }, combined);
   const options = useData<FilterOptions>(bureau, dataPrefix + '/stats/monthly?detail=filters' + (choices && '&' + choices), revision);
   const lists = options.data;
-  const versionQuery = statsQuery({ all, month, division, model, examiner, cpc }, combined);
+  const versionQuery = statsQuery({ all, month, division, model, examiner, cpc, drillBureau }, combined);
   const versions = useData<{ items: VersionPair[] }>(bureau, model
     ? dataPrefix + '/stats/monthly?detail=versions&' + versionQuery : '', revision);
   const pairs = versions.data?.items ?? [];
@@ -234,13 +239,29 @@ export function Statistics({ actor }: { actor: Actor }) {
     .map(p => p.promptVersion).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   const { data, error } = useData<Stats>(bureau, dataPrefix + '/stats/monthly' + (filter && '?' + filter), revision);
   const label = dataPrefix ? '데모' : combined ? '데모 포함' : '';
-  const scope = [!dataPrefix && (all ? '전체 심사국' : bureau), label, month || '전체 기간', division, examiner,
+  const scope = [drillBureau ? bureauLabel(drillBureau) : !dataPrefix && (all ? '전체 심사국' : bureau), !drill && label, month || '전체 기간', division, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
   const months = Array.from(new Set([currentOperationMonth(), ...(lists?.months ?? [])])).sort().reverse();
   const index = months.indexOf(month);
   const earlier = index >= 0 ? months[index + 1] : undefined;
   const later = index > 0 ? months[index - 1] : undefined;
-  const reset = () => setFilters(defaults());
+  const showBureau = chooseBureau && !drill;
+  const showAll = !!all && !drill;
+  function openBureau(name: string) {
+    setDrill({ bureau: name, parent: filters });
+    setChart({ ...chart, group: 'division' });
+    top.current?.scrollIntoView({ block: 'start' });
+  }
+  function backToBureaus() {
+    if (!drill) return;
+    setFilters(drill.parent);
+    setDrill(undefined);
+    setChart({ ...chart, group: 'bureau' });
+  }
+  function reset() {
+    backToBureaus();
+    setFilters(defaults());
+  }
 
   function change(name: keyof Filters, value: string) {
     if (name === 'all' || name === 'month' || name === 'division') {
@@ -268,7 +289,7 @@ export function Statistics({ actor }: { actor: Actor }) {
     </label>;
   }
 
-  return <div className="pp-stat">
+  return <div className="pp-stat" ref={top}>
     <Heading title="조사 통계">
       <div className="pp-row pp-stat-actions">
         {admin && <span className="pp-stat-picker"><ScopePicker /><span aria-hidden="true" className="pp-chevron" /></span>}
@@ -279,15 +300,21 @@ export function Statistics({ actor }: { actor: Actor }) {
         </button>
         <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" disabled={!data?.jobs || busy}
           onClick={() => data && run(() => download(bureau, filter, data, scope, [
-            ...breakdowns(data).map(group => performanceTable(data, !!all, group)),
-            ...Object.values(reportTables(data, !!all)),
+            ...breakdowns(data).map(group => performanceTable(data, showAll, group)),
+            ...Object.values(reportTables(data, showAll)),
           ], dataPrefix))}>
           <AppIcon name="document-download" size={18} />엑셀 저장
         </button>
       </div>
     </Heading>
     <strong className="pp-stat-print">{scope}</strong>
-    <div className="pp-stat-filters" role="group" aria-label="통계 조회 조건" data-wide={chooseBureau && admin}>
+    {drill && <div className="pp-stat-drill">
+      <button type="button" className="pp-small" disabled={busy} onClick={backToBureaus}>
+        <AppIcon name="arrow-left" size={17} />심사국별 통계로 돌아가기
+      </button>
+      <strong>{bureauLabel(drill.bureau)} · {chart.group === 'division' ? '심사과별' : 'AI 종류별'} 통계</strong>
+    </div>}
+    <div className="pp-stat-filters" role="group" aria-label="통계 조회 조건" data-wide={showBureau && admin}>
       <div className="pp-stat-period">
         {picker('month', '의뢰월', months, monthText)}
         {months.length > 1 && <>
@@ -297,7 +324,7 @@ export function Statistics({ actor }: { actor: Actor }) {
             onClick={() => later && change('month', later)}><AppIcon name="arrow-right" size={17} /></button>
         </>}
       </div>
-      {chooseBureau && <label>심사국
+      {showBureau && <label>심사국
         <span className="pp-stat-picker">
           <BureauPicker all={admin ? !!all : undefined} onChange={value => change('all', value ? '1' : '')} />
           <span aria-hidden="true" className="pp-chevron" />
@@ -321,7 +348,7 @@ export function Statistics({ actor }: { actor: Actor }) {
         {month ? <button type="button" className="pp-small" onClick={() => change('month', '')}>전체 기간 보기</button>
           : (division || examiner || model || cpc) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
       </Empty></div></>
-      : <Report filter={filter} all={!!all} stats={data} choices={views} changeView={setViews}
-          chart={chart} changeChart={setChart} batch={batch} />}
+      : <Report filter={filter} all={showAll} stats={data} choices={views} changeView={setViews}
+          controls={{ view: chart, changeView: setChart, openBureau }} batch={batch} />}
   </div>;
 }
