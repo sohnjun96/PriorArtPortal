@@ -135,6 +135,74 @@
 .pp .pp-work-model strong { flex: 1; min-width: min(100%,110px); }
 .pp .pp-work-model button { margin-left: auto; }
 .pp .pp-work-request .pp-work-options button { flex: 0 1 auto; margin-left: auto; }
+
+body:has(.pp-report-picker[open]) { overflow: hidden; }
+.pp .pp-report-picker {
+  width: min(calc(100vw - 32px), 600px); max-width: 100%; padding: 22px 32px 36px;
+  background: var(--pp-head); box-shadow: 0 20px 72px #11213b38;
+}
+.pp .pp-report-picker h2 { font-size: 22px; }
+.pp .pp-report-picker .pp-head > button {
+  width: 44px; min-height: 44px; margin-right: -10px; background: transparent;
+}
+.pp .pp-report-picker .pp-head > button:hover:enabled { background: var(--pp-soft); }
+.pp .pp-report-picker p { margin-top: 4px; font-size: 15px; word-break: keep-all; text-wrap: pretty; }
+.pp .pp-report-picker p span {
+  color: var(--pp-text); font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600;
+  padding-right: 10px; margin-right: 6px; border-right: 1px solid var(--pp-field);
+}
+.pp .pp-report-covers {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px;
+  margin-top: 24px; padding-bottom: 4px;
+}
+.pp button.pp-report-cover {
+  --cover-ink: var(--pp-blue);
+  --cover-tint: var(--pp-info-bg);
+  --cover-fold: 32px;
+  position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+  gap: 4px; padding: 24px 24px 16px; border: 1px solid var(--pp-field); border-radius: 6px 0 6px 6px;
+  background: white; color: var(--pp-text); font-size: 15px; text-align: left;
+  box-shadow: 0 3px 0 -1px white, 0 3px 0 var(--pp-field), 0 7px 14px #11213b0d;
+}
+.pp .pp-report-cover:only-child { grid-column: 1 / -1; width: min(100%, 256px); justify-self: center; }
+.pp .pp-report-cover[data-model="chatgpt" i] { --cover-ink: #087565; --cover-tint: #d9f3ee; }
+.pp .pp-report-cover[data-model="claude" i] { --cover-ink: #ad4927; --cover-tint: #ffe8dd; }
+.pp .pp-report-cover::before {
+  content: ""; width: 32px; height: 4px; margin-bottom: 10px; background: var(--cover-ink);
+}
+.pp .pp-report-cover::after {
+  content: ""; position: absolute; right: -1px; top: -1px; width: var(--cover-fold); height: var(--cover-fold);
+  border-bottom-left-radius: 5px; background: linear-gradient(45deg, var(--cover-tint) 49%, var(--pp-head) 51%);
+}
+.pp .pp-report-cover strong { font-size: 26px; letter-spacing: -.035em; line-height: 1.25; color: var(--cover-ink); }
+.pp .pp-cover-figure { align-self: center; width: min(100%, 170px); margin: 20px 0; color: var(--cover-ink); }
+.pp .pp-cover-footer {
+  margin-top: auto; padding-top: 14px; border-top: 1px solid var(--pp-soft);
+  display: flex; align-items: center; justify-content: space-between; gap: 4px; color: var(--cover-ink);
+}
+.pp .pp-report-cover:is(:hover,:focus-visible):enabled {
+  background: white; border-color: var(--cover-ink); box-shadow: 0 3px 0 var(--cover-ink), 0 9px 22px #11213b1a;
+}
+.pp .pp-report-cover:active:enabled { box-shadow: 0 1px 0 var(--cover-ink); }
+@media (max-width: 560px), (max-height: 510px) {
+  .pp .pp-report-picker h2 { font-size: 19px; }
+  .pp .pp-report-picker .pp-head > button { margin-right: -6px; }
+  .pp .pp-report-picker p { font-size: 14px; }
+  .pp .pp-report-covers { margin-top: 18px; gap: 16px 12px; }
+  .pp button.pp-report-cover { --cover-fold: 22px; padding: 16px 10px 10px; font-size: clamp(12px, 3.5vw, 14px); }
+  .pp .pp-report-cover strong { font-size: 20px; }
+  .pp .pp-cover-figure { margin: 12px 0; }
+  .pp .pp-cover-footer { padding-top: 10px; }
+  .pp .pp-cover-footer .pp-status { font-size: 12px; padding: 3px 6px; min-height: 26px; gap: 4px; }
+}
+@media (max-width: 460px) {
+  .pp .pp-report-picker p span { display: block; margin: 0 0 2px; padding: 0; border: 0; }
+}
+@media (max-height: 510px) {
+  .pp .pp-work-dialog.pp-report-picker { max-height: calc(100dvh - 20px); padding-block: 8px 16px; }
+  .pp .pp-report-covers { margin-top: 12px; }
+  .pp .pp-cover-figure { max-height: 18dvh; margin: 6px 0; }
+}
 @container (max-width: 1020px) {
   .pp .pp-request-bar { padding-inline: 14px; }
   .pp .pp-request-tabs button, .pp .pp-request-tabs button:first-child { padding-inline: 9px; font-size: 15px; min-height: 64px; margin: 0; }

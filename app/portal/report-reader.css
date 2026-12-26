@@ -55,6 +55,13 @@
 .pp .pp-reader-stage:has(.pp-reader-tabs) .pp-reader-delivery strong { display: none; }
 .pp .pp-reader-stage:has(.pp-reader-tabs) .pp-reader-delivery time { border: none; padding-left: 0; }
 .pp .pp-reader-overall .pp-head { margin-bottom: 13px; }
+.pp .pp-reader-session > .pp-reader-overall[data-expanded=false] { padding-block: 6px; }
+.pp .pp-reader-overall[data-expanded=false] .pp-head { margin-bottom: 0; }
+.pp .pp-reader-overall h2 button {
+  min-height: 44px; border: 0; padding: 0 4px; background: transparent; font-size: 16px; font-weight: 600;
+}
+.pp .pp-reader-overall h2 button:hover:enabled { color: var(--pp-blue); background: var(--pp-light); }
+.pp .pp-reader-overall button[aria-expanded=true] .pp-chevron { transform: rotate(180deg); }
 .pp .pp-reader-overall button.pp-reader-jump { font-size: 14px; min-height: 40px; padding: 6px 11px; color: var(--pp-blue); }
 .pp .pp-reader-overall .pp-reader-jump svg { transform: rotate(90deg); }
 .pp .pp-reader-overall:not([data-long=true]) .pp-reader-jump:not(:focus-visible) {

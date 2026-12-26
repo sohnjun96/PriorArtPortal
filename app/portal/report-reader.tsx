@@ -30,25 +30,31 @@ export const ReportMarkdown = memo(function ReportMarkdown({ markdown, tableLabe
   return <NoticeMarkdown markdown={markdown} tableLabel={tableLabel} />;
 });
 
-function OverallReport({ markdown, delivery, jump }: { markdown: string; delivery: ReactNode; jump?: () => void }) {
+function OverallReport({ markdown, delivery, jump, collapsible }: {
+  markdown: string; delivery: ReactNode; jump?: () => void; collapsible: boolean;
+}) {
   const body = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
+  const [expanded, setExpanded] = useState(!collapsible);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => setLong(entry.contentRect.height > 260));
     observer.observe(body.current!);
     return () => observer.disconnect();
   }, []);
-  return <section className="pp-reader-overall" aria-label="종합보고서" data-long={long}>
+  const title = <><AppIcon name="document-text" size={21} />종합보고서</>;
+  return <section className="pp-reader-overall" aria-label="종합보고서" data-long={long} data-expanded={expanded}>
     <header className="pp-head">
-      <h2><AppIcon name="document-text" size={21} />종합보고서</h2>
+      <h2>{collapsible ? <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {title}<span className="pp-chevron" aria-hidden="true" />
+      </button> : title}</h2>
       <div className="pp-row">
         {delivery}
-        {jump && <button type="button" className="pp-reader-jump" onClick={jump}>
+        {expanded && jump && <button type="button" className="pp-reader-jump" onClick={jump}>
           선행기술로 이동<AppIcon name="arrow-right" size={17} />
         </button>}
       </div>
     </header>
-    <div ref={body}><ReportMarkdown markdown={markdown} tableLabel="종합 보고서 표" /></div>
+    <div ref={body} hidden={!expanded}>{expanded && <ReportMarkdown markdown={markdown} tableLabel="종합 보고서 표" />}</div>
   </section>;
 }
 
@@ -202,8 +208,8 @@ export function References({ citations, ratings, selected, select, showReports =
   </nav>;
 }
 
-function Workspace({ job, result, current, version, changeVersion, change, go }: {
-  job: Published; result: Result; current: Evaluation | null; version: number;
+function Workspace({ job, result, current, version, changeVersion, change, go, citationsFirst }: {
+  job: Published; result: Result; current: Evaluation | null; version: number; citationsFirst: boolean;
   changeVersion: (n: number) => void; change: Change; go: Go;
 }) {
   const { bureau, busy, run, dataPrefix } = usePortal();
@@ -290,7 +296,8 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
   </footer>;
   return <>
     {tools}
-    {overall && <OverallReport markdown={overall} delivery={delivery} jump={citations.length ? () => {
+    {overall && <OverallReport markdown={overall} delivery={delivery}
+      collapsible={citationsFirst && !version && citations.length > 0} jump={citations.length ? () => {
       list.current?.focus({ preventScroll: true });
       list.current?.scrollIntoView({ block: 'start' });
     } : undefined} />}
@@ -334,7 +341,7 @@ function Workspace({ job, result, current, version, changeVersion, change, go }:
   </>;
 }
 
-function ModelPanel({ job, go, change }: { job: Published; go: Go; change: Change }) {
+function ModelPanel({ job, go, change, citationsFirst }: { job: Published; go: Go; change: Change; citationsFirst: boolean }) {
   const { bureau, dataPrefix } = usePortal();
   const [version, setVersion] = useState(0);
   const [retry, setRetry] = useState(0);
@@ -348,7 +355,7 @@ function ModelPanel({ job, go, change }: { job: Published; go: Go; change: Chang
   if (error) return <div className="pp-hint pp-alert" role="alert">{problem(error)}
     <button type="button" onClick={() => setRetry(n => n+1)}>다시 시도</button></div>;
   if (!result || (needsEvaluation && !evaluation.data)) return <div className="pp-wait" role="status">검색 결과 불러오는 중</div>;
-  return <Workspace key={result.resultVersionId} result={result} job={job} go={go}
+  return <Workspace key={result.resultVersionId} result={result} job={job} go={go} citationsFirst={citationsFirst}
     current={evaluation.data?.evaluation ?? null} change={change} version={version} changeVersion={setVersion} />;
 }
 
@@ -378,6 +385,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   const [opened, setOpened] = useState([view.resultId]);
   const [states, setStates] = useState<Record<string, 'draft' | 'saved' | 'clean'>>({});
   const jobs = (view.jobs ?? [{ ...view.job, resultId: view.resultId }]).filter((job): job is Published => !!job.resultId);
+  const citationsFirst = view.from === 'requests' && jobs.some(job => !job.evaluated);
   function switchModel(id: string) {
     if (!opened.includes(id)) setOpened([...opened, id]);
     setActive(id);
@@ -403,7 +411,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
       {/* Mount each report on first visit. Switching models preserves independent, unsaved scores. */}
       {jobs.filter(job => opened.includes(job.resultId)).map(job =>
         <div className="pp-reader-session" key={job.resultId} hidden={active !== job.resultId}>
-          <ModelPanel job={job} go={go} change={state => {
+          <ModelPanel job={job} go={go} citationsFirst={citationsFirst} change={state => {
             const next = { ...states, [job.resultId]: state };
             setStates(next);
             setDirty(Object.values(next).includes('draft'));

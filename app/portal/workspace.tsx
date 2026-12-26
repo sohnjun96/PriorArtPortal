@@ -54,43 +54,97 @@ function openResult(go: Go, item: RequestRow, job: Job) {
   if (job.resultId) go({ page: 'read', from: 'requests', demo: item.demo, title: item.title, resultId: job.resultId, job, jobs: item.jobs });
 }
 
-function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; showDetails: () => void }) {
+type RequestSelection = { item: RequestRow; mode: 'details' | 'reports' };
+
+function RequestItem({ item, go, show }: { item: RequestRow; go: Go; show: (selection: RequestSelection) => void }) {
   const { busy } = usePortal();
-  const next = item.jobs.find(job => job.resultId && !job.evaluated) ?? item.jobs.find(job => job.resultId);
-  const open = next ? () => openResult(go, item, next) : showDetails;
-  const state = next && !next.evaluated ? 'waiting'
+  const delivered = item.jobs.filter(job => job.resultId);
+  const waiting = delivered.some(job => !job.evaluated);
+  const showDetails = () => show({ item, mode: 'details' });
+  const open = waiting ? () => show({ item, mode: 'reports' })
+    : delivered.length ? () => openResult(go, item, delivered[0]) : showDetails;
+  const state = waiting ? 'waiting'
     : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'in_progress' : item.state;
   return <CaseRow item={item} state={state} open={open} details={showDetails}>
-    <button type="button" className="pp-case-open" disabled={busy} onClick={open} data-waiting={state === 'waiting'}
-      aria-haspopup={next ? undefined : 'dialog'}>
-      {next ? '결과 보기' : '상세 보기'}<span className="pp-chevron pp-chevron-right" aria-hidden="true" />
+    <button type="button" className="pp-case-open" disabled={busy} onClick={open} data-waiting={waiting}
+      aria-haspopup={waiting || !delivered.length ? 'dialog' : undefined}>
+      {delivered.length ? '결과 보기' : '상세 보기'}<span className="pp-chevron pp-chevron-right" aria-hidden="true" />
     </button>
   </CaseRow>;
 }
 
-function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go: Go; close: () => void; onCancelled: () => void }) {
-  const { busy, bureau, run } = usePortal();
+function ReportCovers({ jobs, open }: { jobs: Job[]; open: (job: Job) => void }) {
+  const { busy } = usePortal();
+  return <div className="pp-report-covers">
+    {jobs.filter(job => job.resultId).map(job =>
+      <button key={job.jobId} type="button" className="pp-report-cover" data-model={job.model}
+        disabled={busy} onClick={() => open(job)}>
+        <strong>{modelText(job.model)}</strong>
+        <span>선행기술조사 보고서</span>
+        <svg className="pp-cover-figure" viewBox="0 0 180 108" fill="none" stroke="currentColor"
+          strokeLinejoin="round" aria-hidden="true">
+          <path opacity=".45" strokeDasharray="3 4" d="M30 34v48m60-76v96m60-68v48M9 54h162" />
+          <path fill="white" d="m30 73 60-27 60 27v5l-60 27-60-27z" />
+          <path d="m30 73 60 27 60-27m-60 27v5" />
+          <path fill="var(--cover-tint)" d="m30 54 60-27 60 27-60 27z" />
+          <path fill="white" d="M30 33 90 6l60 27v5L90 65 30 38z" />
+          <path d="m30 33 60 27 60-27M90 60v5" />
+          <path fill="var(--cover-tint)" d="m61 33 29-13 29 13-29 13z" />
+          <path d="m77 33 13-6 13 6-13 6zM12 27h14l20 10m122 43h-12l-17-8" />
+          <g fill="currentColor"><circle cx="46" cy="37" r="2" /><circle cx="139" cy="72" r="2" /></g>
+        </svg>
+        <span className="pp-cover-footer">
+          <Status state={job.evaluated ? 'evaluated' : 'waiting'} />
+          <AppIcon name="arrow-right" size={20} />
+        </span>
+      </button>)}
+  </div>;
+}
+
+function RequestDialog({ selection, go, close, onCancelled }: {
+  selection: RequestSelection; go: Go; close: () => void; onCancelled: () => void;
+}) {
+  const { item, mode } = selection;
+  const reports = mode === 'reports';
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
   const number = numberText(item.applicationNumber);
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
+    if (reports) node.focus();
     return () => node.close();
-  }, []);
+  }, [reports]);
+  function open(job: Job) {
+    dialog.current?.close();
+    openResult(go, item, job);
+  }
+  return <dialog ref={dialog} aria-labelledby={label} aria-describedby={reports ? label + '-case' : undefined} onCancel={close}
+    className={'pp-work-dialog ' + (reports ? 'pp-report-picker' : 'pp-work-request')}>
+    <div className="pp-head">
+      <h2 id={label}>{reports ? 'AI 보고서 선택' : number}</h2>
+      <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
+    </div>
+    {reports ? <>
+      <p id={label + '-case'}><span>{number}</span> {item.title}</p>
+      <ReportCovers jobs={item.jobs} open={open} />
+    </> : <RequestDetails item={item} open={open} close={close} onCancelled={onCancelled} />}
+  </dialog>;
+}
+
+function RequestDetails({ item, open, close, onCancelled }: {
+  item: RequestRow; open: (job: Job) => void; close: () => void; onCancelled: () => void;
+}) {
+  const { busy, bureau, run } = usePortal();
   function cancel() {
-    if (!confirm([number, item.versionLabel].filter(Boolean).join(' · ') + '\n이 의뢰를 취소할까요?')) return;
+    if (!confirm([numberText(item.applicationNumber), item.versionLabel].filter(Boolean).join(' · ') + '\n이 의뢰를 취소할까요?')) return;
     close();
     run(async () => {
       await call(bureau, '/requests/' + item.requestId + '/cancel', 'POST', {});
       onCancelled();
     }, '의뢰를 취소했습니다.');
   }
-  return <dialog ref={dialog} aria-labelledby={label} className="pp-work-dialog pp-work-request" onCancel={close}>
-    <div className="pp-head">
-      <h2 id={label}>{number}</h2>
-      <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
-    </div>
+  return <>
     <h3>{item.title}</h3>
     <dl>
       <dt>의뢰 일시</dt><dd>{timeText(item.requestedAt)}</dd>
@@ -106,12 +160,12 @@ function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go
     {item.jobs.map(job => <div className="pp-work-model" key={job.jobId}>
       <strong>{modelText(job.model)}</strong><Status state={job.evaluated ? 'evaluated' : job.state} />
       {job.resultId && <button className={job.evaluated ? 'pp-small' : 'pp-primary pp-small'} disabled={busy}
-        onClick={() => { dialog.current?.close(); openResult(go, item, job); }}>{job.evaluated ? '결과 보기' : '결과 평가'}</button>}
+        onClick={() => open(job)}>{job.evaluated ? '결과 보기' : '결과 평가'}</button>}
     </div>)}
     {item.canCancel && <div className="pp-work-options">
       <button className="pp-danger pp-small" disabled={busy} onClick={cancel}>의뢰 취소</button>
     </div>}
-  </dialog>;
+  </>;
 }
 
 function SearchField({ value, change }: { value: string; change: (value: string) => void }) {
@@ -174,7 +228,7 @@ export function Requests(props: ListProps<Filters>) {
   const { search, setSearch, filter, reset, restore, changePage } = useWorkList(props);
   const { busy, refresh, revision, bureau } = usePortal();
   const canRequest = actor.bureau === bureau || actor.role === 'admin';
-  const [selected, setSelected] = useState<RequestRow>();
+  const [selected, setSelected] = useState<RequestSelection>();
   const { q, tab, month, page } = filters;
   const query = new URLSearchParams({ overview: '1', page: String(page) });
   if (q.trim()) query.set('q', q.trim());
@@ -222,14 +276,14 @@ export function Requests(props: ListProps<Filters>) {
         {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
           : !data ? <div role="status" className="pp-wait">불러오는 중</div>
           : data.items.length ? <WorkList requests restore={restore}>{data.items.map(item =>
-            <RequestItem key={item.requestId} item={item} go={go} showDetails={() => setSelected(item)} />)}</WorkList>
+            <RequestItem key={item.requestId} item={item} go={go} show={setSelected} />)}</WorkList>
           : <Empty>{filtered ? <>조건에 맞는 의뢰가 없습니다.
             <button className="pp-small" onClick={() => reset(initialFilters)}><AppIcon name="refresh" size={16} />전체 의뢰 보기</button>
           </> : '의뢰 내역이 없습니다.'}</Empty>}
       </div>
     </div>
     {data && <Pager label="내 의뢰" page={page} pages={data.pages} onChange={changePage} />}
-    {selected && <RequestDetails item={selected} go={go} close={() => setSelected(undefined)} onCancelled={() => {
+    {selected && <RequestDialog selection={selected} go={go} close={() => setSelected(undefined)} onCancelled={() => {
       if (page > 1 && data?.items.length === 1 && page === data.pages) {
         setFilters({ ...filters, page: page - 1 });
       }

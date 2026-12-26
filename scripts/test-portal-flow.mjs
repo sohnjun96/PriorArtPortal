@@ -40,7 +40,8 @@ async function verifyPageStyles() {
   for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown',
     'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog', 'pp-notice',
     'pp-stat-metrics', 'pp-performance-chart', 'pp-notice-overview', 'pp-notice-table',
-    'pp-api', 'pp-reader-stage', 'pp-reader-layout', 'pp-reader-choice', 'pp-reader-inspector', 'pp-reader-copy',
+    'pp-api', 'pp-report-picker', 'pp-report-cover',
+    'pp-reader-stage', 'pp-reader-layout', 'pp-reader-choice', 'pp-reader-inspector', 'pp-reader-copy',
     'pp-import', 'pp-delivery-submit', 'pp-citation-kind', 'pp-citation-editor', 'pp-report-editor', 'pp-work-dialog',
     'pp-rail-toggle', 'pp-login-org', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search', 'pp-reader-actions', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
