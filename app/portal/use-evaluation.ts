@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { call, modelText, usePortal } from './common';
+import { call, usePortal } from './common';
 import { useEvaluationSave } from './evaluation-autosave';
 import type { Evaluation, Rating, Result } from './types';
 
@@ -27,7 +27,7 @@ function initialForm(result: Result, work?: EvaluationWork): Form {
 
 // Each mounted delivery owns one queue, including while its model is hidden.
 export function useEvaluation(result: Result, work: EvaluationWork | undefined, switched: boolean, initialCitationId?: string) {
-  const { bureau, dataPrefix, run, busy } = usePortal();
+  const { bureau, dataPrefix, busy } = usePortal();
   const { resultVersionId } = result;
   const path = dataPrefix + '/results/' + result.resultId + '/evaluation';
   const [form, setForm] = useState(() => initialForm(result, work));
@@ -39,19 +39,17 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
     // Drafts saved before position tracking resume at the first unrated document.
     return last >= 0 ? last : Math.max(0, form.ratings.findIndex(r => r.score === null));
   });
-  const [submitted, setSubmitted] = useState(!!work?.evaluation);
+  const submitted = !!work?.evaluation;
   const revision = useRef(work?.revision ?? null);
-  const { state, error, flush, save, queue, markSaved } = useEvaluationSave<Draft>(
+  const { state, error, flush, save, queue } = useEvaluationSave<Draft>(
     resultVersionId, work?.draft ? 'draft' : work?.evaluation ? 'saved' : 'clean',
-    async snapshot => await write(snapshot, true) ? 'draft' : 'saved',
+    async snapshot => {
+      const response = await call<{ revision: string; hasDraft: boolean }>(bureau, path + '?draft=1', 'PUT',
+        { resultVersionId, revision: revision.current, ...snapshot });
+      revision.current = response.revision;
+      return response.hasDraft ? 'draft' : 'saved';
+    },
   );
-
-  async function write(snapshot: Form, draft: boolean) {
-    const response = await call<{ revision: string; hasDraft: boolean }>(bureau, path + (draft ? '?draft=1' : ''), 'PUT',
-      { resultVersionId, revision: revision.current, ...snapshot });
-    revision.current = response.revision;
-    return response.hasDraft;
-  }
 
   function snapshot(next: Form, index: number): Draft {
     return { ...next, selectedCitationId: next.ratings[index]?.citationId ?? null, viewedAt: Date.now() };
@@ -82,18 +80,6 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
     edit({ ...form, ratings: form.ratings.map((r,i) => i === index ? { ...r, [field]: value } : r) });
   }
 
-  function submit(onSubmitted: () => Promise<void>) {
-    if (!work || busy || state === 'saved' || form.ratings.some(r => r.score === null)) return;
-    run(async () => {
-      // Wait for the newest draft revision before publishing; no later autosave can undo it.
-      if (!await flush()) throw new Error('자동 저장하지 못했습니다. 입력 내용을 확인하고 다시 시도해 주세요.');
-      await write(form, false);
-      markSaved();
-      setSubmitted(true);
-      await onSubmitted();
-    }, submitted ? '평가를 수정했습니다.' : modelText(result.payload.model) + ' 평가를 완료했습니다.');
-  }
-
-  return { ...form, selected, select, submitted, state, error, submit, update, flush,
+  return { ...form, selected, select, submitted, state, error, update, flush,
     setComment: (comment: string) => edit({ ...form, comment }) };
 }

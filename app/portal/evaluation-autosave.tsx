@@ -69,7 +69,7 @@ export function useEvaluationSave<T extends object>(key: string, initial: Review
     queue(snapshot);
   }
 
-  return { state, error, flush, save, queue, markSaved: () => setState('saved') };
+  return { state, error, flush, save, queue };
 }
 
 export function SaveStatus({ state, error, flush }: { state: ReviewState; error: string; flush: () => Promise<boolean> }) {

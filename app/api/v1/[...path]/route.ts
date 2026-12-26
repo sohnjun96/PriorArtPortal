@@ -40,7 +40,7 @@ async function route(request:Request) {
   const assessment = /^\/requests\/([^/]+)\/utilization$/.exec(c.demo ? path.slice('/admin/deliveries'.length) : path);
   if (assessment && (method==='GET' || method==='POST')) return utilizationEndpoint(c,assessment[1]);
   const review = /^\/requests\/([^/]+)\/evaluation$/.exec(c.demo ? path.slice('/admin/deliveries'.length) : path);
-  if (review && (method==='GET' || method==='PUT')) return evaluationResults(c,review[1]);
+  if (review && ['GET','PUT','POST'].includes(method)) return evaluationResults(c,review[1]);
   if (c.demo) {
     if (method==='GET' && path==='/admin/deliveries/requests') return requests(c);
     if (method==='GET' && path==='/admin/deliveries/stats/monthly') return monthlyStats(c);

@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import LiteratureLink from '@/app/components/literature-link';
 import NoticeMarkdown from '@/app/components/notice-markdown';
@@ -13,8 +13,9 @@ import type { Citation, Go, Job, Result, View } from './types';
 type Reader = Extract<View, { page: 'read' }>;
 type Published = Job & { resultId: string };
 type PanelProps = {
-  job: Published; go: Go; entry: 'initial' | 'switch' | 'hidden'; change: (id: string, state: ReviewState, scored: boolean) => void;
-  initialCitationId?: string; onSubmitted: (jobId: string, citationId?: string) => Promise<void>;
+  job: Published; go: Go; entry: 'initial' | 'switch' | 'hidden';
+  change: (id: string, state: ReviewState, scored: boolean, citationId?: string) => void;
+  initialCitationId?: string; nextModel?: { name: string; open: () => void };
   jumpToMemo?: () => void; memoHint?: string;
   showResults?: (citationId?: string) => void;
 };
@@ -211,14 +212,14 @@ export function References({ citations, ratings, selected, select, showReports =
 }
 
 function Workspace({ job, result, work, version, changeVersion, change, go, entry, initialCitationId,
-  onSubmitted, showResults, jumpToMemo, memoHint }: PanelProps & {
+  nextModel, showResults, jumpToMemo, memoHint }: PanelProps & {
   result: Result; work?: EvaluationWork; version: number; changeVersion: (n: number) => void;
 }) {
   const { busy } = usePortal();
   const { citations, overallReportMd, shortfallReason } = result.payload;
   const overall = overallReportMd?.trim();
   const evaluate = result.canEvaluate && !version;
-  const { ratings, comment, setComment, submitted, state, error, update, flush, submit, selected, select: selectCitation }
+  const { ratings, comment, setComment, submitted, state, error, update, flush, selected, select: selectCitation }
     = useEvaluation(result, work, entry === 'switch', initialCitationId);
   const citation = citations[selected];
   const list = useRef<HTMLElement>(null);
@@ -227,8 +228,8 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
   const unscored = ratings.findIndex(r => r.score === null);
   const complete = unscored === -1;
   useEffect(() => {
-    if (evaluate) change(job.jobId, state, complete);
-  }, [change, complete, evaluate, job.jobId, state]);
+    if (evaluate) change(job.jobId, state, complete, citation?.citationId);
+  }, [change, complete, evaluate, job.jobId, state, citation?.citationId]);
   const latest = Math.max(job.version || 1, result.version);
   const canEdit = result.canEdit && !version && !submitted;
 
@@ -258,7 +259,7 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
   }
 
   const tools = <div className="pp-reader-tools">
-    {showResults && <button type="button" className="pp-small" disabled={busy} onClick={() => showResults(citation?.citationId)}>
+    {showResults && <button type="button" className="pp-primary" disabled={busy} onClick={() => showResults(citation?.citationId)}>
       <AppIcon name="clipboard-list" size={18} />평가 결과 보기
     </button>}
     {latest > 1 && <select aria-label="납품 버전" value={version} disabled={busy} onChange={async e => {
@@ -282,10 +283,9 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
         onBlur={flush} onChange={e => setComment(e.target.value)} />
     </label>
     {saveStatus}
-    <button type="button" className="pp-primary" disabled={busy || state === 'saved'}
-      onClick={() => submit(() => onSubmitted(job.jobId, citation?.citationId))}>
-      <span className="pp-tick" aria-hidden="true" />{submitted && state !== 'saved' ? '수정 저장' : '평가 완료'}
-    </button>
+    {nextModel && <button type="button" className="pp-primary" disabled={busy} onClick={nextModel.open}>
+      {nextModel.name} 평가하기<AppIcon name="arrow-right" size={17} />
+    </button>}
     {memoHint && <small role="status">{memoHint}</small>}
   </footer>;
   return <>
@@ -388,34 +388,34 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   const back = view.from === 'requests' ? '내 의뢰' : 'AI 검색';
   const [active, setActive] = useState(view.resultId);
   const [opened, setOpened] = useState([view.resultId]);
-  const [summary, setSummary] = useState(!!view.showResults);
+  const [screen, setScreen] = useState<'initial' | 'summary' | 'review'>(view.showResults ? 'summary' : 'initial');
+  const summary = screen === 'summary';
   const [target, setTarget] = useState<string>();
-  const [submitted, setSubmitted] = useState(() => new Set(view.jobs?.filter(job => job.evaluated).map(job => job.jobId)));
-  // Include undelivered jobs in the completion check, even though they have no model button yet.
-  const complete = (ids: Set<string>) => view.from === 'requests' && !!view.jobs?.every(job => ids.has(job.jobId));
+  const [submitted, setSubmitted] = useState(!!view.jobs?.every(job => job.evaluated));
   const title = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (summary) title.current?.focus({ preventScroll: true });
   }, [summary]);
-  const [states, setStates] = useState<Record<string, { state: ReviewState; scored: boolean }>>({});
-  const change = useCallback((id: string, state: ReviewState, scored: boolean) => {
-    setStates(prev => prev[id]?.state === state && prev[id].scored === scored ? prev : { ...prev, [id]: { state, scored } });
+  const [states, setStates] = useState<Record<string, { state: ReviewState; scored: boolean; citationId?: string }>>({});
+  const change = useCallback((id: string, state: ReviewState, scored: boolean, citationId?: string) => {
+    setStates(prev => prev[id]?.state === state && prev[id].scored === scored && prev[id].citationId === citationId
+      ? prev : { ...prev, [id]: { state, scored, citationId } });
   }, []);
   const jobs = (view.jobs ?? [{ ...view.job, resultId: view.resultId }]).filter((job): job is Published => !!job.resultId);
   // One private memo for the request, including scores saved in models we haven't reopened.
   const memoInput = useRef<HTMLTextAreaElement>(null);
   const [memoRevision, setMemoRevision] = useState(0);
   const waiting = view.jobs?.filter(job => !job.resultId) ?? [];
-  const started = jobs.some(job => submitted.has(job.jobId) || states[job.jobId]?.scored);
-  const memoPath = !summary && view.from === 'requests' && !waiting.length && started
+  const memoPath = !summary && view.from === 'requests' && !waiting.length
     ? dataPrefix + '/requests/' + view.job.requestId + '/evaluation?memo=1' : '';
   const { data: note, error: memoError } = useData<ReviewMemo>(bureau, memoPath, memoRevision);
-  const pending = jobs.filter(job => !submitted.has(job.jobId));
-  const unscored = pending.filter(job => !(states[job.jobId]?.scored ?? note?.scoredDrafts.includes(job.jobId)));
-  const memo = !unscored.length && note;
-  const names = (list: Job[]) => list.map(job => modelText(job.model)).join(', ');
-  const memoHint = waiting.length ? names(waiting) + ' 검색 결과를 기다리고 있습니다. 모든 모델의 문헌에 점수를 입력하면 전체 메모가 열립니다.'
-    : note && unscored.length ? names(unscored) + ' 문헌까지 점수를 입력하면 전체 메모가 열립니다.' : undefined;
+  const unscored = jobs.filter(job => !submitted && !job.evaluated &&
+    !(states[job.jobId]?.scored ?? note?.scoredDrafts.includes(job.jobId)));
+  const ready = !!note && !unscored.length;
+  const reviewing = ready && (submitted || screen === 'review');
+  const next = unscored.find(job => job.resultId !== active);
+  const memoHint = waiting.length ? waiting.map(job => modelText(job.model)).join(', ') + ' 검색 결과를 기다리고 있습니다.'
+    : view.from === 'jobs' ? '내 의뢰에서 모든 모델의 평가를 함께 제출할 수 있습니다.' : undefined;
   function jumpToMemo() {
     memoInput.current?.focus({ preventScroll: true });
     memoInput.current?.scrollIntoView({ block: 'center' });
@@ -423,14 +423,21 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   async function showResults(citationId?: string) {
     if ((await flushEvaluations())?.includes(false)) return;
     setTarget(citationId);
-    setSummary(true);
+    setScreen('summary');
     window.scrollTo(0, 0);
   }
-  async function onSubmitted(jobId: string, citationId?: string) {
-    const ids = new Set(submitted).add(jobId);
-    change(jobId, 'saved', true);
-    setSubmitted(ids);
-    if (complete(ids)) await showResults(citationId);
+  // Open once after the final autosave. A document reopened from the preview stays editable.
+  const autoReview = screen === 'initial' && ready && !submitted && !!states[active]?.scored && !busy &&
+    !Object.values(states).some(item => item.state === 'saving' || item.state === 'error');
+  const reviewReady = useEffectEvent(() => showResults(states[active]?.citationId));
+  useEffect(() => {
+    if (!autoReview) return;
+    const frame = requestAnimationFrame(() => void reviewReady());
+    return () => cancelAnimationFrame(frame);
+  }, [autoReview]);
+  function onSubmitted() {
+    setSubmitted(true);
+    setStates({});
   }
   async function openDocument(id = active, citationId = target) {
     if ((await flushEvaluations())?.includes(false)) return;
@@ -438,7 +445,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     setActive(id);
     setOpened([id]);
     setMemoRevision(n => n + 1);
-    setSummary(false);
+    setScreen('review');
     window.scrollTo(0, 0);
     title.current?.focus({ preventScroll: true });
   }
@@ -448,17 +455,23 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     if (!opened.includes(id)) setOpened([...opened, id]);
     setActive(id);
   }
+  function modelStatus(job: Published, current: boolean) {
+    const state = states[job.jobId]?.state ?? (!submitted && job.draftAt != null ? 'draft' : undefined);
+    if (state === 'error') return <small data-state="error">저장 실패</small>;
+    if (state === 'saving') return !current && <small data-state="draft">저장 중</small>;
+    if (state === 'saved' || (state !== 'draft' && (submitted || job.evaluated)))
+      return <small><span className="pp-tick" aria-hidden="true" />평가 완료</small>;
+    if (note && !unscored.includes(job))
+      return <small><span className="pp-tick" aria-hidden="true" />점수 입력 완료</small>;
+    return state === 'draft' && !current && <small data-state="draft">임시 저장</small>;
+  }
   const models = jobs.length > 1 && <nav className="pp-reader-tabs pp-reader-models" aria-label="AI 모델">
     {jobs.map(job => {
-      const state = states[job.jobId]?.state ?? (job.draftAt != null ? 'draft' : undefined);
       const current = active === job.resultId;
       return <button type="button" key={job.resultId} aria-pressed={current}
         disabled={busy} onClick={() => switchModel(job.resultId)}>
         {modelText(job.model)}
-        {state === 'error' ? <small data-state="error">저장 실패</small>
-          : state === 'draft' || state === 'saving'
-            ? !current && <small data-state="draft">{state === 'saving' ? '저장 중' : '임시 저장'}</small>
-            : (state === 'saved' || job.evaluated) && <small><span className="pp-tick" aria-hidden="true" />평가 완료</small>}
+        {modelStatus(job, current)}
       </button>;
     })}
   </nav>;
@@ -471,20 +484,21 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
           <AppIcon name="arrow-left" size={17} />문헌 평가 보기
         </button>}
       </div>
-      {summary ? <EvaluationResults requestId={view.job.requestId} openDocument={openDocument} /> : models}
+      {summary ? <EvaluationResults requestId={view.job.requestId} openDocument={openDocument} onSubmitted={onSubmitted} /> : models}
       {/* Keep each visited report and its save queue mounted when switching models. */}
       {!summary && jobs.filter(job => opened.includes(job.resultId)).map(job =>
         <div className="pp-reader-session" key={job.resultId} hidden={active !== job.resultId}>
-          <ModelPanel job={job} go={go} change={change} onSubmitted={onSubmitted}
-            jumpToMemo={memo ? jumpToMemo : undefined} memoHint={memoHint}
-            showResults={complete(submitted) ? showResults : undefined} initialCitationId={opened[0] === job.resultId ? target : undefined}
+          <ModelPanel job={job} go={go} change={change}
+            nextModel={next ? { name: modelText(next.model), open: () => switchModel(next.resultId) } : undefined}
+            jumpToMemo={reviewing ? jumpToMemo : undefined} memoHint={memoHint}
+            showResults={reviewing ? showResults : undefined} initialCitationId={opened[0] === job.resultId ? target : undefined}
             entry={active !== job.resultId ? 'hidden' : opened.length === 1 ? 'initial' : 'switch'} />
         </div>)}
-      {memo && <div className="pp-eval-summary">
-        <OverallMemo path={memoPath} data={memo} input={memoInput} pending={names(pending)} />
+      {reviewing && note && <div className="pp-eval-summary">
+        <OverallMemo path={memoPath} data={note} input={memoInput} />
       </div>}
       {!!memoError && <div className="pp-eval-summary">
-        <div className="pp-hint pp-alert" role="alert">전체 메모를 불러오지 못했습니다. {problem(memoError)}
+        <div className="pp-hint pp-alert" role="alert">평가 진행 상황을 불러오지 못했습니다. {problem(memoError)}
           <button type="button" onClick={() => setMemoRevision(n => n + 1)}>다시 시도</button>
         </div>
       </div>}

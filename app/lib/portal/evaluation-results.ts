@@ -1,24 +1,87 @@
-import { conflict, id, required, value } from './common';
-import { requestMemoLimit, type EvaluatedDocument, type EvaluationResults, type RequestMemo, type ReviewMemo } from './request-evaluation';
+import { conflict, id, iso, object, required, value } from './common';
+import { requestMemoLimit, type EvaluatedDocument, type EvaluationPreview, type EvaluationResults,
+  type RequestMemo, type ReviewMemo } from './request-evaluation';
+import { publishEvaluation } from './results';
 import { notFound, type Ctx } from './store';
 
 type Row = Omit<EvaluatedDocument, 'citationId' | 'cited'> & {
   jobId:string; model:string; hasDraft:number; citationId:string|null; cited:number|null;
+  resultVersionId:string; revision:string|null; submitted:number; comment:string;
 };
+
+// Drafts are validated against the immutable delivery when saved. Never fall back to
+// a previously submitted citation decision when a draft explicitly leaves it open.
+async function readModels(c:Ctx, requestId:string, preview:boolean) {
+  const rows = await c.all<Row>(`SELECT j.id AS jobId,j.model,j.result_id AS resultVersionId,
+    e.result_id IS NOT NULL AS submitted,w.revision,w.draft IS NOT NULL AS hasDraft,
+    coalesce(json_extract(w.draft,'$.comment'),'') AS comment,a.id AS citationId,
+    json_extract(a.citation,'$.kind') AS kind,
+    coalesce(nullif(json_extract(a.citation,'$.title'),''),json_extract(a.citation,'$.bibliography'),'') AS title,
+    coalesce(json_extract(a.citation,'$.documentNumber'),'') AS documentNumber,
+    CASE WHEN ? AND w.draft IS NOT NULL THEN json_extract(d.value,'$.score') ELSE t.score END AS score,
+    CASE WHEN ? AND w.draft IS NOT NULL THEN json_extract(d.value,'$.cited') ELSE t.cited END AS cited
+    FROM portal_jobs j LEFT JOIN portal_evaluations e ON e.result_id=j.result_id
+    LEFT JOIN portal_evaluation_work w ON w.result_id=j.result_id
+    LEFT JOIN portal_citations a ON a.result_id=j.result_id
+    LEFT JOIN portal_ratings t ON t.citation_id=a.id AND t.result_id=j.result_id
+    LEFT JOIN json_each(w.draft,'$.ratings') d ON d.key=a.rank-1 AND json_extract(d.value,'$.citationId')=a.id
+    WHERE j.request_id=? ORDER BY j.rowid,a.rank`,Number(preview),Number(preview),requestId);
+  const models: EvaluationPreview['models'] = [];
+  const comments = new Map<string,string>();
+  let current: EvaluationPreview['models'][number] | undefined;
+  for (const {jobId,model,resultVersionId,revision,submitted,hasDraft,comment,citationId,cited,...document} of rows) {
+    if (current?.jobId!==jobId) {
+      current = {jobId,model,resultVersionId,revision,submitted:!!submitted,hasDraft:!!hasDraft,documents:[]};
+      models.push(current);
+      comments.set(jobId,comment);
+    }
+    if (!citationId) continue; // Deliveries with zero citations still need to be finalized.
+    if (preview && document.score===null) throw conflict('모든 모델의 문헌에 점수를 입력한 뒤 평가 결과를 확인해 주세요.');
+    current.documents.push({...document,citationId,cited:cited===null ? null : !!cited});
+  }
+  return {models,comments};
+}
+
+function submitRequest(c:Ctx, requestId:string, owner:string) {
+  return c.once(async () => {
+    const versions = c.body.versions;
+    const {models,comments} = await readModels(c,requestId,true);
+    required(Array.isArray(versions) && versions.length===models.length,'모든 모델의 평가 결과를 확인해 주세요.');
+    const updated = iso();
+    const statements = models.flatMap(({jobId,resultVersionId,revision,submitted,hasDraft,documents},index) => {
+      const expected = object(versions[index]);
+      if (expected.resultVersionId!==resultVersionId || expected.revision!==revision)
+        throw conflict('다른 창에서 평가를 저장했거나 납품본이 변경되었습니다. 결과를 다시 열어 주세요.');
+      // Recheck the preview inside the same D1 batch as every write, including unchanged models.
+      const guard = c.sql(`INSERT INTO portal_guard(ok) SELECT 0 WHERE NOT EXISTS (
+        SELECT 1 FROM portal_jobs j LEFT JOIN portal_evaluation_work w ON w.result_id=j.result_id
+        WHERE j.id=? AND j.result_id=? AND j.state='delivered' AND w.revision IS ?
+      )`,jobId,resultVersionId,revision);
+      if (submitted && !hasDraft) return [guard];
+      return [guard,
+        c.sql(`INSERT INTO portal_evaluation_work (result_id,revision,draft,memos) VALUES(?,?,NULL,'{}')
+          ON CONFLICT(result_id) DO UPDATE SET revision=excluded.revision,draft=NULL`,resultVersionId,id()),
+        ...publishEvaluation(c,resultVersionId,owner,updated,comments.get(jobId) ?? '',documents),
+      ];
+    });
+    return {statements,response:{updated}};
+  });
+}
 
 export async function evaluationResults(c:Ctx, requestId:string) {
   c.allow(c.actor.via==='session');
   const memoOnly = c.query.get('memo')==='1';
-  // The owner can take private notes before submitting. The results table still requires every submission.
-  const request = await c.first<{ready:number;delivered:number}>(`SELECT count(j.id)=count(e.result_id) AS ready,
+  const preview = c.method==='GET' && c.query.get('preview')==='1';
+  const request = await c.first<{owner:string;ready:number;delivered:number}>(`SELECT r.owner,count(j.id)=count(e.result_id) AS ready,
     count(j.id)=count(j.result_id) AS delivered
     FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id
     LEFT JOIN portal_evaluations e ON e.result_id=j.result_id
     WHERE r.id=? AND r.bureau=? AND r.cancelled IS NULL AND (r.owner=? OR ?)
     GROUP BY r.id`, requestId,c.bureau,c.actor.id,Number(c.demo));
   if (!request) throw notFound();
-  if (memoOnly && !request.delivered) throw conflict('모든 AI 모델의 검색 결과가 도착하면 전체 메모를 작성할 수 있습니다.');
-  if (!memoOnly && !request.ready) throw conflict('모든 AI 모델의 평가를 완료하면 결과를 볼 수 있습니다.');
+  if (!request.delivered) throw conflict('모든 AI 모델의 검색 결과가 도착하면 평가를 완료할 수 있습니다.');
+  if (c.method==='POST') return submitRequest(c,requestId,request.owner);
+  if (!memoOnly && !preview && !request.ready) throw conflict('모든 AI 모델의 평가를 완료하면 결과를 볼 수 있습니다.');
 
   if (c.method==='PUT') {
     const {revision:previous} = c.body;
@@ -54,26 +117,7 @@ export async function evaluationResults(c:Ctx, requestId:string) {
     return {...note,scoredDrafts:scored.map(job=>job.id)} satisfies ReviewMemo;
   }
 
-  // Fetch just the five result columns. A model with no documents still has a row.
-  const [rows, note] = await Promise.all([
-    c.all<Row>(`SELECT j.id AS jobId,j.model,w.draft IS NOT NULL AS hasDraft,a.id AS citationId,
-      json_extract(a.citation,'$.kind') AS kind,
-      coalesce(nullif(json_extract(a.citation,'$.title'),''),json_extract(a.citation,'$.bibliography'),'') AS title,
-      coalesce(json_extract(a.citation,'$.documentNumber'),'') AS documentNumber,t.score,t.cited
-      FROM portal_jobs j LEFT JOIN portal_evaluation_work w ON w.result_id=j.result_id
-      LEFT JOIN portal_citations a ON a.result_id=j.result_id
-      LEFT JOIN portal_ratings t ON t.citation_id=a.id AND t.result_id=j.result_id
-      WHERE j.request_id=? ORDER BY j.rowid,a.rank`,requestId),
-    readMemo(),
-  ]);
-  const models: EvaluationResults['models'] = [];
-  let current: EvaluationResults['models'][number] | undefined;
-  for (const {jobId,model,hasDraft,citationId,cited,...document} of rows) {
-    if (current?.jobId!==jobId) {
-      current = {jobId,model,hasDraft:!!hasDraft,documents:[]};
-      models.push(current);
-    }
-    if (citationId) current.documents.push({...document,citationId,cited:cited===null ? null : !!cited});
-  }
-  return {models,...note} satisfies EvaluationResults;
+  const [{models},note] = await Promise.all([readModels(c,requestId,preview),readMemo()]);
+  if (preview) return {models,...note} satisfies EvaluationPreview;
+  return {...note,models:models.map(({jobId,model,hasDraft,documents})=>({jobId,model,hasDraft,documents}))} satisfies EvaluationResults;
 }

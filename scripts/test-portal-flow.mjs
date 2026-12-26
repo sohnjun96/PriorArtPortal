@@ -485,6 +485,7 @@ async function checkOptionalReports(pc) {
   const work = evaluation + '?draft=1';
   const results = '/requests/' + first.requestId + '/evaluation';
   const requestMemo = results + '?memo=1';
+  const preview = results + '?preview=1';
   const initialWork = await examiner(work);
   assert.deepEqual(initialWork, { evaluation: null, revision: null, draft: null, memos: {} });
   const overview = '/requests?overview=1&q=' + encodeURIComponent(first.applicationNumber);
@@ -525,6 +526,8 @@ async function checkOptionalReports(pc) {
   await examiner(results, 'GET', undefined, 409);
   await examiner(requestMemo, 'GET', undefined, 409);
   await examiner(requestMemo, 'PUT', { memo: '납품 전', revision: null }, 409);
+  await examiner(preview, 'GET', undefined, 409);
+  await examiner(results, 'POST', { versions: [] }, 409);
   assert.equal((await examiner(overview + '&status=waiting')).items.length, 0);
   assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'reviewing');
   await examiner(work, 'PUT', partial, 409);
@@ -575,6 +578,8 @@ async function checkOptionalReports(pc) {
   const incomplete = await examiner(lastWork, 'PUT', { ...lastForm, revision: null,
     ratings: [lastRatings[0], { ...lastRatings[1], score: null }] });
   assert.deepEqual(await examiner(requestMemo), { memo: '', revision: null, scoredDrafts: [] });
+  await examiner(preview, 'GET', undefined, 409);
+  await examiner(results, 'POST', { versions: [] }, 409);
   const scored = await examiner(lastWork, 'PUT', { ...lastForm, revision: incomplete.revision });
   assert.deepEqual((await examiner(requestMemo)).scoredDrafts, [second.jobId]);
   const draftMemo = '평가 제출 전 작성한 전체 메모';
@@ -588,7 +593,30 @@ async function checkOptionalReports(pc) {
   await examiner(results, 'GET', undefined, 409);
   assert.equal((await examiner(overview)).items[0].evaluationState, 'reviewing');
   assert.equal((await examiner(lastWork)).evaluation, null);
-  await examiner(summaryPath + '/evaluation', 'PUT', { ...lastForm, revision: scored.revision });
+  const pending = await examiner(preview);
+  assert.equal(pending.memo, draftMemo);
+  assert.deepEqual(pending.models.map(model => model.submitted), [true, false]);
+  assert.deepEqual(pending.models[1].documents.map(d => [d.score, d.cited]), [[4,true],[4,true]]);
+  assert.ok(!JSON.stringify(pending).includes('둘째 문헌'));
+  const snapshot = data => ({ versions: data.models.map(({ resultVersionId, revision }) => ({ resultVersionId, revision })) });
+  const submission = snapshot(pending);
+  for (const account of [frontier, other, admin]) {
+    await account(preview, 'GET', undefined, 404);
+    await account(results, 'POST', submission, 404);
+  }
+  await pc(results, 'POST', submission, 403);
+  await examiner(results, 'POST', { versions: submission.versions.slice(1) }, 400);
+  const previousRevision = (await examiner(work)).revision;
+  await examiner(lastWork, 'PUT', { ...lastForm, revision: scored.revision, comment: '두 번째 모델 의견' });
+  await examiner(results, 'POST', submission, 409);
+  assert.equal((await examiner(lastWork)).evaluation, null);
+  const latestSubmission = snapshot(await examiner(preview));
+  const submitKey = randomUUID();
+  const receipt = await examiner(results, 'POST', latestSubmission, success, submitKey);
+  assert.deepEqual(await examiner(results, 'POST', latestSubmission, success, submitKey), receipt);
+  assert.equal((await examiner(work)).revision, previousRevision);
+  assert.equal((await examiner(lastWork)).draft, null);
+  assert.equal((await examiner(lastWork)).evaluation.comment, '두 번째 모델 의견');
   const finished = await examiner(overview + '&status=evaluated');
   assert.equal(finished.counts.reviewing, 0);
   assert.equal(finished.counts.evaluated, 1);
@@ -622,6 +650,23 @@ async function checkOptionalReports(pc) {
   const updatedNote = await examiner(results, 'PUT', { memo: '나'.repeat(4000), revision: savedNote.revision });
   await examiner(results, 'PUT', { memo: '', revision: updatedNote.revision });
   assert.equal((await examiner(results)).memo, '');
+  // Review edits on both models together, without publishing either until the request is confirmed.
+  const changeBoth = { ...complete, revision: previousRevision, ratings: [{ ...ratings[0], score: 1 }, partial.ratings[1]] };
+  await examiner(work, 'PUT', changeBoth);
+  const editLast = { ...lastForm, revision: (await examiner(lastWork)).revision,
+    ratings: [{ ...lastRatings[0], score: 2, cited: null }, lastRatings[1]] };
+  const pendingLast = await examiner(lastWork, 'PUT', editLast);
+  const editing = await examiner(preview);
+  assert.deepEqual(editing.models.map(model => model.documents[0].score), [1,2]);
+  assert.equal(editing.models[1].documents[0].cited, null);
+  assert.deepEqual((await examiner(results)).models.map(model => model.documents[0].score), [3,4]);
+  await examiner(lastWork, 'PUT', { ...editLast, revision: pendingLast.revision, comment: '동시 수정' });
+  await examiner(results, 'POST', snapshot(editing), 409);
+  assert.equal((await examiner(work)).evaluation.ratings[0].score, 3);
+  await examiner(results, 'POST', snapshot(await examiner(preview)));
+  assert.deepEqual((await examiner(results)).models.map(model => model.documents[0].score), [1,2]);
+  assert.equal((await examiner(work)).memos[ratings[1].citationId], '둘째 문헌');
+  console.log('Passed request-wide preview, stale version protection, one-step submission and editing both models.');
   console.log('Passed completed model results, current citation order, overall memo access, isolation, limits and concurrent saves.');
   console.log('Passed review status counts, saved citation identity, partial model submission and completion.');
   console.log('Passed list-only delivery and ratings, structured references, sparse reports, versioned downloads and summary-only delivery.');

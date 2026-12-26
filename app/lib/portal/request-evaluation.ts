@@ -9,6 +9,11 @@ export type ReviewMemo = RequestMemo & { scoredDrafts:string[] };
 export type EvaluationResults = RequestMemo & {
   models:{ jobId:string; model:string; hasDraft:boolean; documents:EvaluatedDocument[] }[];
 };
+export type EvaluationPreview = RequestMemo & {
+  models:(EvaluationResults['models'][number] & {
+    resultVersionId:string; revision:string|null; submitted:boolean;
+  })[];
+};
 export type RatingTotals = { documents:number; cited:number; points:number; ratings:number };
 
 // Count only the current delivery, including documents whose citation decision is still open.

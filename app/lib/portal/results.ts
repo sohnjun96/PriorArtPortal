@@ -114,6 +114,24 @@ async function readEvaluation(c:Ctx, resultId:string, includeDraft:boolean) {
     memos:input ? JSON.parse(input.memos) : {}};
 }
 
+// Both request-wide submissions and older single-result clients publish the same records.
+export function publishEvaluation(c:Ctx, resultId:string, owner:string, updated:string, comment:string,
+  ratings:{citationId:string;score:number|null;cited:boolean|null}[]) {
+  return [
+    c.sql(`INSERT INTO portal_evaluations (result_id,owner,comment,updated)
+      VALUES(?,?,?,?)
+      ON CONFLICT(result_id) DO UPDATE SET comment=excluded.comment,updated=excluded.updated`,
+      resultId,owner,comment,updated),
+    // Keep the batch size per model constant even for requests with many citations.
+    c.sql(`INSERT INTO portal_ratings (citation_id,result_id,score,cited)
+      SELECT json_extract(r.value,'$.citationId'),?,json_extract(r.value,'$.score'),json_extract(r.value,'$.cited')
+      FROM json_each(?) r WHERE true
+      ON CONFLICT(citation_id) DO UPDATE SET score=excluded.score,cited=excluded.cited`,
+      resultId,JSON.stringify(ratings.map(({citationId,score,cited})=>({citationId,score,cited})))),
+    c.event(resultId),
+  ];
+}
+
 async function evaluation(c:Ctx, row:JobRow, resultId:string) {
   const draft = c.query.get('draft')==='1';
   required(!c.query.has('draft') || draft,'임시 저장 여부를 확인해 주세요.');
@@ -164,15 +182,7 @@ async function evaluation(c:Ctx, row:JobRow, resultId:string) {
       row.id,resultId,resultId,...(legacy ? [] : [previous ?? null]),Number(legacy)),c.guard(),
   ];
   const updated = iso();
-  if (!draft) statements.push(
-    c.sql(`INSERT INTO portal_evaluations (result_id,owner,comment,updated)
-      VALUES(?,?,?,?)
-      ON CONFLICT(result_id) DO UPDATE SET comment=excluded.comment,updated=excluded.updated`,
-      resultId,row.owner,comment,updated),
-    ...ratings.map(r=>c.sql(`INSERT INTO portal_ratings VALUES(?,?,?,?)
-      ON CONFLICT(citation_id) DO UPDATE SET score=excluded.score,cited=excluded.cited`,r.citationId,resultId,r.score,r.cited==null ? null : Number(r.cited))),
-    c.event(resultId),
-  );
+  if (!draft) statements.push(...publishEvaluation(c,resultId,row.owner,updated,comment,ratings));
   await c.commit(statements,'다른 창에서 평가를 저장했거나 납품본이 변경되었습니다. 입력 내용을 복사한 뒤 결과를 다시 열어 주세요.');
   return {resultVersionId:resultId,updated,revision,hasDraft};
 }

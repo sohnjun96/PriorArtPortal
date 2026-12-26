@@ -1,13 +1,13 @@
-import { useRef, useState, type Ref } from 'react';
+import { useRef, useState, type ReactNode, type Ref } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { requestMemoLimit, type EvaluationResults as Results, type RequestMemo } from '@/app/lib/portal/request-evaluation';
+import { requestMemoLimit, type EvaluationPreview, type RequestMemo } from '@/app/lib/portal/request-evaluation';
 import { call, Data, modelText, usePortal } from './common';
 import { useEvaluationSave, SaveStatus } from './evaluation-autosave';
 
 type OpenDocument = (jobId: string, citationId?: string) => void;
 
-export function OverallMemo({ path, data, input, pending }: {
-  path: string; data: RequestMemo; input?: Ref<HTMLTextAreaElement>; pending?: string;
+export function OverallMemo({ path, data, input, children }: {
+  path: string; data: RequestMemo; input?: Ref<HTMLTextAreaElement>; children?: ReactNode;
 }) {
   const { bureau, busy } = usePortal();
   const [memo, setMemo] = useState(data.memo);
@@ -31,21 +31,18 @@ export function OverallMemo({ path, data, input, pending }: {
         setMemo(event.target.value);
         save({ memo: event.target.value });
       }} />
-    {pending && <p role="status">
-      {pending}에서 ‘평가 완료’를 누르면 전체 평가 결과를 볼 수 있습니다.
-    </p>}
+    {children}
   </section>;
 }
 
 function ResultsTable({ models, openDocument }: {
-  models: Results['models']; openDocument: OpenDocument;
+  models: EvaluationPreview['models']; openDocument: OpenDocument;
 }) {
   const { busy } = usePortal();
   const documents = models.flatMap(model => model.documents);
   const scores = documents.map(doc => doc.score).filter(score => score != null);
   const average = scores.length ? (scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(2) : null;
   const cited = documents.filter(doc => doc.cited).length;
-  const drafts = models.filter(model => model.hasDraft).map(model => modelText(model.model));
   return <section className="pp-eval-results" aria-labelledby="pp-eval-title">
     <header>
       <h2 id="pp-eval-title"><AppIcon name="clipboard-list" size={21} />선행기술 평가 결과</h2>
@@ -55,9 +52,6 @@ function ResultsTable({ models, openDocument }: {
         <span>인용 <strong>{cited}건</strong></span>
       </div>
     </header>
-    {drafts.length > 0 && <p className="pp-eval-pending" role="status">
-      {drafts.join(', ')} 평가에 임시 저장된 수정 내용이 있습니다. 문헌 평가에서 ‘수정 저장’을 누르면 결과에 반영됩니다.
-    </p>}
     <div className="pp-eval-documents" role="region" aria-label="선행기술 평가 결과 표" tabIndex={0}>
       <table>
         <caption className="ui-sr-only">모델별 선행기술 평가 결과</caption>
@@ -95,12 +89,46 @@ function ResultsTable({ models, openDocument }: {
   </section>;
 }
 
-export default function EvaluationResults({ requestId, openDocument }: { requestId: string; openDocument: OpenDocument }) {
+function ConfirmEvaluation({ path, models, onSubmitted }: {
+  path: string; models: EvaluationPreview['models']; onSubmitted: () => void;
+}) {
+  const { bureau, busy, run, flushEvaluations } = usePortal();
+  const [confirmed, setConfirmed] = useState(false);
+  const [key] = useState(() => crypto.randomUUID());
+  const editing = models.every(model => model.submitted);
+  if (confirmed || (editing && !models.some(model => model.hasDraft))) {
+    return <div className="pp-eval-complete" role="status">
+      <span className="pp-tick" aria-hidden="true" />평가 완료
+    </div>;
+  }
+  function finish() {
+    run(async () => {
+      if ((await flushEvaluations())?.includes(false)) throw new Error('전체 메모를 저장한 뒤 다시 시도해 주세요.');
+      const versions = models.map(({ resultVersionId, revision }) => ({ resultVersionId, revision }));
+      await call(bureau, path, 'POST', { versions }, key);
+      setConfirmed(true);
+      onSubmitted();
+    }, editing ? '평가를 수정했습니다.' : '모든 모델의 평가를 완료했습니다.');
+  }
+  return <footer className="pp-eval-confirm">
+    <p>{editing ? '수정한 내용을 확인해 주세요.' : '모든 모델의 평가를 한 번에 제출합니다.'}
+      {models.some(model => model.documents.length > 0) && ' 선행기술 명을 누르면 평가를 수정할 수 있습니다.'}</p>
+    <button type="button" className="pp-primary" disabled={busy} onClick={finish}>
+      <span className="pp-tick" aria-hidden="true" />{editing ? '수정 저장' : '평가 완료'}
+    </button>
+  </footer>;
+}
+
+export default function EvaluationResults({ requestId, openDocument, onSubmitted }: {
+  requestId: string; openDocument: OpenDocument; onSubmitted: () => void;
+}) {
   const { dataPrefix } = usePortal();
   const path = dataPrefix + '/requests/' + requestId + '/evaluation';
   return <div className="pp-eval-summary">
-    <Data<Results> path={path}>{data => <>
-      <OverallMemo path={path} data={data} />
+    <Data<EvaluationPreview> path={path + '?preview=1'}>{data => <>
+      <OverallMemo path={path + '?memo=1'} data={data}>
+        <ConfirmEvaluation path={path} models={data.models} onSubmitted={onSubmitted} />
+      </OverallMemo>
       <ResultsTable models={data.models} openDocument={openDocument} />
     </>}</Data>
   </div>;
