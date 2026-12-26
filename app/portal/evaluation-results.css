@@ -16,7 +16,6 @@
 .pp .pp-eval-counts span + span { margin-left: 14px; padding-left: 14px; border-left: 1px solid var(--pp-line); }
 .pp .pp-eval-counts strong { margin-left: 4px; color: var(--pp-text); font-size: 16px; font-variant-numeric: tabular-nums; }
 
-.pp .pp-eval-jump svg { transform: rotate(90deg); }
 .pp .pp-eval-confirm, .pp .pp-eval-complete {
   display: flex; align-items: center; gap: 12px; margin-top: 14px;
 }

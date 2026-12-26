@@ -4,6 +4,10 @@ export type EvaluatedDocument = {
   citationId:string; kind:'patent'|'npl'; title:string; documentNumber:string;
   score:number|null; cited:boolean|null;
 };
+export function isRated({score,cited}:Pick<EvaluatedDocument,'score'|'cited'>) {
+  return score !== null && cited !== null;
+}
+export type EvaluationProgress = { completedJobIds:string[] };
 export type RequestMemo = { memo:string; revision:string|null };
 export type ReviewMemo = RequestMemo & { scoredDrafts:string[] };
 export type EvaluationResults = RequestMemo & {

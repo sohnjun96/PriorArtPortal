@@ -57,10 +57,10 @@ function openResult(go: Go, item: RequestRow, job: Job, showResults = false) {
 }
 
 function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; showDetails: () => void }) {
-  const unfinished = item.jobs.filter(job => job.resultId && !job.evaluated);
+  const unfinished = item.jobs.filter(job => job.resultId && (!job.evaluated || job.draftAt != null));
   const next = unfinished.sort((a, b) => (b.draftAt ?? -1) - (a.draftAt ?? -1))[0]
     ?? item.jobs.find(job => job.resultId);
-  const open = next ? () => openResult(go, item, next, item.evaluationState === 'complete') : showDetails;
+  const open = next ? () => openResult(go, item, next, item.evaluationState === 'complete' && !unfinished.length) : showDetails;
   const state = item.evaluationState === 'reviewing' ? 'reviewing' : next && !next.evaluated ? 'waiting'
     : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'in_progress' : item.state;
   return <CaseRow item={item} state={state} open={open} details={showDetails} />;

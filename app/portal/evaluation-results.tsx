@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type Ref } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { requestMemoLimit, type EvaluationPreview, type RequestMemo } from '@/app/lib/portal/request-evaluation';
 import { call, Data, modelText, usePortal } from './common';
@@ -6,8 +6,8 @@ import { useEvaluationSave, SaveStatus } from './evaluation-autosave';
 
 type OpenDocument = (jobId: string, citationId?: string) => void;
 
-export function OverallMemo({ path, data, input, children }: {
-  path: string; data: RequestMemo; input?: Ref<HTMLTextAreaElement>; children?: ReactNode;
+function OverallMemo({ path, data, children }: {
+  path: string; data: RequestMemo; children?: ReactNode;
 }) {
   const { bureau, busy } = usePortal();
   const [memo, setMemo] = useState(data.memo);
@@ -25,7 +25,7 @@ export function OverallMemo({ path, data, input, children }: {
       <label htmlFor="pp-request-memo">전체 메모 <small>(선택)</small></label>
       <SaveStatus state={state} error={error} flush={flush} />
     </div>
-    <textarea ref={input} id="pp-request-memo" rows={3} maxLength={requestMemoLimit} value={memo} disabled={busy}
+    <textarea id="pp-request-memo" rows={3} maxLength={requestMemoLimit} value={memo} disabled={busy}
       placeholder="이 의뢰에 대한 메모를 남겨 주세요. 나만 볼 수 있습니다."
       onBlur={flush} onChange={event => {
         setMemo(event.target.value);
@@ -79,7 +79,7 @@ function ResultsTable({ models, openDocument }: {
               </span></td>
               <td><span className="pp-eval-cited" data-cited={doc.cited}>
                 {doc.cited && <span className="pp-tick" aria-hidden="true" />}
-                {doc.cited == null ? '미확정' : doc.cited ? '인용' : '미인용'}
+                {doc.cited == null ? '미선택' : doc.cited ? '인용' : '미인용'}
               </span></td>
             </tr>;
           })}
@@ -126,10 +126,10 @@ export default function EvaluationResults({ requestId, openDocument, onSubmitted
   const path = dataPrefix + '/requests/' + requestId + '/evaluation';
   return <div className="pp-eval-summary">
     <Data<EvaluationPreview> path={path + '?preview=1'}>{data => <>
+      <ResultsTable models={data.models} openDocument={openDocument} />
       <OverallMemo path={path + '?memo=1'} data={data}>
         <ConfirmEvaluation path={path} models={data.models} onSubmitted={onSubmitted} />
       </OverallMemo>
-      <ResultsTable models={data.models} openDocument={openDocument} />
     </>}</Data>
   </div>;
 }

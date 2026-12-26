@@ -1,5 +1,5 @@
 import { conflict, id, iso, object, required, value } from './common';
-import { requestMemoLimit, type EvaluatedDocument, type EvaluationPreview, type EvaluationResults,
+import { isRated, ratingJoins, requestMemoLimit, type EvaluatedDocument, type EvaluationPreview, type EvaluationProgress, type EvaluationResults,
   type RequestMemo, type ReviewMemo } from './request-evaluation';
 import { publishEvaluation } from './results';
 import { notFound, type Ctx } from './store';
@@ -36,16 +36,34 @@ async function readModels(c:Ctx, requestId:string, preview:boolean) {
       comments.set(jobId,comment);
     }
     if (!citationId) continue; // Deliveries with zero citations still need to be finalized.
-    if (preview && document.score===null) throw conflict('모든 모델의 문헌에 점수를 입력한 뒤 평가 결과를 확인해 주세요.');
     current.documents.push({...document,citationId,cited:cited===null ? null : !!cited});
   }
   return {models,comments};
+}
+
+// On resume, check unopened models without loading their titles, comments or feedback.
+// Each draft has one rating per document. Published scores cannot be null, but older citations can be undecided.
+function completedJobs(c:Ctx, requestId:string) {
+  return c.all<{id:string;scoredDraft:number}>(`SELECT j.id, (w.draft IS NOT NULL OR count(a.id)=0) AS scoredDraft
+    FROM portal_jobs j LEFT JOIN portal_evaluation_work w ON w.result_id=j.result_id
+    ${ratingJoins}
+    WHERE j.request_id=? GROUP BY j.id
+    HAVING CASE WHEN w.draft IS NULL THEN count(t.cited)=count(a.id)
+      ELSE NOT EXISTS (SELECT 1 FROM json_each(w.draft,'$.ratings') r
+        WHERE json_extract(r.value,'$.score') IS NULL OR json_extract(r.value,'$.cited') IS NULL)
+    END ORDER BY j.rowid`,requestId);
+}
+
+function requireComplete(models:EvaluationPreview['models']) {
+  if (models.some(model => !model.documents.every(isRated)))
+    throw conflict('모든 문헌의 품질 점수와 인용 여부를 선택해 주세요.');
 }
 
 function submitRequest(c:Ctx, requestId:string, owner:string) {
   return c.once(async () => {
     const versions = c.body.versions;
     const {models,comments} = await readModels(c,requestId,true);
+    requireComplete(models);
     required(Array.isArray(versions) && versions.length===models.length,'모든 모델의 평가 결과를 확인해 주세요.');
     const updated = iso();
     const statements = models.flatMap(({jobId,resultVersionId,revision,submitted,hasDraft,documents},index) => {
@@ -81,6 +99,10 @@ export async function evaluationResults(c:Ctx, requestId:string) {
   if (!request) throw notFound();
   if (!request.delivered) throw conflict('모든 AI 모델의 검색 결과가 도착하면 평가를 완료할 수 있습니다.');
   if (c.method==='POST') return submitRequest(c,requestId,request.owner);
+  if (c.method==='GET' && c.query.get('progress')==='1') {
+    const jobs = await completedJobs(c,requestId);
+    return {completedJobIds:jobs.map(job=>job.id)} satisfies EvaluationProgress;
+  }
   if (!memoOnly && !preview && !request.ready) throw conflict('모든 AI 모델의 평가를 완료하면 결과를 볼 수 있습니다.');
 
   if (c.method==='PUT') {
@@ -103,21 +125,14 @@ export async function evaluationResults(c:Ctx, requestId:string) {
     'SELECT revision,memo FROM portal_request_memos WHERE request_id=? AND owner=?',requestId,c.actor.id,
   ) ?? {memo:'',revision:null};
   if (memoOnly) {
-    // On resume only the active model is loaded. Drafts always contain one rating per current citation.
-    const [note, scored] = await Promise.all([
-      readMemo(),
-      c.all<{id:string}>(`SELECT j.id FROM portal_jobs j
-        LEFT JOIN portal_evaluation_work w ON w.result_id=j.result_id
-        WHERE j.request_id=? AND (
-          (w.draft IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM json_each(w.draft,'$.ratings') t WHERE json_extract(t.value,'$.score') IS NULL
-          )) OR NOT EXISTS (SELECT 1 FROM portal_citations a WHERE a.result_id=j.result_id)
-        )`,requestId),
-    ]);
-    return {...note,scoredDrafts:scored.map(job=>job.id)} satisfies ReviewMemo;
+    const [note,jobs] = await Promise.all([readMemo(),completedJobs(c,requestId)]);
+    return {...note,scoredDrafts:jobs.filter(job=>job.scoredDraft).map(job=>job.id)} satisfies ReviewMemo;
   }
-
   const [{models},note] = await Promise.all([readModels(c,requestId,preview),readMemo()]);
-  if (preview) return {models,...note} satisfies EvaluationPreview;
+  if (preview) {
+    // Older submissions with undecided citations remain readable until the examiner edits them.
+    if (models.some(model => !model.submitted || model.hasDraft)) requireComplete(models);
+    return {models,...note} satisfies EvaluationPreview;
+  }
   return {...note,models:models.map(({jobId,model,hasDraft,documents})=>({jobId,model,hasDraft,documents}))} satisfies EvaluationResults;
 }
