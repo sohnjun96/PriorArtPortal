@@ -1,5 +1,5 @@
 import { modelText } from './common';
-import type { NoticeCounts } from '@/app/lib/portal/notice-stats';
+import type { NoticeCounts, NoticeReason } from '@/app/lib/portal/notice-stats';
 
 type ApplicationCounts = { applications: number; deliveredApplications: number; evaluatedApplications: number };
 export type Progress = ApplicationCounts & {
@@ -47,6 +47,17 @@ const performance = (row: Count & { utilized: number }, evaluated: number) => [
 
 export const unknownBasis = (r:NoticeCounts) => r.full - r.directGrant - r.noInventive - r.fullMatch;
 export const classified = (r?: NoticeCounts) => r ? r.full + r.partial + r.none : 0;
+export const noticeLabels = {
+  started: '착수', classified: '판정', full: '전부활용', partial: '일부활용', none: '미활용', unresolved: '미판정',
+  directGrant: '착수등록', noInventive: '진보성 미통지', fullMatch: '진보성 통지', basis: '구분 미확인',
+  novelty: '신규성 부정', primaryMatch: '주인용발명',
+} satisfies Record<NoticeReason, string>;
+
+export function noticeCount(r: NoticeCounts | undefined, reason: NoticeReason) {
+  if (!r) return 0;
+  if (reason === 'classified') return classified(r);
+  return reason === 'basis' ? unknownBasis(r) : r[reason];
+}
 
 function noticeTable(stats: Stats['noticeStats'], compact: boolean): Table {
   const counts = (r: NoticeCounts) => {
@@ -83,7 +94,7 @@ export function scoreTotals(models: Stats['models']) {
 }
 
 type Performance = ApplicationCounts & Count & { notice?: NoticeCounts };
-export type PerformanceRow = Performance & { name: string; bureau?: string; modelGroup?: ModelGroup };
+export type PerformanceRow = Performance & { name: string; model?: string; bureau?: string; modelGroup?: ModelGroup };
 export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') ? '데모' : bureau;
 export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 앞 4자리' };
 export type Breakdown = keyof typeof breakdownLabels;

@@ -239,6 +239,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       </Empty></div>
       : detailed ? <Details stats={data} all={showAll} active={active} filter={filter} batch={batch}
           openModels={group => setView({ group, parent: filters })} />
-      : <Charts stats={data} all={showAll} busy={busy} controls={{ view: chart, changeView: setChart, openBureau }} />}
+      : <Charts stats={data} all={showAll} filter={filter} busy={busy} controls={{ view: chart, changeView: setChart, openBureau }} />}
   </div>;
 }

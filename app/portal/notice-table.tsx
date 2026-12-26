@@ -1,24 +1,48 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { NoticeCases } from '@/app/lib/portal/notice-stats';
-import { call, Data, modelText, numberText, usePortal } from './common';
+import type { NoticeCases, NoticeReason } from '@/app/lib/portal/notice-stats';
+import { call, modelText, numberText, problem, useData, usePortal } from './common';
 import { detailPages, Pager } from './pager';
-import { classified, percent, unknownBasis, type Row, type Stats, type Table } from './statistics-report';
+import { bureauLabel, classified, noticeLabels, percent, unknownBasis, type Row, type Stats, type Table } from './statistics-report';
 import { NoticeEvidence } from './utilization';
 
-const grades = {full:'전부활용',partial:'일부활용',none:'미활용',unresolved:'미판정'};
-type Grade = keyof typeof grades;
+const grades = ['full','partial','none','unresolved'] as const;
+type Grade = typeof grades[number];
 type Selection = {model:string; reason:Grade|'basis'; total:number};
 
+function caseLabel(category: NoticeCases['items'][number]['category'], reason: NoticeReason) {
+  const mixed = reason === 'started' || reason === 'classified' || reason === 'novelty' || reason === 'primaryMatch';
+  const full = category !== 'partial' && category !== 'none' && category !== 'unresolved';
+  return (mixed && full ? '전부활용 · ' : '') + noticeLabels[category];
+}
+
 function Cases({selection,filter,close}:{selection:Selection;filter:string;close:()=>void}) {
-  const {bureau,busy,run,refresh}=usePortal();
-  const [page,setPage]=useState(1);
-  const [checking,setChecking]=useState<string>();
-  const [evidence,setEvidence]=useState<string>();
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{
     heading.current?.focus({preventScroll:true});
     heading.current?.scrollIntoView({block:'nearest'});
   },[]);
+  const label=selection.reason==='basis' ? '전부활용 세부 구분 미확인'
+    : selection.reason==='unresolved' ? '미판정 사유' : noticeLabels[selection.reason]+' 판정 근거';
+  const model = selection.model || new URLSearchParams(filter).get('model');
+  return <section className="pp-notice-cases" aria-label={label}>
+    <div className="pp-head">
+      <h3 ref={heading} tabIndex={-1}>{model ? modelText(model) : 'AI 전체'} · {label}</h3>
+      <button type="button" className="pp-small" onClick={close}>닫기</button>
+    </div>
+    <NoticeCaseList {...selection} filter={filter} inspect />
+  </section>;
+}
+
+export function NoticeCaseList({reason,model,total,filter,inspect=false}:{
+  reason:NoticeReason; model?:string; total:number; filter:string; inspect?:boolean;
+}) {
+  const {bureau,busy,run,refresh,revision}=usePortal();
+  const [page,setPage]=useState(1);
+  const [retry,setRetry]=useState(0);
+  const [checking,setChecking]=useState<string>();
+  const [evidence,setEvidence]=useState<string>();
+  const list=useRef<HTMLDivElement>(null);
+  const manual=inspect && reason==='basis';
   function checkBasis(item:NoticeCases['items'][number]) {
     const {requestId,checked}=item;
     if (!requestId || !checked) return;
@@ -33,35 +57,43 @@ function Cases({selection,filter,close}:{selection:Selection;filter:string;close
   }
   const params=new URLSearchParams(filter);
   params.set('detail','notice-cases');
-  params.set('reason',selection.reason);
+  params.set('reason',reason);
   params.set('page',String(page));
-  if (selection.model) params.set('noticeModel',selection.model);
-  const label=selection.reason==='basis' ? '전부활용 세부 구분 미확인'
-    : selection.reason==='unresolved' ? '미판정 사유' : grades[selection.reason]+' 판정 근거';
-  const model = selection.model || params.get('model');
-  return <section className="pp-notice-cases" aria-label={label}>
-    <div className="pp-head">
-      <h3 ref={heading} tabIndex={-1}>{model ? modelText(model) : 'AI 전체'} · {label}</h3>
-      <button type="button" className="pp-small" onClick={close}>닫기</button>
-    </div>
-    <Data<NoticeCases> path={'/stats/monthly?'+params}>{result=><>
+  if (model) params.set('noticeModel',model);
+  const {data:result,error}=useData<NoticeCases>(bureau,'/stats/monthly?'+params,revision+retry);
+  function changePage(next:number) {
+    setEvidence(undefined);
+    setPage(next);
+    list.current?.focus({preventScroll:true});
+    list.current?.scrollIntoView({block:'start'});
+  }
+  return <div ref={list} tabIndex={-1} role="region" aria-label={noticeLabels[reason]+' 의뢰 목록'}>
+    {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)}
+      <button type="button" onClick={()=>setRetry(retry+1)}>다시 시도</button>
+    </div> : !result ? <div className="pp-wait" role="status">불러오는 중</div> : <>
       {result.items.length ? <ul>{result.items.map((item,i)=><li key={i}>
-        <div><b>{numberText(item.applicationNumber)}</b> <small>{item.bureau} · 의뢰 {item.requested}</small></div>
-        <div><small>{item.dispatch}</small><p>{item.reason}</p>
-          {selection.reason==='basis' && item.requestId && item.checked &&
+        <div>
+          <b>{numberText(item.applicationNumber)}</b>
+          {!inspect && <strong>{item.title}</strong>}
+          <small>{inspect ? item.bureau : bureauLabel(item.bureau)+' · '+item.division} · 의뢰 {item.requested}</small>
+        </div>
+        <div>
+          {!inspect && <span className="pp-usage-badge" data-category={item.category}>{caseLabel(item.category,reason)}</span>}
+          <small>{item.dispatch}</small><p>{item.reason}</p>
+          {manual && item.requestId && item.checked &&
             <button type="button" className="pp-small" disabled={busy} onClick={()=>checkBasis(item)}>
               {checking===item.requestId ? '확인 중…' : '진보성 확인'}
             </button>}
-          {selection.reason!=='basis' && item.requestId && <button type="button" className="pp-small"
+          {!manual && item.requestId && <button type="button" className="pp-small"
             aria-expanded={evidence===item.requestId} onClick={()=>setEvidence(evidence===item.requestId ? undefined : item.requestId ?? undefined)}>
             {evidence===item.requestId ? '인용문헌 대조 접기' : '인용문헌 대조'}
           </button>}
         </div>
         {evidence && item.requestId===evidence && <NoticeEvidence item={{...item,requestId:evidence}} />}
       </li>)}</ul> : <p>현재 조건에 해당하는 건이 없습니다.</p>}
-      <Pager label={label} page={page} pages={detailPages(selection.total,result)} onChange={setPage} />
-    </>}</Data>
-  </section>;
+      <Pager label={noticeLabels[reason]} page={page} pages={detailPages(total,result)} onChange={changePage} />
+    </>}
+  </div>;
 }
 
 export function NoticeTable({table,stats,filter}:{
@@ -83,7 +115,7 @@ export function NoticeTable({table,stats,filter}:{
     const counts=item ?? stats.total;
     const unknown=unknownBasis(counts);
     function link(reason:Selection['reason'],label:string) {
-      const description=reason==='basis' ? '전부활용 세부 '+label : grades[reason]+' '+counts[reason]+'건';
+      const description=reason==='basis' ? '전부활용 세부 '+label : noticeLabels[reason]+' '+counts[reason]+'건';
       return <button className="pp-case-link" type="button" aria-label={values[0]+' '+description}
         {...toggle(model,reason,reason==='basis' ? unknown : counts[reason])}>{label}</button>;
     }
@@ -106,11 +138,11 @@ export function NoticeTable({table,stats,filter}:{
   const heading=(name:string)=><th key={name} scope="col" rowSpan={2}>{name}</th>;
   return <>
     <div className="pp-stat-metrics" role="group" aria-label="활용 판정별 점검">
-      {(Object.keys(grades) as Grade[]).map(key=>{
+      {grades.map(key=>{
         const value=stats.total[key];
         return <button key={key} type="button" disabled={!value} {...toggle('',key,value)}
-          title={value ? grades[key]+(key==='unresolved' ? ' 사유 확인' : ' 판정 근거 확인') : undefined}>
-          <span>{grades[key]}</span>
+          title={value ? noticeLabels[key]+(key==='unresolved' ? ' 사유 확인' : ' 판정 근거 확인') : undefined}>
+          <span>{noticeLabels[key]}</span>
           <strong>{value.toLocaleString('ko-KR')}건</strong>
           {key!=='unresolved' && decided>0 && <small>{percent(value,decided)}</small>}
           {key==='unresolved' && value>0 && <small>사유 확인</small>}

@@ -173,15 +173,32 @@ async function checkNoticeStats(admin, items, db) {
       directGrant:0,noInventive:1,fullMatch:0,novelty:0,primaryMatch:0},
   ]);
   const details=path+'?detail=notice-cases';
-  for (const grade of ['full','partial','none']) {
+  for (const grade of ['started','classified','full','directGrant','noInventive','fullMatch','partial','none','novelty','primaryMatch']) {
     const list=await admin(details+'&reason='+grade);
-    assert.equal(list.items.length,total[grade]);
-    assert.ok(list.items.every(item=>item.reason && item.demo && item.dispatch));
+    const expected = counts => grade==='classified' ? report.classified(counts) : counts[grade];
+    assert.equal(list.items.length,expected(total));
+    assert.equal(report.noticeCount(total,grade),list.items.length);
+    assert.ok(list.items.every(item=>item.reason && item.demo && item.dispatch && item.title && item.division));
+    if (['directGrant','noInventive','fullMatch','partial','none'].includes(grade)) {
+      assert.ok(list.items.every(item=>item.category===grade));
+    }
     for (const m of models) {
       const perModel=await admin(details+'&reason='+grade+'&noticeModel='+m.model);
-      assert.equal(perModel.items.length,m[grade]);
+      assert.equal(perModel.items.length,expected(m));
       assert.deepEqual(perModel,await admin(details+'&reason='+grade+'&model='+m.model));
     }
+  }
+  assert.deepEqual((await admin(details+'&reason=full')).items.map(item=>item.category).sort(),
+    ['directGrant','directGrant','noInventive']);
+  assert.equal((await admin(details+'&reason=started')).items.filter(item=>item.category==='unresolved').length,total.unresolved);
+  await admin(details+'&reason=constructor','GET',undefined,400);
+  const scopedCases='/stats/monthly?includeDemo=1&detail=notice-cases&reason=full&drillBureau=';
+  const scopedDemo=scopedCases+encodeURIComponent('샘플 납품 데모');
+  assert.equal((await admin(scopedCases+encodeURIComponent('샘플'))).items.length,0);
+  for (const row of divisions) {
+    const list=await admin(scopedDemo+'&division='+encodeURIComponent(row.division));
+    assert.equal(list.items.length,row.notice.full);
+    assert.ok(list.items.every(item=>item.demo && item.division===row.division));
   }
   const [partial]=(await admin(details+'&reason=partial')).items;
   assert.match(partial.reason,/일치/);
@@ -794,6 +811,12 @@ async function checkCatalog(admin, worker) {
   const inventive=inventiveStats.noticeStats;
   assert.deepEqual([inventive.total.noInventive,inventive.total.fullMatch,inventive.total.novelty,inventive.total.primaryMatch],[1,1,0,1]);
   assert.equal(inventive.models.filter(row=>row.fullMatch===1).length,1);
+  const matchPath='/stats/monthly?detail=notice-cases&reason=fullMatch';
+  const matched=await frontier(matchPath);
+  assert.deepEqual(matched.items.map(item=>[item.requestId,item.category]),[[pinnedRequest.requestId,'fullMatch']]);
+  for (const row of inventive.models) {
+    assert.equal((await frontier(matchPath+'&noticeModel='+row.model)).items.length,row.fullMatch);
+  }
   const exported=report.reportTables(inventiveStats,false).notices;
   assert.deepEqual(['신규성 부정','주인용발명','신규성 부정률','주인용발명 활용률'].map(name=>exported.total[exported.columns.indexOf(name)]),
     [0,1,'0.0%','50.0%']);
@@ -805,6 +828,10 @@ async function checkCatalog(admin, worker) {
   const missingPath='/stats/monthly?detail=notice-cases&reason=basis';
   const missing=await frontier(missingPath);
   assert.equal(missing.items.length,1);
+  assert.equal(missing.items[0].category,'basis');
+  assert.equal(report.noticeCount(legacy,'basis'),missing.items.length);
+  assert.equal((await frontier(matchPath)).items.length,0);
+  assert.equal((await frontier('/stats/monthly?detail=notice-cases&reason=full')).items.filter(item=>item.category==='basis').length,1);
   const basis=url+'after&basis=1';
   const {checked,requestId}=missing.items[0];
   assert.equal(requestId,pinnedRequest.requestId);
