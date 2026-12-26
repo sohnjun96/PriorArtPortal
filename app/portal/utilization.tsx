@@ -4,26 +4,28 @@ import { examples } from '@/app/lib/portal/assessment-sample';
 import type { Assessment, AssessmentMode, AssessmentSummary, Grade } from '@/app/lib/portal/utilization';
 import { call, modelText, problem, timeText, useData, usePortal } from './common';
 
-type Item = { requestId:string; bureau:string; demo?:boolean };
+type Item = { requestId:string; bureau:string; demo?:boolean; assessments?:AssessmentSummary[] };
 type ResponseData = { assessment:Assessment | null; stale:boolean };
 const grades = {full:'전부활용', partial:'일부활용', none:'미활용', review:'확인 필요', pending:'발송 대기', awaiting:'원문 대기'};
 const modes = {after:'의뢰 후 첫 통지', latest:'최근 통지'};
 const methods = {rules:'규칙 분석', openai:'ChatGPT 분석', unavailable:'분석 보류'};
 
-export function UtilizationSummary({items}:{items?:AssessmentSummary[]}) {
-  if (!items?.length) return null;
-  return <div className="pp-util-list" aria-label="AI 활용 자동평가">
-    {items.map(item => <span key={item.mode}>{modes[item.mode]} <Badge grade={item.grade} stale={item.stale} />
-      {!item.stale && item.novelty && ' · 신규성 일치'}
-      {item.reason && <span className="pp-util-reason">{item.reason}</span>}
-    </span>)}
-  </div>;
+function primaryAssessment(item: Item) {
+  return item.assessments?.find(a => a.mode === 'after') ?? item.assessments?.[0];
 }
 
-function Badge({grade,stale}:{grade:Grade; stale?:boolean}) {
-  return <strong className="pp-util-grade" data-grade={stale ? 'review' : grade}>
-    {stale ? '재평가 필요' : grades[grade]}
-  </strong>;
+export function UtilizationBadge({item,number,open}:{item:Item; number:string; open:()=>void}) {
+  const summary = primaryAssessment(item);
+  const grade = summary?.stale ? 'stale' : summary?.grade ?? 'unchecked';
+  const label = grade === 'stale' ? '재평가 필요' : grade === 'unchecked' ? '미조회' : grades[grade];
+  return <button type="button" className="pp-util-link" aria-haspopup="dialog"
+    aria-label={number + ' 활용여부 ' + label + ' 상세 보기'} onClick={open}>
+    <span data-grade={grade}>{label}<span className="pp-chevron pp-chevron-right" aria-hidden="true" /></span>
+  </button>;
+}
+
+function Badge({grade}:{grade:Grade}) {
+  return <strong className="pp-util-grade" data-grade={grade}>{grades[grade]}</strong>;
 }
 
 function Novelty({hit,grade}:{hit:boolean | null; grade:Grade}) {
@@ -103,8 +105,8 @@ function Outcome({data}:{data:Assessment}) {
   </div>;
 }
 
-function AssessmentForm({bureau,path,mode,sample,change}:{
-  bureau:string; path:string; mode:AssessmentMode; sample:boolean; change:(mode:AssessmentMode)=>void;
+function AssessmentForm({bureau,path,mode,sample,change,standalone}:{
+  bureau:string; path:string; mode:AssessmentMode; sample:boolean; change:(mode:AssessmentMode)=>void; standalone:boolean;
 }) {
   const { refresh } = usePortal();
   const saved = useData<ResponseData>(bureau,path);
@@ -125,6 +127,12 @@ function AssessmentForm({bureau,path,mode,sample,change}:{
     } catch (e) { setError(problem(e)); }
     finally { setLoading(false); }
   }
+  const actions = <div className="pp-util-run">
+    {!sample && <small>필요 시 통지서의 거절이유·조문·첨부 목록을 OpenAI로 전송합니다.</small>}
+    <button type="button" className="pp-primary pp-small" aria-live="polite" onClick={run} disabled={loading || (!current && !saved.error)}>
+      {loading ? '분석 중…' : visible ? data.grade==='awaiting' ? '원문 다시 조회' : '다시 평가' : '자동평가 실행'}
+    </button>
+  </div>;
   return <div className="pp-util-body">
     <div role="group" className="pp-util-switch" aria-label="평가 기준">
       {(['after','latest'] as const).map(key => <button type="button" key={key} disabled={loading}
@@ -136,36 +144,37 @@ function AssessmentForm({bureau,path,mode,sample,change}:{
         {Object.entries(examples).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
       </select>
     </label>}
-    <div className="pp-util-run">
-      {!sample && <small>필요 시 통지서의 거절이유·조문·첨부 목록을 OpenAI로 전송합니다.</small>}
-      <button type="button" className="pp-primary pp-small" aria-live="polite" onClick={run} disabled={loading || (!current && !saved.error)}>
-        {loading ? '분석 중…' : visible ? data.grade==='awaiting' ? '원문 다시 조회' : '다시 평가' : '자동평가 실행'}
-      </button>
-    </div>
+    {!standalone && actions}
+    {standalone && !current && !saved.error && <p role="status">판정 불러오는 중</p>}
+    {standalone && current && !current.stale && !visible && !loading && !error &&
+      <p role="status">이 기준으로 저장된 평가가 없습니다.</p>}
     {current?.stale && <p role="status">납품본이 변경됐습니다. 최신 문헌으로 다시 평가해 주세요.</p>}
     {(error || (!response && !!saved.error)) && <p className="pp-alert pp-hint" role="alert">
       {error || problem(saved.error)}
       {visible && <><br />{timeText(data.checked)}에 저장한 평가를 유지했습니다.</>}
     </p>}
     <div aria-live="polite">{visible && !loading && <Outcome key={data.checked} data={data} />}</div>
+    {standalone && actions}
   </div>;
 }
 
-export function Utilization({item}:{item:Item}) {
+export function Utilization({item,standalone=false}:{item:Item; standalone?:boolean}) {
   const portal = usePortal();
   const [open,setOpen] = useState(false);
-  const [mode,setMode] = useState<AssessmentMode>('after');
+  const [mode,setMode] = useState<AssessmentMode>(standalone ? primaryAssessment(item)?.mode ?? 'after' : 'after');
   const id = useId();
   const bureau = item.demo ? portal.bureau : item.bureau;
-  const path = (item.demo ? '/admin/deliveries' : '') + '/requests/' + item.requestId + '/utilization?mode=' + mode;
+  const path = (item.demo ? '/admin/deliveries' : '') + '/requests/' + encodeURIComponent(item.requestId) + '/utilization?mode=' + mode;
+  const form = <AssessmentForm key={bureau + path} bureau={bureau} path={path} mode={mode} change={setMode}
+    sample={!!item.demo || bureau === '샘플'} standalone={standalone} />;
+  if (standalone) return <section className="pp-util pp-util-detail" aria-label="AI 활용 자동평가">{form}</section>;
   return <section className="pp-util" aria-label="AI 활용 자동평가">
     <button className="pp-util-toggle" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
       <AppIcon name="receipt-search" size={20} />AI 활용 자동평가
       <span className="pp-chevron" aria-hidden="true" />
     </button>
     <div id={id} hidden={!open}>
-      {open && <AssessmentForm key={bureau + path} bureau={bureau} path={path} mode={mode} change={setMode}
-        sample={!!item.demo || bureau === '샘플'} />}
+      {open && form}
     </div>
   </section>;
 }

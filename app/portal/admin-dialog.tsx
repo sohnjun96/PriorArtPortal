@@ -3,7 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import { usePortal } from './common';
 
 export function RecordDialog({ title, children, close, back, size }: {
-  title: ReactNode; children: ReactNode; close: () => void; back?: () => void; size: 'filters' | 'case' | 'report';
+  title: ReactNode; children: ReactNode; close: () => void; back?: () => void; size: 'filters' | 'case' | 'report' | 'utilization';
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();

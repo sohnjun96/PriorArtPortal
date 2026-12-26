@@ -5,7 +5,7 @@ import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalCo
 import { ReportDocument } from './report-reader';
 import { RecordDialog } from './admin-dialog';
 import { Pager } from './pager';
-import { Utilization, UtilizationSummary } from './utilization';
+import { Utilization, UtilizationBadge } from './utilization';
 import type { Evaluation, Result } from './types';
 
 type Section = 'cases' | 'literature';
@@ -130,12 +130,13 @@ function CaseDetails({ item, open }: { item: AdminCase; open: Open }) {
   </div>;
 }
 
-function RecordTable({ section, items, select, open }: {
+function RecordTable({ section, items, select, open, showUsage }: {
   section: Section; items: (AdminCase | AdminReference)[]; select: (item: AdminCase) => void; open: Open;
+  showUsage: (item: AdminCase) => void;
 }) {
-  const columns = section === 'cases' ? ['출원번호','발명의 명칭','심사관','의뢰일',...evaluationColumns,'진행 상태']
+  const columns = section === 'cases' ? ['출원번호','발명의 명칭','심사관','의뢰일',...evaluationColumns,'진행 상태','활용여부']
     : ['출원번호','선행기술 문헌','심사관','AI 모델','인용여부','품질점수'];
-  return <div className="pp-record-table">
+  return <div className="pp-record-table" data-section={section}>
     <table aria-label={names[section]}>
       <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
       <tbody>{items.map(item => {
@@ -153,7 +154,7 @@ function RecordTable({ section, items, select, open }: {
             <th scope="row" className="pp-record-number">
               <button type="button" aria-haspopup="dialog" onClick={show}>{number}</button>
             </th>
-            <td className="pp-record-title"><span title={title}>{demo}{title}</span><UtilizationSummary items={item.assessments} /></td>
+            <td className="pp-record-title"><span title={title}>{demo}{title}</span></td>
           </> : <>
             <td className="pp-record-number">{number}</td>
             <th scope="row" className="pp-record-title">
@@ -170,6 +171,11 @@ function RecordTable({ section, items, select, open }: {
           {isCase ? <>
             <RequestEvaluationCells evaluation={evaluation} />
             <td className="pp-record-state"><Status state={item.state} /></td>
+            <td className="pp-record-usage">
+              {item.delivered && item.state !== 'cancelled'
+                ? <UtilizationBadge item={item} number={number} open={() => showUsage(item)} />
+                : '—'}
+            </td>
           </> : <>
             <td className="pp-record-cited" data-label="인용여부" data-cited={item.cited === 1}>
               {item.score == null ? '—' : citedText(item.cited)}
@@ -193,6 +199,7 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
   const [page, setPage] = useState(1);
   const [selected, select] = useState<AdminCase>();
   const [report, open] = useState<Report>();
+  const [usage, showUsage] = useState<AdminCase>();
   const literature = section === 'literature';
   const root = '/admin/' + section;
   const params = new URLSearchParams();
@@ -297,7 +304,7 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
       : !data.items.length ? <Empty>{page > 1
           ? <button className="pp-small" onClick={() => setPage(1)}>첫 페이지로 돌아가기</button>
           : '조회 결과가 없습니다.'}</Empty>
-      : <RecordTable section={section} items={data.items} select={select} open={open} />}
+      : <RecordTable section={section} items={data.items} select={select} open={open} showUsage={showUsage} />}
     {data && data.pages > 1 && <Pager label={names[section]} page={page} pages={data.pages}
       onChange={next => { setPage(next); window.scrollTo(0, 0); }} />}
     {draft && <RecordDialog size="filters" title="상세 필터" close={() => setDraft(undefined)}>
@@ -314,6 +321,13 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
           <button className="pp-primary" disabled={!options.data}>적용</button>
         </footer>
       </form>
+    </RecordDialog>}
+    {usage && <RecordDialog size="utilization" close={() => showUsage(undefined)}
+      title={<>활용여부 상세 <small>{numberText(usage.applicationNumber)}</small></>}>
+      <div className="pp-record-scroll">
+        <h3 className="pp-record-source">{usage.demo && <span className="pp-demo-label">데모</span>}{usage.title}</h3>
+        <Utilization item={usage} standalone />
+      </div>
     </RecordDialog>}
     {/* A non-cancelable native dismissal must not close the case dialog when returning from a report. */}
     {detail && <RecordDialog key={report ? 'report' : 'case'} size={report ? 'report' : 'case'} close={closeDetails}

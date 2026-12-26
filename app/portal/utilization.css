@@ -1,9 +1,20 @@
-.pp .pp-util-list {
-  display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 4px;
-  font-size: 13px; color: var(--pp-muted); font-weight: 400;
+.pp .pp-record-table .pp-util-link { display: inline-flex; align-items: center; min-height: 40px; border-radius: 7px; }
+.pp .pp-util-link > [data-grade] {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-height: 30px; min-width: 86px; padding: 4px 6px 4px 9px; border-radius: 7px;
+  white-space: nowrap; font-size: 14px; line-height: 1.4; color: var(--pp-muted); background: var(--pp-soft);
 }
-.pp .pp-util-list .pp-util-grade { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
-.pp .pp-util-reason { display: block; white-space: normal; overflow-wrap: anywhere; margin-top: 3px; line-height: 1.45; }
+.pp .pp-util-link .pp-chevron { width: 12px; height: 12px; }
+.pp .pp-util-link [data-grade=full] { color: var(--pp-blue); background: var(--pp-info-bg); }
+.pp .pp-util-link [data-grade=partial] { color: #6040aa; background: #f0eaff; }
+.pp .pp-util-link [data-grade=none] { color: var(--pp-error); background: var(--pp-error-bg); }
+.pp .pp-util-link :is([data-grade=review],[data-grade=stale],[data-grade=awaiting]) {
+  color: var(--pp-pending); background: var(--pp-pending-bg);
+}
+.pp .pp-util-link:is(:hover,:focus-visible) > span { box-shadow: inset 0 0 0 1px currentColor; }
+@container (max-width: 880px) {
+  .pp .pp-util-link > [data-grade] { min-width: 78px; font-size: 13px; padding-inline: 6px 4px; }
+}
 .pp .pp-util {
   margin: 18px 0;
   border: 1px solid #cfdef4;
@@ -20,6 +31,9 @@
 .pp .pp-util-toggle .pp-chevron { margin-left: auto; }
 .pp .pp-util-toggle[aria-expanded=true] .pp-chevron { transform: rotate(180deg); }
 .pp .pp-util-body { padding: 16px; max-width: 860px; margin: auto; }
+.pp .pp-util.pp-util-detail { margin: 0; border: 0; border-radius: 0; }
+.pp .pp-util-detail .pp-util-body { padding: var(--inset); }
+.pp .pp-util-detail .pp-util-run { justify-content: flex-end; margin-top: 16px; }
 .pp .pp-util p { font-size: 14px; line-height: 1.6; margin-top: 8px; }
 .pp .pp-util-switch {
   display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 4px;
@@ -44,7 +58,8 @@
 .pp .pp-util-grade { border-radius: 6px; font-size: 14px; padding: 4px 9px; color: white; background: var(--badge-neutral); }
 .pp .pp-util-summary .pp-util-grade { font-size: 18px; }
 .pp .pp-util-grade[data-grade=full] { background: var(--badge-blue); }
-.pp .pp-util-grade:is([data-grade=review],[data-grade=pending]) { background: var(--badge-amber); }
+.pp .pp-util-grade[data-grade=partial] { background: #6040aa; }
+.pp .pp-util-grade:is([data-grade=review],[data-grade=awaiting]) { background: var(--badge-amber); }
 .pp .pp-util-grade[data-grade=none] { background: var(--badge-red); }
 .pp .pp-util-novelty { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: var(--pp-muted); }
 .pp .pp-util-novelty[data-hit=true] { color: #006756; font-weight: 700; }

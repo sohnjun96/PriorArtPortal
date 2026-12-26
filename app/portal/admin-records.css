@@ -78,6 +78,12 @@
 .pp .pp-record-table thead th:nth-child(4) { width: clamp(110px, 12cqw, 164px); }
 .pp .pp-record-table thead th:nth-child(n+5):not(:last-child) { width: clamp(74px, 9cqw, 104px); }
 .pp .pp-record-table thead th:last-child { width: 128px; }
+.pp .pp-record-table[data-section=cases] thead th:nth-child(3) { width: clamp(90px, 11cqw, 160px); }
+.pp .pp-record-table[data-section=cases] thead th:nth-child(4) { width: clamp(104px, 10cqw, 128px); }
+.pp .pp-record-table[data-section=cases] thead th:is(:nth-child(5),:nth-child(6)) { width: clamp(74px, 7cqw, 94px); }
+.pp .pp-record-table[data-section=cases] thead th:nth-child(7) { width: 108px; }
+.pp .pp-record-table[data-section=cases] thead th:last-child { width: calc(108px + var(--pad)); }
+.pp .pp-record-table .pp-record-usage { padding-block: 8px; }
 .pp .pp-record-table tr > :first-child { padding-left: var(--pad); }
 .pp .pp-record-table tr > :nth-child(n+5) { text-align: center; }
 .pp .pp-record-table tr > :last-child { padding-right: var(--pad); }
@@ -89,7 +95,7 @@
   color: var(--pp-blue); padding: 0; font-size: 15px; font-weight: 600; text-align: left;
 }
 .pp .pp-record-table button:hover:not(:disabled) { background: transparent; }
-.pp .pp-record-table tr:is(:hover,:focus-within) button { text-decoration: underline; text-underline-offset: 4px; }
+.pp .pp-record-table tr:is(:hover,:focus-within) button:not(.pp-util-link) { text-decoration: underline; text-underline-offset: 4px; }
 .pp .pp-record-number, .pp .pp-record-meta, .pp .pp-record-cited, .pp .pp-record-score { font-variant-numeric: tabular-nums; }
 .pp .pp-record-number { white-space: nowrap; }
 .pp .pp-record-table .pp-record-number button { min-height: 40px; font-size: 16px; font-weight: 500; color: var(--pp-text); }
@@ -106,7 +112,8 @@
   display: flex; flex-direction: column; width: min(940px, 100vw - 32px); max-width: none;
   max-height: calc(100dvh - 40px); padding: 0; overflow: hidden;
 }
-.pp dialog.pp-record-dialog[data-size=case] { width: min(640px, 100vw - 32px); }
+.pp dialog.pp-record-dialog:is([data-size=case],[data-size=utilization]) { width: min(640px, 100vw - 32px); }
+.pp .pp-record-dialog[data-size=utilization] h2 small { display: inline-block; white-space: nowrap; }
 .pp dialog.pp-record-dialog[data-size=filters] { width: min(480px, 100vw - 32px); }
 .pp dialog.pp-record-dialog:not([open]) { display: none; }
 body:has(.pp-record-dialog[open]) { overflow: hidden; }
@@ -166,6 +173,20 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-table thead th:last-child { width: 104px; }
   .pp .pp-record-table .pp-record-number button { font-size: 15px; }
 }
+@container (700px < width <= 880px) {
+  .pp .pp-record-table[data-section=cases] { --pad: 12px; }
+  .pp .pp-record-table[data-section=cases] :is(td,th) { font-size: 14px; }
+  .pp .pp-record-table[data-section=cases] tr > :not(:first-child) { padding-left: 5px; }
+  .pp .pp-record-table[data-section=cases] tr > :not(:last-child) { padding-right: 5px; }
+  .pp .pp-record-table[data-section=cases] thead th:first-child { width: 142px; }
+  .pp .pp-record-table[data-section=cases] thead th:nth-child(3) { width: 72px; }
+  .pp .pp-record-table[data-section=cases] thead th:nth-child(4) { width: 92px; }
+  .pp .pp-record-table[data-section=cases] thead th:is(:nth-child(5),:nth-child(6)) { width: 65px; }
+  .pp .pp-record-table[data-section=cases] thead th:nth-child(7) { width: 88px; }
+  .pp .pp-record-table[data-section=cases] thead th:last-child { width: 101px; }
+  .pp .pp-record-table[data-section=cases] .pp-record-number button { font-size: 14px; }
+  .pp .pp-record-table .pp-status { font-size: 13px; padding-inline: 5px; }
+}
 @container (max-width: 960px) {
   .pp .pp-record-title > span {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
@@ -206,13 +227,15 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pp .pp-record-table tbody tr {
     display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
-    grid-template-areas: "number state" "title title" "owner meta"; gap: 6px 8px; padding: 12px 14px;
-  }
-  .pp .pp-record-table tbody tr:not([data-evaluated]) {
+    gap: 6px 8px; padding: 12px 14px;
     grid-template-areas: "number number" "title title" "owner meta" "cited score";
   }
+  .pp .pp-record-table tbody tr[data-evaluated] {
+    grid-template-columns: minmax(0,1fr) auto auto;
+    grid-template-areas: "number state usage" "title title title" "owner meta meta";
+  }
   .pp .pp-record-table tbody tr[data-evaluated=true] {
-    grid-template-areas: "number state" "title title" "owner meta" "cited score";
+    grid-template-areas: "number state usage" "title title title" "owner meta meta" "cited score score";
   }
   .pp .pp-record-table tr[data-evaluated=false] td[data-label] { display: none; }
   .pp .pp-record-table tbody tr + tr { border-top: 1px solid var(--pp-line); }
@@ -221,6 +244,7 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-table .pp-record-number button { min-height: 42px; }
   .pp .pp-record-title { grid-area: title; }
   .pp .pp-record-table .pp-record-state { grid-area: state; text-align: right; }
+  .pp .pp-record-table .pp-record-usage { grid-area: usage; justify-self: end; }
   .pp .pp-record-cited { grid-area: cited; justify-self: start; }
   .pp .pp-record-score { grid-area: score; justify-self: end; }
   .pp .pp-record-table td[data-label]::before {
@@ -244,7 +268,14 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-dialog > header h2 { font-size: 17px; }
   .pp .pp-case-detail dl { padding: 12px; gap: 8px 10px; }
 }
+@container (max-width: 350px) {
+  .pp .pp-record-table tbody tr[data-evaluated] { column-gap: 4px; padding-inline: 10px; }
+  .pp .pp-record-table .pp-record-number button { font-size: 14px; }
+  .pp .pp-record-table .pp-status { padding-inline: 4px; gap: 4px; }
+}
 @container (max-width: 325px) {
+  .pp .pp-record-table .pp-record-number button { font-size: 13px; }
+  .pp .pp-record-table .pp-status { font-size: 12px; }
   .pp .pp-case-jobs th:first-child { padding-left: 6px; }
   .pp .pp-case-jobs :is(th,td):last-child { width: 22px; padding-right: 2px; }
   .pp .pp-record-filters:has(.pp-record-reset) { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
