@@ -14,8 +14,8 @@ type Progress = {
 
 // Keep the result above Report so it survives the statistics reload.
 export function useNoticeBatch(filter:string) {
-  const {bureau,dataPrefix,run,refresh,busy} = usePortal();
-  const scope = JSON.stringify([bureau,dataPrefix,filter]);
+  const {bureau,run,refresh,busy} = usePortal();
+  const scope = JSON.stringify([bureau,filter]);
   const [progress,setProgress] = useState<Progress>();
   const [stopping,setStopping] = useState(false);
   const [example,setExample] = useState('sequence');
@@ -61,7 +61,7 @@ export function useNoticeBatch(filter:string) {
           params.set('detail','notice-targets');
           if (review) params.set('retry','review');
           do {
-            const page=await call<NoticePage>(bureau,dataPrefix + '/stats/monthly?' + params);
+            const page=await call<NoticePage>(bureau,'/stats/monthly?' + params);
             if (controller.signal.aborted) return;
             targets.push(...page.items);
             if (!page.cursor) break;
@@ -92,7 +92,7 @@ export function useNoticeBatch(filter:string) {
     setStopping(true);
   }
 
-  return {start,cancel,busy,stopping,example,setExample,sample:bureau==='샘플' || !!dataPrefix,
+  return {start,cancel,busy,stopping,example,setExample,sample:bureau==='샘플',
     progress:progress?.scope===scope ? progress : undefined};
 }
 

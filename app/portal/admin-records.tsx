@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { AdminCase, AdminReference, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
-import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalContext, problem, RequestEvaluationCells, ScopePicker, Status, useData, usePortal } from './common';
+import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalContext, problem, RequestEvaluationCells, Status, useData, usePortal } from './common';
 import { ReportDocument } from './report-reader';
 import { RecordDialog } from './admin-dialog';
 import { Pager } from './pager';
@@ -133,7 +133,6 @@ function CaseDetails({ item, open }: { item: AdminCase; open: Open }) {
 function RecordTable({ section, items, select, open }: {
   section: Section; items: (AdminCase | AdminReference)[]; select: (item: AdminCase) => void; open: Open;
 }) {
-  const { scope } = usePortal();
   const columns = section === 'cases' ? ['출원번호','발명의 명칭','심사관','의뢰일',...evaluationColumns,'진행 상태']
     : ['출원번호','선행기술 문헌','심사관','AI 모델','인용여부','품질점수'];
   return <div className="pp-record-table">
@@ -144,7 +143,7 @@ function RecordTable({ section, items, select, open }: {
         const evaluation = isCase ? item.evaluation : undefined;
         const show = () => isCase ? select(item) : open(item);
         const number = numberText(item.applicationNumber);
-        const demo = item.demo && scope !== 'demo' && <span className="pp-demo-label">데모</span>;
+        const demo = item.demo && <span className="pp-demo-label">데모</span>;
         const title = isCase ? item.title : item.referenceTitle || item.documentNumber || item.bibliography;
         return <tr key={isCase ? item.requestId : item.citationId} data-evaluated={isCase ? !!evaluation : undefined} onClick={event => {
           if ((event.target as Element).closest('button') || window.getSelection()?.type === 'Range') return;
@@ -186,8 +185,8 @@ function RecordTable({ section, items, select, open }: {
 }
 
 export function AdminRecords({ section, admin }: { section: Section; admin: boolean }) {
-  const { bureau, bureaus, scope, dataPrefix, refresh, busy, revision } = usePortal();
-  const [all, setAll] = useState(admin && bureaus.length > 1 && !dataPrefix);
+  const { bureau, bureaus, refresh, busy, revision } = usePortal();
+  const [all, setAll] = useState(admin && bureaus.length > 1);
   const [filters, setFilters] = useState(initial);
   const [draft, setDraft] = useState<typeof extra>();
   const [query, setQuery] = useState('');
@@ -195,9 +194,9 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
   const [selected, select] = useState<AdminCase>();
   const [report, open] = useState<Report>();
   const literature = section === 'literature';
-  const root = (dataPrefix || '/admin') + '/' + section;
+  const root = '/admin/' + section;
   const params = new URLSearchParams();
-  if (scope === 'combined') params.set('includeDemo', '1');
+  if (admin && !literature) params.set('includeDemo', '1');
   if (admin && all) params.set('all', '1');
   if (filters.month) params.set('month', filters.month);
   // A draft division changes the available choices without changing the table until Apply.
@@ -250,7 +249,6 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
       </div>
       <div className="pp-row">
         <BureauPicker all={admin ? all : undefined} onChange={value => { setAll(value); reset(); }} />
-        {admin && !literature && <ScopePicker />}
         <button type="button" aria-label="새로고침" title="새로고침" disabled={busy} onClick={refresh}><AppIcon name="refresh" /></button>
       </div>
     </header>

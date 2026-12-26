@@ -51,9 +51,7 @@ export function useData<T>(bureau: string, path: string, revision = 0): { data?:
 
 export type Run = (action: () => Promise<void>, success?: string, onError?: (message: string) => void) => void;
 export type FlushEvaluation = () => Promise<boolean>;
-export type DataScope = 'combined' | 'real' | 'demo';
 export type PortalState = {
-  scope: DataScope; setScope: (scope: DataScope) => void;
   bureaus: string[]; selectBureau: (name: string) => void;
   dataPrefix: '' | '/admin/deliveries';
   bureau: string; busy: boolean; run: Run; refresh: () => void; revision: number;
@@ -80,21 +78,11 @@ export function Heading({ title, info, children }: { title: string; info?: strin
   return <div className="pp-head"><div><h1>{title}</h1>{info && <p>{info}</p>}</div>{children}</div>;
 }
 
-export function ScopePicker() {
-  const { scope, setScope, busy } = usePortal();
-  return <select className="pp-data-scope" aria-label="자료 구분" value={scope} disabled={busy}
-    onChange={event => setScope(event.target.value as DataScope)}>
-    <option value="combined">전체 (데모 포함)</option>
-    <option value="real">운영만</option>
-    <option value="demo">데모만</option>
-  </select>;
-}
-
 export function BureauPicker({ label = '심사국', all, onChange }: {
   label?: string; all?: boolean; onChange?: (all: boolean) => void;
 }) {
-  const { bureau, bureaus, selectBureau, busy, dataPrefix } = usePortal();
-  if (dataPrefix || bureaus.length < 2) return null;
+  const { bureau, bureaus, selectBureau, busy } = usePortal();
+  if (bureaus.length < 2) return null;
   return <select aria-label={label} value={all ? '' : bureau} disabled={busy} onChange={event => {
     const name = event.target.value;
     if (name) selectBureau(name);

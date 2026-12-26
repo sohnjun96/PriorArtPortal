@@ -148,11 +148,9 @@ function Details({ stats, all, active, batch, filter, openModels }: {
 }
 
 export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolean }) {
-  const { bureau, bureaus, busy, revision, refresh, run, dataPrefix, scope: selection } = usePortal();
-  const combined = selection === 'combined';
+  const { bureau, bureaus, busy, revision, refresh, run } = usePortal();
   const admin = actor.role === 'admin';
-  const chooseBureau = bureaus.length > 1 && !dataPrefix;
-  const defaults = () => initialFilters(!!dataPrefix, admin && chooseBureau);
+  const defaults = () => initialFilters(admin && bureaus.length > 1);
   const [filters, setFilters] = useState(defaults);
   const [view, setView] = useState<Section | { group: ModelGroup; parent: Filters }>('model');
   const active = typeof view === 'string' ? view : 'model';
@@ -166,7 +164,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
     }
   }, [group]);
   const [manage, setManage] = useState(false);
-  const canManage = !detailed && !dataPrefix;
   const [chart, setChart] = useState<ChartView>({ group: 'model', graph: false });
   const [drill, setDrill] = useState<{ bureau: string; parent: Filters }>();
   const drillBureau = admin && group?.kind === 'division' ? group.bureau : drill?.bureau;
@@ -175,11 +172,10 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   const pinnedDivision = group?.kind === 'division' ? group.division : undefined;
   const division = pinnedDivision ?? filters.division;
   const cpc4 = group?.kind === 'cpc' ? group.cpc4 : undefined;
-  const filter = statsQuery({ ...filters, division, drillBureau, cpc4 }, combined);
+  const filter = statsQuery({ ...filters, division, drillBureau, cpc4 }, admin);
   const batch = useNoticeBatch(filter);
-  const { data, error } = useData<Stats>(bureau, dataPrefix + '/stats/monthly' + (filter && '?' + filter), revision);
-  const label = dataPrefix ? '데모' : combined ? '데모 포함' : '';
-  const scope = [drillBureau ? bureauLabel(drillBureau) : !dataPrefix && (all ? '전체 심사국' : bureau), !drillBureau && label, month || '전체 기간', division, cpc4 && 'CPC ' + cpc4, examiner,
+  const { data, error } = useData<Stats>(bureau, '/stats/monthly' + (filter && '?' + filter), revision);
+  const scope = [drillBureau ? bureauLabel(drillBureau) : all ? '전체 심사국' : bureau, !drillBureau && admin && '데모 포함', month || '전체 기간', division, cpc4 && 'CPC ' + cpc4, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
   const showAll = !!all && !drillBureau;
   function selectSection(next: Section) {
@@ -213,7 +209,7 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   return <div className="pp-stat" ref={top}>
     <Heading title={detailed ? '상세 통계' : '운영 현황'}>
       <div className="pp-row pp-stat-actions">
-        {canManage && <button type="button" className="pp-small" disabled={busy}
+        {!detailed && <button type="button" className="pp-small" disabled={busy}
           aria-expanded={manage} aria-controls="stat-management" onClick={() => setManage(!manage)}>
           의뢰·공지 관리<span className="pp-chevron" aria-hidden="true" />
         </button>}
@@ -231,7 +227,7 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
         </button>
       </div>
     </Heading>
-    {canManage && <section id="stat-management" className="pp-operation" hidden={!manage} aria-label="의뢰 접수와 공지 관리">
+    {!detailed && <section id="stat-management" className="pp-operation" hidden={!manage} aria-label="의뢰 접수와 공지 관리">
       {manage && <OperationControls key={bureau} actor={actor} />}
     </section>}
     <strong className="pp-stat-print">{scope}{detailed && ' · ' + sections[active]}</strong>

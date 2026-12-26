@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { currentOperationMonth } from '@/app/lib/evaluation';
 import { RecordDialog } from './admin-dialog';
-import { BureauPicker, modelText, problem, ScopePicker, useData, usePortal } from './common';
+import { BureauPicker, modelText, problem, useData, usePortal } from './common';
 
 type FilterOptions = {
   months: string[]; divisions: string[]; examiners?: string[]; models: string[]; cpcs: string[];
@@ -14,16 +14,16 @@ type Field = keyof Details;
 const labels: Record<Field, string> = {
   division: '심사과', examiner: '심사관 ID', model: 'AI 모델', cpc: 'CPC', modelVersion: '모델 버전', promptVersion: '프롬프트 버전',
 };
-export const initialFilters = (demo: boolean, allBureaus: boolean) => ({
-  all: allBureaus ? '1' : '', month: demo ? '' : currentOperationMonth(), ...empty,
+export const initialFilters = (allBureaus: boolean) => ({
+  all: allBureaus ? '1' : '', month: currentOperationMonth(), ...empty,
 });
 export type Filters = ReturnType<typeof initialFilters>;
 type Drill = { drillBureau?: string; cpc4?: string };
 type Range = Pick<Filters, 'all' | 'month'> & Drill;
 
-export function statsQuery(filters: Partial<Filters> & Drill, combined: boolean) {
+export function statsQuery(filters: Partial<Filters> & Drill, admin: boolean) {
   const params = new URLSearchParams();
-  if (combined) params.set('includeDemo', '1');
+  if (admin) params.set('includeDemo', '1');
   for (const [name, value] of Object.entries(filters)) if (value) params.set(name, value);
   if (filters.cpc) params.set('cpcExact', '1');
   return params.toString();
@@ -47,18 +47,18 @@ function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, cl
   admin: boolean; details: Details; range: Range; pinnedDivision?: string; lists: FilterOptions;
   apply: (details: Details) => void; close: () => void;
 }) {
-  const { bureau, scope, dataPrefix, revision } = usePortal();
+  const { bureau, revision } = usePortal();
   const [draft, setDraft] = useState(details);
   const [retry, setRetry] = useState(0);
   const { examiner, model, cpc, modelVersion } = draft;
   const division = pinnedDivision ?? draft.division;
-  const path = dataPrefix + '/stats/monthly?detail=';
+  const path = '/stats/monthly?detail=';
   const narrow = !!division && !pinnedDivision;
   const options = useData<FilterOptions>(bureau, narrow
-    ? path + 'filters&' + statsQuery({ ...range, division }, scope === 'combined') : '', revision + retry);
+    ? path + 'filters&' + statsQuery({ ...range, division }, admin) : '', revision + retry);
   const available = narrow ? options.data : lists;
   const versions = useData<{ items: VersionPair[] }>(bureau, model
-    ? path + 'versions&' + statsQuery({ ...range, division, model, examiner, cpc }, scope === 'combined') : '', revision + retry);
+    ? path + 'versions&' + statsQuery({ ...range, division, model, examiner, cpc }, admin) : '', revision + retry);
   const pairs = versions.data?.items ?? [];
   const modelVersions = [...new Set(pairs.map(p => p.modelVersion).filter(Boolean))];
   const promptVersions = [...new Set(pairs.filter(p => !modelVersion || p.modelVersion === modelVersion)
@@ -119,21 +119,21 @@ function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, cl
 export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision, cpc4, setFilters, reset }: Drill & {
   admin: boolean; filters: Filters; pinnedDivision?: string; setFilters: (filters: Filters) => void; reset: () => void;
 }) {
-  const { bureau, bureaus, busy, revision, refresh, dataPrefix, scope } = usePortal();
+  const { bureau, bureaus, busy, revision, refresh } = usePortal();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const { all, month, ...details } = filters;
   const range = { all, month, drillBureau, cpc4 };
-  const choices = statsQuery({ ...range, division: pinnedDivision }, scope === 'combined');
-  const options = useData<FilterOptions>(bureau, dataPrefix + '/stats/monthly?detail=filters' + (choices && '&' + choices), revision);
+  const choices = statsQuery({ ...range, division: pinnedDivision }, admin);
+  const options = useData<FilterOptions>(bureau, '/stats/monthly?detail=filters' + (choices && '&' + choices), revision);
   const lists = options.data;
   const months = [...new Set([currentOperationMonth(), month, ...((lists ?? options.previous)?.months ?? [])].filter(Boolean))].sort().reverse();
   const index = months.indexOf(month);
   const earlier = index >= 0 ? months[index + 1] : undefined;
   const later = index > 0 ? months[index - 1] : undefined;
-  const showBureau = bureaus.length > 1 && !dataPrefix && !drillBureau && !pinnedDivision;
+  const showBureau = bureaus.length > 1 && !drillBureau && !pinnedDivision;
   const active = (Object.keys(labels) as Field[]).filter(name => details[name] && !(name === 'division' && pinnedDivision));
-  const defaults = initialFilters(!!dataPrefix, admin && showBureau);
+  const defaults = initialFilters(admin && showBureau);
   const changed = drillBureau || pinnedDivision || cpc4 || month !== defaults.month || all !== defaults.all || active.length > 0;
   const changeMonth = (month: string) => setFilters({ all, month, ...empty });
   const resetButton = changed && <button type="button" className="pp-stat-reset" disabled={busy}
@@ -160,13 +160,10 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
             onClick={() => later && changeMonth(later)}><AppIcon name="arrow-right" size={17} /></button>
         </>}
       </div>
-      {(showBureau || admin) && <div className="pp-stat-range">
-        {showBureau && <span className="pp-stat-picker">
-          <BureauPicker all={admin ? !!all : undefined} onChange={value => setFilters({ month, all: value ? '1' : '', ...empty })} />
-          <span aria-hidden="true" className="pp-chevron" />
-        </span>}
-        {admin && <span className="pp-stat-picker"><ScopePicker /><span aria-hidden="true" className="pp-chevron" /></span>}
-      </div>}
+      {showBureau && <span className="pp-stat-picker pp-stat-bureau-picker">
+        <BureauPicker all={admin ? !!all : undefined} onChange={value => setFilters({ month, all: value ? '1' : '', ...empty })} />
+        <span aria-hidden="true" className="pp-chevron" />
+      </span>}
       {!active.length && resetButton}
       <button ref={trigger} type="button" className="pp-stat-filter-button" aria-haspopup="dialog"
         aria-label={active.length ? '상세 필터, ' + active.length + '개 적용 중' : '상세 필터'}

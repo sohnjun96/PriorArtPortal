@@ -38,7 +38,7 @@
   box-shadow: var(--pp-panel-shadow); overflow: hidden;
 }
 .pp .pp-stat-filters { min-width: 0; }
-.pp .pp-stat-toolbar, .pp .pp-stat-range, .pp .pp-stat-period { display: flex; align-items: center; min-width: 0; }
+.pp .pp-stat-toolbar, .pp .pp-stat-period { display: flex; align-items: center; min-width: 0; }
 .pp .pp-stat-toolbar { gap: 12px; }
 .pp .pp-stat-period { flex: none; }
 .pp .pp-stat-period label:not(.pp-check) {
@@ -54,8 +54,7 @@
 .pp .pp-stat-period button:last-child { border-radius: 0 8px 8px 0; }
 .pp .pp-stat-period button:disabled { color: #8796aa; background: var(--pp-head); border-color: var(--pp-field); }
 .pp .pp-stat-period :focus-visible { z-index: 1; position: relative; }
-.pp .pp-stat-range { gap: 10px; }
-.pp .pp-stat-range .pp-stat-picker { flex: 1; width: 166px; }
+.pp .pp-stat-bureau-picker { width: 166px; }
 .pp .pp-stat-reset, .pp .pp-stat-filter-button { white-space: nowrap; flex: none; }
 .pp .pp-stat-filters .pp-stat-reset {
   color: var(--stat-text); border-color: transparent; background: transparent; padding-inline: 8px;
@@ -375,12 +374,8 @@
   .pp .pp-stat-switch button { padding-inline: 9px; }
 }
 @container (max-width: 920px) {
-  .pp .pp-stat-toolbar, .pp .pp-stat-range { gap: 8px; }
+  .pp .pp-stat-toolbar { gap: 8px; }
   .pp .pp-stat-period label > span:first-child { display: none; }
-}
-@container (min-width: 651px) and (max-width: 795px) {
-  .pp .pp-stat-toolbar:has(.pp-stat-range > :nth-child(2)) { flex-wrap: wrap; }
-  .pp .pp-stat-range:has(> :nth-child(2)) { order: 1; flex: 1 0 100%; }
 }
 @container (max-width: 1100px) {
   .pp .pp-stat-panel .pp-table:where(.pp-stat-grid) tr th:first-child {
@@ -419,12 +414,15 @@
   .pp .pp-stat { --stat-pad: 14px; --stat-gap: 12px; }
   .pp .pp-stat-actions { gap: 6px; }
   .pp .pp-stat-actions button.pp-small { padding: 6px 10px; font-size: 14px; }
-  .pp .pp-stat-toolbar { display: grid; grid-template-columns: minmax(0,1fr) auto; }
-  .pp .pp-stat-range { grid-area: 2 / 1 / 3 / -1; }
-  .pp .pp-stat-range:has(+ .pp-stat-reset) { grid-column-end: 2; }
+  .pp .pp-stat-toolbar:has(.pp-stat-bureau-picker, .pp-stat-period button) {
+    display: grid; grid-template-columns: minmax(0,1fr) auto;
+  }
+  .pp .pp-stat-period { flex: 1; }
+  .pp .pp-stat-bureau-picker { grid-area: 2 / 1 / 3 / -1; width: 100%; }
+  .pp .pp-stat-bureau-picker:has(+ .pp-stat-reset) { grid-column-end: 2; }
   .pp .pp-stat-filter-button { grid-area: 1 / 2; }
   .pp .pp-stat-toolbar .pp-stat-reset { grid-area: 2 / 2; }
-  .pp .pp-stat-period:not(:has(button)) label > span:first-child { display: inline; }
+  .pp .pp-stat-period:not(:has(button, + .pp-stat-reset)) label > span:first-child { display: inline; }
   .pp .pp-stat-detail > header { padding-block: 0; row-gap: 0; }
   .pp .pp-stat-detail > header > .pp-stat-picker { width: 100%; margin-block: 10px; }
   .pp .pp-stat-tabs { width: 100%; overflow: auto; gap: 14px; }
@@ -438,8 +436,6 @@
   .pp .pp-stat-filter-button, .pp .pp-stat-filters .pp-stat-reset, .pp .pp-stat-chip { gap: 5px; font-size: 14px; padding-inline: 8px; }
   .pp .pp-stat-applied .pp-stat-reset { padding-inline: 4px; }
   .pp .pp-stat-applied .pp-stat-reset svg, .pp .pp-stat-filter-button:has(strong) svg { display: none; }
-  .pp .pp-stat-range:has(> :nth-child(2)) { grid-column-end: -1; }
-  .pp .pp-stat-range:has(> :nth-child(2)) + .pp-stat-reset { grid-row: 3; }
   .pp .pp-stat .pp-stat-picker select { padding-left: 8px; padding-right: 25px; }
   .pp .pp-stat-switch button { padding-inline: 6px; flex: auto; font-size: 14px; }
   .pp .pp-notice-legend { gap: 6px 10px; font-size: 13px; justify-content: space-between; }
@@ -452,7 +448,8 @@
 @container (max-width: 356px) {
   .pp .pp-stat-actions .pp-primary svg, .pp .pp-stat-actions button .pp-chevron, .pp .pp-stat-filter-button svg { display: none; }
   .pp .pp-stat-actions:has(.pp-chevron) button.pp-small { padding-inline: 6px; }
-  .pp .pp-stat-toolbar .pp-stat-period label > span:first-child, .pp .pp-stat-filter-button strong { display: none; }
+  .pp .pp-stat-toolbar .pp-stat-period label > span:first-child,
+  .pp .pp-stat-toolbar .pp-stat-reset svg, .pp .pp-stat-filter-button strong { display: none; }
   .pp .pp-stat-chip { font-size: 13px; gap: 4px; padding-inline: 7px; }
   .pp .pp-stat .pp-stat-toolbar .pp-stat-picker select { font-size: 14px; padding-left: 6px; }
   .pp .pp-stat-period button { width: 36px; }

@@ -10,7 +10,7 @@ type Grade = keyof typeof grades;
 type Selection = {model:string; reason:Grade|'basis'; total:number};
 
 function Cases({selection,filter,close}:{selection:Selection;filter:string;close:()=>void}) {
-  const {bureau,dataPrefix,busy,run,refresh}=usePortal();
+  const {bureau,busy,run,refresh}=usePortal();
   const [page,setPage]=useState(1);
   const [checking,setChecking]=useState<string>();
   const [evidence,setEvidence]=useState<string>();
@@ -44,7 +44,7 @@ function Cases({selection,filter,close}:{selection:Selection;filter:string;close
       <h3 ref={heading} tabIndex={-1}>{model ? modelText(model) : 'AI 전체'} · {label}</h3>
       <button type="button" className="pp-small" onClick={close}>닫기</button>
     </div>
-    <Data<NoticeCases> path={dataPrefix+'/stats/monthly?'+params}>{result=><>
+    <Data<NoticeCases> path={'/stats/monthly?'+params}>{result=><>
       {result.items.length ? <ul>{result.items.map((item,i)=><li key={i}>
         <div><b>{numberText(item.applicationNumber)}</b> <small>{item.bureau} · 의뢰 {item.requested}</small></div>
         <div><small>{item.dispatch}</small><p>{item.reason}</p>

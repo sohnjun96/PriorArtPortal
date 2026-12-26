@@ -166,8 +166,7 @@
 .pp select:not(.krds-form-select) {
   padding: 9px 12px; font-size: 15px;
 }
-.pp .pp-inner .pp-head select:not(.krds-form-select,.pp-data-scope),
-.pp .pp-inner .pp-record-heading select.pp-data-scope,
+.pp .pp-inner .pp-head select:not(.krds-form-select),
 .pp .pp-inner .pp-work-filters select, .pp .pp-inner .pp-record-filters select {
   appearance: none; padding-right: 34px; text-overflow: ellipsis;
   background: white url('krds-uiux/resources/img/component/icon/ico_angle.svg') right 12px center / 14px no-repeat;

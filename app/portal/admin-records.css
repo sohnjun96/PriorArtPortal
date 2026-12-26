@@ -2,7 +2,6 @@
 .pp .pp-record-name > span { color: var(--pp-blue); font-size: 17px; font-weight: 600; letter-spacing: 0; }
 .pp .pp-record-heading .pp-row { gap: 8px; }
 .pp .pp-record-heading select { min-height: 44px; padding: 6px 10px; font-size: 15px; max-width: 200px; text-overflow: ellipsis; }
-.pp .pp-record-heading select.pp-data-scope { width: 156px; flex: none; }
 .pp .pp-record-heading button { min-height: 44px; min-width: 44px; padding: 8px 9px; color: var(--krds-gray-70); border-color: var(--pp-line); }
 .pp .pp-record-filters, .pp .pp-record-search { display: flex; align-items: center; gap: 8px; }
 .pp .pp-record-filters {
@@ -232,9 +231,6 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-table :is(.pp-record-owner,.pp-record-meta) { color: var(--pp-muted); font-size: 14px; }
 }
 @container (max-width: 480px) {
-  .pp .pp-record-heading .pp-row:has(select + select) { display: grid; grid-template-columns: 1fr auto; width: 100%; }
-  .pp .pp-record-heading .pp-row select:has(+ select) { grid-column: 1 / -1; width: 100%; max-width: none; }
-  .pp .pp-record-heading .pp-row select + select { width: 100%; max-width: none; }
   .pp .pp-record-filters { padding: 10px; gap: 8px; }
   .pp .pp-record-filters select { flex: 1 1 100px; }
   .pp .pp-record-filters button[type=button] { flex: 1 0 auto; }

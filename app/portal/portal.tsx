@@ -5,7 +5,7 @@ import Navigation from './navigation';
 import AppIcon from '@/app/components/app-icon';
 import { bureauPath, managedBureaus, parseBureau, SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import SignIn from './sign-in';
-import { ApiError, call, PortalContext, problem, useData, type DataScope, type FlushEvaluation } from './common';
+import { ApiError, call, PortalContext, problem, useData, type FlushEvaluation } from './common';
 import type { Actor, View } from './types';
 import { Accounts, Profile } from './management';
 import { Administration } from './administration';
@@ -46,10 +46,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   const [filters, setFilters] = useState(initialFilters);
   const [jobFilters, setJobFilters] = useState(initialJobFilters);
   const [returnTo, setReturnTo] = useState<string>();
-  const [chosenScope, setScope] = useState<DataScope>('combined');
-  const scope = actor?.role === 'admin' && ['admin', 'stats', 'cases'].includes(view.page) ? chosenScope : 'real';
-  const demo = view.page === 'read' ? view.demo : scope === 'demo';
-  const dataPrefix = actor?.role === 'admin' && demo ? '/admin/deliveries' : '';
+  const dataPrefix = actor?.role === 'admin' && view.page === 'read' && view.demo ? '/admin/deliveries' : '';
   useEffect(() => {
     if (destination) window.location.replace(destination);
   }, [destination]);
@@ -142,7 +139,6 @@ export default function Portal({ bureau }: { bureau: string }) {
     const next = loginDestination(bureau, me);
     if (next === null) throw new Error('소속 심사국을 확인해 주세요.');
     if (next) return window.location.replace(next);
-    setScope('combined');
     setJobFilters(initialJobFilters);
     setFilters(initialFilters);
     setSelectedBureau(bureau);
@@ -177,18 +173,18 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'read': page = <Read key={view.resultId} view={view} go={go} />; break;
       case 'deliver': page = <Deliver view={view} go={go} />; break;
       case 'admin':
-      case 'stats': page = target && <Statistics key={scope} actor={actor} detailed={view.page === 'stats'} />; break;
+      case 'stats': page = target && <Statistics actor={actor} detailed={view.page === 'stats'} />; break;
       case 'models':
       case 'examiners': page = target && <Administration key={target} actor={actor} section={view.page} />; break;
       case 'cases':
-      case 'literature': page = target && <AdminRecords key={view.page + scope} section={view.page} admin={actor.role === 'admin'} />; break;
+      case 'literature': page = target && <AdminRecords key={view.page} section={view.page} admin={actor.role === 'admin'} />; break;
       case 'keys': page = target && <Accounts key={target} />; break;
       case 'profile': page = <Profile actor={actor} />; break;
       default: page = <Requests key={actor.id} go={go} actor={actor} filters={filters} setFilters={setFilters} returnTo={returnTo} />;
     }
   }
   return <PortalContext.Provider value={{ bureau: activeBureau, bureaus, selectBureau,
-    run, busy, revision, refresh, setDirty, discard, trackEvaluation, flushEvaluations, dataPrefix, scope, setScope }}>
+    run, busy, revision, refresh, setDirty, discard, trackEvaluation, flushEvaluations, dataPrefix }}>
     <div className={actor ? 'pp pp-workspace' : 'pp pp-guest'}>
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
