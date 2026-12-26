@@ -7,6 +7,7 @@ import { context, notFound } from '@/app/lib/portal/store';
 import { lookup, createRequest, requests, cancelRequest, policyEndpoint, bureauIntake } from '@/app/lib/portal/requests';
 import { changeJob, jobRoute, listJobs } from '@/app/lib/portal/jobs';
 import { deliver, resultRoute } from '@/app/lib/portal/results';
+import { evaluationResults } from '@/app/lib/portal/evaluation-results';
 import { monthlyStats } from '@/app/lib/portal/stats';
 import { adminRecords } from '@/app/lib/portal/admin-records';
 import { noticeEndpoint } from '@/app/lib/portal/notice';
@@ -38,6 +39,8 @@ async function route(request:Request) {
   if (method==='GET' && records) return adminRecords(c, records[1] === 'literature');
   const assessment = /^\/requests\/([^/]+)\/utilization$/.exec(c.demo ? path.slice('/admin/deliveries'.length) : path);
   if (assessment && (method==='GET' || method==='POST')) return utilizationEndpoint(c,assessment[1]);
+  const review = /^\/requests\/([^/]+)\/evaluation$/.exec(c.demo ? path.slice('/admin/deliveries'.length) : path);
+  if (review && (method==='GET' || method==='PUT')) return evaluationResults(c,review[1]);
   if (c.demo) {
     if (method==='GET' && path==='/admin/deliveries/requests') return requests(c);
     if (method==='GET' && path==='/admin/deliveries/stats/monthly') return monthlyStats(c);

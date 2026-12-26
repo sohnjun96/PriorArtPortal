@@ -42,6 +42,7 @@ async function verifyPageStyles() {
     'pp-stat-metrics', 'pp-performance-chart', 'pp-notice-overview', 'pp-notice-table',
     'pp-api', 'pp-reader-stage', 'pp-reader-layout', 'pp-reader-choice', 'pp-reader-inspector', 'pp-reader-copy',
     'pp-reader-models', 'pp-reader-evaluation', 'pp-reader-memo', 'pp-reader-autosave',
+    'pp-eval-results', 'pp-eval-documents', 'pp-overall-memo',
     'pp-import', 'pp-delivery-submit', 'pp-citation-kind', 'pp-citation-editor', 'pp-report-editor', 'pp-work-dialog',
     'pp-rail-toggle', 'pp-login-org', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search', 'pp-reader-actions', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
@@ -482,6 +483,7 @@ async function checkOptionalReports(pc) {
   await examiner(result + '/evaluation', 'PUT', { resultVersionId: latest.resultVersionId, ratings: ratings.slice(1) }, 400);
   const evaluation = result + '/evaluation';
   const work = evaluation + '?draft=1';
+  const results = '/requests/' + first.requestId + '/evaluation';
   const initialWork = await examiner(work);
   assert.deepEqual(initialWork, { evaluation: null, revision: null, draft: null, memos: {} });
   const overview = '/requests?overview=1&q=' + encodeURIComponent(first.applicationNumber);
@@ -519,6 +521,7 @@ async function checkOptionalReports(pc) {
   assert.equal(progress.items[0].evaluationState, 'reviewing');
   assert.equal(progress.items[0].jobs[0].draftAt, partial.viewedAt);
   assert.equal(progress.items[0].evaluation, undefined);
+  await examiner(results, 'GET', undefined, 409);
   assert.equal((await examiner(overview + '&status=waiting')).items.length, 0);
   assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'reviewing');
   await examiner(work, 'PUT', partial, 409);
@@ -560,6 +563,8 @@ async function checkOptionalReports(pc) {
   assert.equal(remaining.items[0].evaluationState, 'reviewing');
   assert.equal(remaining.items[0].jobs[0].evaluated, true);
   assert.equal(remaining.items[0].jobs[1].evaluated, false);
+  await examiner(results, 'PUT', { memo: '완료 전', revision: null }, 409);
+  await examiner(results, 'GET', undefined, 409);
   const lastRatings = (await examiner(summaryPath)).payload.citations.map(({ citationId, rank }) =>
     ({ citationId, rank, score: 4, cited: true }));
   await examiner(summaryPath + '/evaluation', 'PUT', { resultVersionId: summary.resultVersionId, ratings: lastRatings });
@@ -567,6 +572,34 @@ async function checkOptionalReports(pc) {
   assert.equal(finished.counts.reviewing, 0);
   assert.equal(finished.counts.evaluated, 1);
   assert.equal(finished.items[0].evaluationState, 'complete');
+  const review = await examiner(results);
+  assert.equal(review.memo, '');
+  assert.equal(review.revision, null);
+  assert.deepEqual(review.models.map(m => m.jobId), [first.jobId, second.jobId]);
+  assert.deepEqual(review.models.map(m => m.model), [first.model, second.model]);
+  assert.deepEqual(review.models.flatMap(m => m.documents.map(d => d.citationId)),
+    [...ratings, ...lastRatings].map(r => r.citationId));
+  assert.deepEqual(review.models[0].documents.map(d => [d.kind, d.score, d.cited]), [['patent', 3, false], ['npl', 4, true]]);
+  assert.equal(review.models[0].documents[0].documentNumber, patent.documentNumber);
+  assert.equal(review.models[1].documents[0].title, '제목만 있는 문헌');
+  assert.ok(!JSON.stringify(review).includes('둘째 문헌'));
+  for (const account of [frontier, other, admin]) {
+    await account(results, 'GET', undefined, 404);
+    await account(results, 'PUT', { memo: '다른 사용자', revision: null }, 404);
+  }
+  await pc(results, 'GET', undefined, 403);
+  await examiner(results, 'PUT', { memo: '가'.repeat(4001), revision: null }, 400);
+  const memo = '두 모델의 선행기술 비교\n추가 검토 필요';
+  const savedNote = await examiner(results, 'PUT', { memo, revision: null });
+  await examiner(results, 'PUT', { memo: '이전 창', revision: null }, 409);
+  assert.deepEqual(await examiner(results), { ...review, memo, revision: savedNote.revision });
+  assert.equal((await examiner(evaluation)).evaluation.comment, '수정 완료');
+  assert.equal((await examiner(work)).memos[ratings[1].citationId], '둘째 문헌');
+  assert.deepEqual((await examiner(overview)).items[0].evaluation, finished.items[0].evaluation);
+  const updatedNote = await examiner(results, 'PUT', { memo: '나'.repeat(4000), revision: savedNote.revision });
+  await examiner(results, 'PUT', { memo: '', revision: updatedNote.revision });
+  assert.equal((await examiner(results)).memo, '');
+  console.log('Passed completed model results, current citation order, overall memo access, isolation, limits and concurrent saves.');
   console.log('Passed review status counts, saved citation identity, partial model submission and completion.');
   console.log('Passed list-only delivery and ratings, structured references, sparse reports, versioned downloads and summary-only delivery.');
 }
@@ -822,6 +855,8 @@ try {
     const final = await examiner(requestPath);
     assert.equal(final.state, 'complete');
     assert.equal(final.evaluationState, 'complete');
+    const results = await examiner(requestPath + '/evaluation');
+    assert.deepEqual(results.models.find(m => m.jobId === b.jobId).documents, []);
   }
   await examiner('/stats/monthly', 'GET', undefined, 403);
   await frontier('/stats/monthly?all=1', 'GET', undefined, 403);

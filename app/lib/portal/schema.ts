@@ -114,10 +114,18 @@ export const EVALUATION_WORK = [
   )`,
 ];
 
+export const REQUEST_MEMOS = [
+  `CREATE TABLE IF NOT EXISTS portal_request_memos (
+    request_id TEXT NOT NULL REFERENCES portal_requests(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL, revision TEXT NOT NULL, memo TEXT NOT NULL,
+    PRIMARY KEY(request_id,owner)
+  )`,
+];
+
 let initialized: Promise<void> | undefined;
 export async function initPortal(db: D1Database) {
   initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS, ...BUREAU_NOTICES, ...UTILIZATION_SCHEMA,
-    ...NOTICE_CHECKS, ...PC_ASSIGNMENTS, ...EVALUATION_WORK].map(sql => db.prepare(sql)))
+    ...NOTICE_CHECKS, ...PC_ASSIGNMENTS, ...EVALUATION_WORK, ...REQUEST_MEMOS].map(sql => db.prepare(sql)))
     .then(() => undefined).catch(error => { initialized = undefined; throw error; });
   await initialized;
 }

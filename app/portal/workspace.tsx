@@ -50,8 +50,8 @@ function WorkList({ requests = false, children, restore }: {
   </div>;
 }
 
-function openResult(go: Go, item: RequestRow, job: Job) {
-  if (job.resultId) go({ page: 'read', from: 'requests', demo: item.demo, title: item.title, resultId: job.resultId, job, jobs: item.jobs });
+function openResult(go: Go, item: RequestRow, job: Job, showResults = false) {
+  if (job.resultId) go({ page: 'read', from: 'requests', demo: item.demo, title: item.title, resultId: job.resultId, job, jobs: item.jobs, showResults });
 }
 
 function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; showDetails: () => void }) {
@@ -59,7 +59,7 @@ function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; show
   const unfinished = item.jobs.filter(job => job.resultId && !job.evaluated);
   const next = unfinished.sort((a, b) => (b.draftAt ?? -1) - (a.draftAt ?? -1))[0]
     ?? item.jobs.find(job => job.resultId);
-  const open = next ? () => openResult(go, item, next) : showDetails;
+  const open = next ? () => openResult(go, item, next, item.evaluationState === 'complete') : showDetails;
   const state = item.evaluationState === 'reviewing' ? 'reviewing' : next && !next.evaluated ? 'waiting'
     : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'in_progress' : item.state;
   return <CaseRow item={item} state={state} open={open} details={showDetails}>

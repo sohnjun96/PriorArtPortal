@@ -42,3 +42,5 @@ verify('migrations/0013_pc_assignments.sql', 'Assign pending model jobs by reque
   statements('PC_ASSIGNMENTS', 'app/lib/portal/schema.ts'));
 verify('migrations/0014_evaluation_work.sql', 'Keep private citation memos and evaluation drafts per delivery version.',
   statements('EVALUATION_WORK', 'app/lib/portal/schema.ts'));
+verify('migrations/0015_request_memos.sql', 'Keep a private overall memo for each completed request.',
+  statements('REQUEST_MEMOS', 'app/lib/portal/schema.ts'));

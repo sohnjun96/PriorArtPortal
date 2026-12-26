@@ -4,13 +4,17 @@ import LiteratureLink from '@/app/components/literature-link';
 import NoticeMarkdown from '@/app/components/notice-markdown';
 import { citationText } from '@/app/lib/portal/citations';
 import { dateText, modelText, numberText, problem, useData, usePortal } from './common';
-import { useEvaluation, type EvaluationWork, type Review, type ReviewState } from './use-evaluation';
+import { useEvaluation, type EvaluationWork, type Review } from './use-evaluation';
+import { SaveStatus, type ReviewState } from './evaluation-autosave';
+import EvaluationResults from './evaluation-results';
 import type { Citation, Go, Job, Result, View } from './types';
 
 type Reader = Extract<View, { page: 'read' }>;
 type Published = Job & { resultId: string };
 type PanelProps = {
   job: Published; go: Go; entry: 'initial' | 'switch' | 'hidden'; change: (id: string, state: ReviewState) => void;
+  initialCitationId?: string; onSubmitted: (jobId: string, citationId?: string) => void;
+  showResults?: (citationId?: string) => void;
 };
 
 const kind = (c: Citation) => c.kind === 'patent' ? '특허' : '비특허';
@@ -204,7 +208,7 @@ export function References({ citations, ratings, selected, select, showReports =
   </nav>;
 }
 
-function Workspace({ job, result, work, version, changeVersion, change, go, entry }: PanelProps & {
+function Workspace({ job, result, work, version, changeVersion, change, go, entry, initialCitationId, onSubmitted, showResults }: PanelProps & {
   result: Result; work?: EvaluationWork; version: number; changeVersion: (n: number) => void;
 }) {
   const { busy } = usePortal();
@@ -212,7 +216,7 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
   const overall = overallReportMd?.trim();
   const evaluate = result.canEvaluate && !version;
   const { ratings, comment, setComment, submitted, state, error, update, flush, submit, selected, select: selectCitation }
-    = useEvaluation(result, work, entry === 'switch');
+    = useEvaluation(result, work, entry === 'switch', initialCitationId);
   const citation = citations[selected];
   useEffect(() => {
     if (evaluate) change(job.resultId, state);
@@ -227,13 +231,13 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
 
   useLayoutEffect(() => {
     const section = list.current;
-    if (entry !== 'initial' || !work?.draft || !section) return;
+    if (entry !== 'initial' || !(work?.draft || initialCitationId) || !section) return;
     // Keep the model buttons in view when possible. Skip a long overall report on resume.
     if (section.getBoundingClientRect().top > window.innerHeight / 2) {
       section.focus({ preventScroll: true });
       section.scrollIntoView({ block: 'start' });
     }
-  }, [entry, work]);
+  }, [entry, work, initialCitationId]);
 
   function select(index: number) {
     selectCitation(index);
@@ -251,6 +255,9 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
   }
 
   const tools = <div className="pp-reader-tools">
+    {showResults && <button type="button" className="pp-small" disabled={busy} onClick={() => showResults(citation?.citationId)}>
+      <AppIcon name="clipboard-list" size={18} />평가 결과 보기
+    </button>}
     {latest > 1 && <select aria-label="납품 버전" value={version} disabled={busy} onChange={async e => {
       const target = Number(e.target.value);
       if (await flush()) changeVersion(target);
@@ -264,20 +271,16 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
   const delivery = <div className="pp-reader-delivery">
     <strong>{modelText(job.model)}</strong><time dateTime={result.deliveredAt}>{dateText(result.deliveredAt)} 납품</time>
   </div>;
-  const saveStatus = error ? <div className="pp-reader-save-error" role="alert">
-    자동 저장 실패 · {error}
-    <button className="pp-small" type="button" disabled={busy} onClick={flush}>다시 저장</button>
-  </div> : <small className="pp-reader-autosave" role="status">
-    {state === 'saving' ? '자동 저장 중…' : state === 'clean' ? '자동 저장' : '자동 저장됨'}
-  </small>;
+  const saveStatus = <SaveStatus state={state} error={error} flush={flush} />;
   const finish = evaluate && complete && <footer className="pp-reader-footer">
     <label className="pp-reader-comment">
-      <span>전체 의견 <small>(선택)</small></span>
+      <span>모델별 의견 <small>(선택)</small></span>
       <textarea rows={3} maxLength={6000} disabled={busy} value={comment}
         onBlur={flush} onChange={e => setComment(e.target.value)} />
     </label>
     {saveStatus}
-    <button type="button" className="pp-primary" disabled={busy || state === 'saved'} onClick={submit}>
+    <button type="button" className="pp-primary" disabled={busy || state === 'saved'}
+      onClick={() => submit(() => onSubmitted(job.jobId, citation?.citationId))}>
       <span className="pp-tick" aria-hidden="true" />{submitted && state !== 'saved' ? '수정 저장' : '평가 완료'}
     </button>
   </footer>;
@@ -378,11 +381,41 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   const back = view.from === 'requests' ? '내 의뢰' : 'AI 검색';
   const [active, setActive] = useState(view.resultId);
   const [opened, setOpened] = useState([view.resultId]);
+  const [summary, setSummary] = useState(!!view.showResults);
+  const [target, setTarget] = useState<string>();
+  const [submitted, setSubmitted] = useState(() => new Set(view.jobs?.filter(job => job.evaluated).map(job => job.jobId)));
+  // Include undelivered jobs in the completion check, even though they have no model button yet.
+  const complete = (ids: Set<string>) => view.from === 'requests' && !!view.jobs?.every(job => ids.has(job.jobId));
+  const title = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (summary) title.current?.focus({ preventScroll: true });
+  }, [summary]);
   const [states, setStates] = useState<Record<string, ReviewState>>({});
   const change = useCallback((id: string, state: ReviewState) => {
     setStates(prev => prev[id] === state ? prev : { ...prev, [id]: state });
   }, []);
   const jobs = (view.jobs ?? [{ ...view.job, resultId: view.resultId }]).filter((job): job is Published => !!job.resultId);
+  async function showResults(citationId?: string) {
+    if ((await flushEvaluations())?.includes(false)) return;
+    setTarget(citationId);
+    setSummary(true);
+    window.scrollTo(0, 0);
+  }
+  function onSubmitted(jobId: string, citationId?: string) {
+    const ids = new Set(submitted).add(jobId);
+    change(jobId, 'saved');
+    setSubmitted(ids);
+    if (complete(ids)) void showResults(citationId);
+  }
+  async function openDocument(id = active, citationId = target) {
+    if ((await flushEvaluations())?.includes(false)) return;
+    setTarget(citationId);
+    setActive(id);
+    setOpened([id]);
+    setSummary(false);
+    window.scrollTo(0, 0);
+    title.current?.focus({ preventScroll: true });
+  }
   function switchModel(id: string) {
     if (active === id) return;
     void flushEvaluations();
@@ -404,16 +437,20 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     })}
   </nav>;
   return <>
-    <ReportContext job={view.job} back={back} title="AI 검색 결과" onBack={() => go({ page: view.from })} />
+    <ReportContext job={view.job} back={back} title={summary ? '평가 결과' : 'AI 검색 결과'} onBack={() => go({ page: view.from })} />
     <div className="pp-reader-stage">
       <div className="pp-reader-heading">
-        <h1>{view.title}</h1>
+        <h1 ref={title} tabIndex={-1}>{view.title}</h1>
+        {summary && <button type="button" className="pp-small" disabled={busy} onClick={() => openDocument()}>
+          <AppIcon name="arrow-left" size={17} />문헌 평가 보기
+        </button>}
       </div>
-      {models}
+      {summary ? <EvaluationResults requestId={view.job.requestId} openDocument={openDocument} /> : models}
       {/* Keep each visited report and its save queue mounted when switching models. */}
-      {jobs.filter(job => opened.includes(job.resultId)).map(job =>
+      {!summary && jobs.filter(job => opened.includes(job.resultId)).map(job =>
         <div className="pp-reader-session" key={job.resultId} hidden={active !== job.resultId}>
-          <ModelPanel job={job} go={go} change={change}
+          <ModelPanel job={job} go={go} change={change} onSubmitted={onSubmitted}
+            showResults={complete(submitted) ? showResults : undefined} initialCitationId={opened[0] === job.resultId ? target : undefined}
             entry={active !== job.resultId ? 'hidden' : opened.length === 1 ? 'initial' : 'switch'} />
         </div>)}
     </div>

@@ -1,4 +1,13 @@
 export type RequestEvaluation = { documents:number; cited:number; avgScore:number | null };
+export const requestMemoLimit = 4000;
+export type EvaluatedDocument = {
+  citationId:string; kind:'patent'|'npl'; title:string; documentNumber:string;
+  score:number|null; cited:boolean|null;
+};
+export type EvaluationResults = {
+  models:{ jobId:string; model:string; hasDraft:boolean; documents:EvaluatedDocument[] }[];
+  memo:string; revision:string|null;
+};
 export type RatingTotals = { documents:number; cited:number; points:number; ratings:number };
 
 // Count only the current delivery, including documents whose citation decision is still open.
