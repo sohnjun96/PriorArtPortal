@@ -52,14 +52,17 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.deepEqual(sort(0,'ascending'), ['V1','V2','V3','V4','V10']);
   assert.equal(rows[0][0], 'V2');
   const models = [
-    {model:'A',evaluated:0,points:0,cited:0,confirmed:0,avgScore:null,ratings:0,delivered:1,jobs:2},
-    {model:'B',evaluated:3,points:8,cited:0,confirmed:2,avgScore:2,ratings:4,delivered:3,jobs:3},
-    {model:'C',evaluated:3,points:20,cited:3,confirmed:4,avgScore:4,ratings:5,delivered:3,jobs:5},
+    {model:'A',evaluated:0,points:0,cited:0,confirmed:0,avgScore:null,ratings:0,delivered:1,jobs:2,higher:0,equal:0,lower:0},
+    {model:'B',evaluated:3,points:8,cited:0,confirmed:2,avgScore:2,ratings:4,delivered:3,jobs:3,higher:0,equal:1,lower:3},
+    {model:'C',evaluated:3,points:20,cited:3,confirmed:4,avgScore:4,ratings:5,delivered:3,jobs:5,higher:5,equal:0,lower:0},
   ];
   const table = report.performanceTable({models,noticeStats:{models:[]}},false,'model');
   assert.deepEqual(table.rows.map(row=>row.slice(6,9)), [['—',0,'—'],['0.0%',4,'2.00점'],['75.0%',5,'4.00점']]);
   assert.deepEqual(table.total.slice(6,9), ['50.0%',9,'3.11점']);
-  assert.deepEqual(table.rows[0].slice(14,17), ['—','—','—']);
+  assert.deepEqual(table.rows[0].slice(9,12), ['—','—','—']);
+  assert.deepEqual(table.rows[1].slice(9,12), ['0 (0.0%)','1 (25.0%)','3 (75.0%)']);
+  assert.deepEqual(table.total.slice(9,12), ['5 (55.6%)','1 (11.1%)','3 (33.3%)']);
+  assert.deepEqual(table.rows[0].slice(17,20), ['—','—','—']);
   assert.equal(report.classified({full:0,partial:0,none:0,unresolved:3,started:3}),0);
 }
 
@@ -118,13 +121,15 @@ async function checkNoticeStats(admin, items, db) {
   for (const key of ['requests','delivered','evaluated']) {
     assert.equal(divisions.reduce((sum,row)=>sum+row[key],0),stats[key]);
   }
-  for (const key of ['ratings','confirmed','cited']) {
+  for (const key of ['ratings','confirmed','cited','higher','equal','lower','points']) {
     assert.equal(divisions.reduce((sum,row)=>sum+row[key],0),report.scoreTotals(stats.models)[key]);
   }
   for (const row of divisions) {
     const single = await admin(path+'?division='+encodeURIComponent(row.division));
     assert.deepEqual(row.notice,single.noticeStats.total);
     const ratings = report.scoreTotals(single.models);
+    assert.equal(row.higher + row.equal + row.lower, row.ratings);
+    for (const {key} of report.scoreBands) assert.equal(row[key],ratings[key]);
     assert.equal(row.avgScore,ratings.ratings ? Number((ratings.points/ratings.ratings).toFixed(2)) : null);
   }
   const sheet = report.performanceTable(stats,false,'division');
@@ -140,7 +145,8 @@ async function checkNoticeStats(admin, items, db) {
       assert.equal(row[1],table===divisionTables.evaluation ? found.applications : found.notice.started);
     }
   }
-  assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점',7,3,1,1,2,'60.0%','20.0%','20.0%',1,1]);
+  assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점','10 (47.6%)','7 (33.3%)','4 (19.0%)',
+    7,3,1,1,2,'60.0%','20.0%','20.0%',1,1]);
   assert.deepEqual(report.breakdowns(stats),['model','bureau']);
   const bureauSheet = report.performanceTable(stats,false,'bureau');
   assert.equal(bureauSheet.name,'심사국별 성과');
@@ -219,6 +225,7 @@ async function checkNoticeStats(admin, items, db) {
       const r=changed.cpcPerformance.find(row=>row.cpc4===prefix);
       assert.equal(r.applications,1);
       assert.equal(r.ratings,scores.ratings);
+      for (const {key} of report.scoreBands) assert.equal(r[key],scores[key]);
       assert.deepEqual(r.notice,single.noticeStats.total);
       assert.equal(r.notice.partial,1);
       const scoped=await admin(path+'?cpc4='+prefix);
@@ -455,11 +462,18 @@ async function checkAdminRecords(admin) {
       assert.deepEqual(filtered.scores,result.scores);
       assert.deepEqual(filtered.items.map(r=>r.citationId),subset.map(r=>r.citationId));
     }
+    for (const {scores} of report.scoreBands) {
+      const subset=expected.filter(r=>scores.includes(r.score));
+      const filtered=await admin(query+'&score='+scores.join(','));
+      assert.equal(filtered.total,subset.length);
+      assert.deepEqual(filtered.scores,result.scores);
+      assert.deepEqual(filtered.items.map(r=>r.citationId),subset.map(r=>r.citationId));
+    }
   }
   const scoped=await admin(path+'&drillBureau='+encodeURIComponent('샘플 납품 데모')+
     '&division='+encodeURIComponent(rated[0].division)+'&model='+rated[0].model);
   assert.deepEqual(scoped.items.map(r=>r.citationId),rated.filter(r=>r.division===rated[0].division && r.model===rated[0].model).map(r=>r.citationId));
-  for (const bad of ['score=6','score=0','score=2.5','citation=bad','page=0']) await admin(path+'&'+bad,'GET',undefined,400);
+  for (const bad of ['score=6','score=0','score=2.5','score=4,6','score=1&score=0','citation=bad','page=0']) await admin(path+'&'+bad,'GET',undefined,400);
   console.log('Passed quality details, per-score counts, citation status and scoped reference lists.');
   assert.equal((await admin(rootPath + '/literature?kind=npl')).total,10);
   assert.equal((await admin(rootPath + '/literature?state=waiting')).total,9);
@@ -583,6 +597,8 @@ async function checkCatalog(admin, worker) {
     assert.equal(single.applications,b.applications);
     assert.equal(single.deliveredApplications,b.deliveredApplications);
     assert.equal(single.evaluatedApplications,b.evaluatedApplications);
+    const totals=report.scoreTotals(single.models);
+    for (const {key} of report.scoreBands) assert.equal(b[key],totals[key]);
     assert.ok(single.divisionPerformance.every(d=>d.bureau===b.bureau));
     for (const row of single.divisionPerformance) {
       const byDivision=await admin(scope+'&division='+encodeURIComponent(row.division));

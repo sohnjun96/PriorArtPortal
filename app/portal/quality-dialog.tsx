@@ -3,9 +3,9 @@ import type { CitationFilter, RatedReference, RatingDetails } from '@/app/lib/po
 import { RecordDialog } from './admin-dialog';
 import { modelText, numberText, problem, useData, usePortal } from './common';
 import { Pager } from './pager';
-import { bureauLabel, percent, performanceScope, type PerformanceRow } from './statistics-report';
+import { bureauLabel, percent, performanceScope, type PerformanceRow, type ScoreBand } from './statistics-report';
 
-export type QualitySelection = { row: PerformanceRow; metric: 'citation' | 'score' };
+export type QualitySelection = { row: PerformanceRow; metric: 'citation' | 'score'; band?: ScoreBand };
 const count = (n: number) => n.toLocaleString('ko-KR') + '건';
 
 export function qualityMetric({ row, metric }: QualitySelection) {
@@ -48,14 +48,15 @@ function ReferenceRow({ item }: { item: RatedReference }) {
   </tr>;
 }
 
-function RatedReferences({ filter }: { filter: string }) {
+function RatedReferences({ filter, selected, setSelected }: {
+  filter: string; selected: readonly number[]; setSelected: (scores: number[]) => void;
+}) {
   const { bureau, revision } = usePortal();
-  const [score, setScore] = useState(0);
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const params = new URLSearchParams(filter);
-  if (score) params.set('score', String(score));
+  if (selected.length) params.set('score', selected.join(','));
   params.set('page', String(page));
   const { data, previous, error } = useData<RatingDetails>(bureau, '/stats/monthly?' + params, revision + retry);
   const scores = (data ?? previous)?.scores;
@@ -69,8 +70,12 @@ function RatedReferences({ filter }: { filter: string }) {
     <div className="pp-stat-choices pp-score-choices" role="group" aria-label="품질점수별 문헌 수">
       {[0, 5, 4, 3, 2, 1].map(n => {
         const total = scores?.[n];
-        return <button type="button" key={n} aria-pressed={score === n} disabled={!total && n !== 0}
-          onClick={() => { setScore(n); setPage(1); list.current?.scrollTo(0, 0); }}>
+        const active = n ? selected.includes(n) : !selected.length;
+        return <button type="button" key={n} aria-pressed={active} disabled={!total && n !== 0 && !active}
+          onClick={() => {
+            setSelected(!n ? [] : active ? selected.filter(score => score !== n) : [...selected, n]);
+            changePage(1);
+          }}>
           {n ? <>{n}점 <strong>{total == null ? '—' : count(total)}</strong></> : '전체 점수'}
         </button>;
       })}
@@ -91,10 +96,11 @@ function RatedReferences({ filter }: { filter: string }) {
   </>;
 }
 
-export function QualityDialog({ row, metric, filter, close }: QualitySelection & { filter: string; close: () => void }) {
+export function QualityDialog({ row, metric, band, filter, close }: QualitySelection & { filter: string; close: () => void }) {
   const { params, caption } = performanceScope(row, filter);
   const { label, value } = qualityMetric({ row, metric });
   const rate = metric === 'citation';
+  const [selected, setSelected] = useState<readonly number[]>(band?.scores ?? []);
   const [citation, setCitation] = useState<CitationFilter>(rate ? row.confirmed ? 'confirmed' : 'undecided' : 'all');
   const tabs: [CitationFilter, string, number][] = [
     rate ? ['confirmed', '확정 전체', row.confirmed] : ['all', '전체', row.ratings],
@@ -114,7 +120,7 @@ export function QualityDialog({ row, metric, filter, close }: QualitySelection &
         {tabs.map(([key, name, n]) => <button type="button" key={key} aria-pressed={citation === key}
           disabled={!n} onClick={() => setCitation(key)}>{name} <strong>{count(n)}</strong></button>)}
       </div>
-      <RatedReferences key={citation} filter={params.toString()} />
+      <RatedReferences key={citation} filter={params.toString()} selected={selected} setSelected={setSelected} />
     </div>
   </RecordDialog>;
 }

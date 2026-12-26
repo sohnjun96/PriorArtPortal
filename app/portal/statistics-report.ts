@@ -9,7 +9,13 @@ export type Progress = ApplicationCounts & {
 };
 type Division = Progress & { bureau: string; division: string };
 type Count = { ratings: number; cited: number; confirmed: number; avgScore: number | null };
-type Scores = { higher: number; equal: number; lower: number; points: number; ratings: number };
+export const scoreBands = [
+  { key: 'higher', label: '우수', range: '4~5점', scores: [5, 4] },
+  { key: 'equal', label: '보통', range: '3점', scores: [3] },
+  { key: 'lower', label: '미흡', range: '1~2점', scores: [2, 1] },
+] as const;
+export type ScoreBand = typeof scoreBands[number];
+type Scores = Record<ScoreBand['key'], number> & { points: number; ratings: number };
 export type Stats = Progress & {
   asOf: string;
   noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; waiting:number; retryable:number; awaiting:number };
@@ -30,8 +36,11 @@ export type Table = { name: string; columns: string[]; rows: Row[]; total?: Row;
 export const percent = (part: number, total: number) => total > 0 ? (part / total * 100).toFixed(1) + '%' : '—';
 const decimal = (n: number | null, unit: string) => n == null ? '—' : n.toFixed(2) + unit;
 const done = (s: Progress) => percent(s.evaluatedApplications, s.applications);
+const bandColumns = scoreBands.map(band => band.label + ' (' + band.range + ')');
+const bandValues = (s: Scores, compact: boolean) => scoreBands.map(({ key }) =>
+  !s.ratings ? '—' : compact ? s[key] : s[key] + ' (' + percent(s[key], s.ratings) + ')');
 const levels = (s: Scores, compact: boolean) => [
-  ...[s.higher, s.equal, s.lower].map(n => !s.ratings ? '—' : compact ? n : n + ' (' + percent(n, s.ratings) + ')'),
+  ...bandValues(s, compact),
   decimal(s.ratings ? s.points / s.ratings : null, '점'),
 ];
 const subject = (r: Pick<Division, 'bureau' | 'division'>, all: boolean) => r.bureau.endsWith('납품 데모') ? '데모 · ' + r.division : all ? r.bureau + ' · ' + r.division : r.division;
@@ -93,7 +102,7 @@ export function scoreTotals(models: Stats['models']) {
   }), { higher: 0, equal: 0, lower: 0, points: 0, ratings: 0, cited: 0, confirmed: 0 });
 }
 
-type Performance = ApplicationCounts & Count & { notice?: NoticeCounts };
+type Performance = ApplicationCounts & Count & Scores & { notice?: NoticeCounts };
 export type PerformanceRow = Performance & { name: string; model?: string; bureau?: string; modelGroup?: ModelGroup };
 export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') ? '데모' : bureau;
 export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 앞 4자리' };
@@ -149,12 +158,13 @@ export function performanceTable(s: Stats, all: boolean, group: Breakdown): Tabl
     const n = row.notice;
     const grades = [n?.full ?? 0, n?.partial ?? 0, n?.none ?? 0];
     return [row.name, row.applications, row.deliveredApplications, row.evaluatedApplications, row.cited, row.confirmed, percent(row.cited, row.confirmed),
-      row.ratings, decimal(row.avgScore, '점'), n?.started ?? 0, ...grades, n?.unresolved ?? 0, ...grades.map(v => percent(v, classified(n))),
+      row.ratings, decimal(row.avgScore, '점'), ...bandValues(row, false),
+      n?.started ?? 0, ...grades, n?.unresolved ?? 0, ...grades.map(v => percent(v, classified(n))),
       n?.novelty ?? 0, n?.primaryMatch ?? 0];
   }
   return {
     name: label + '별 성과', columns: [label, '조사 의뢰', '납품 완료', '평가 완료', '인용 문헌', '확정 문헌', '인용률',
-      '평가 문헌', '품질점수', '착수', '전부활용', '일부활용', '미활용', '미판정', '전부활용률', '일부활용률', '미활용률',
+      '평가 문헌', '품질점수 평균', ...bandColumns, '착수', '전부활용', '일부활용', '미활용', '미판정', '전부활용률', '일부활용률', '미활용률',
       '신규성 부정', '주인용발명'],
     rows: rows.map(values), total: values(total),
   };
@@ -233,7 +243,7 @@ export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export
     notices: noticeTable(s.noticeStats, compact),
     distribution: {
       name: compact ? '문헌 점수 분포' : '문헌 품질 점수 분포',
-      columns: compact ? ['AI 모델', '4~5점', '3점', '1~2점', '평균'] : ['AI 모델', '우수 4~5점', '평균 3점', '미흡 1~2점', '평균 점수'],
+      columns: ['AI 모델', ...bandColumns, compact ? '평균' : '평균 점수'],
       rows: s.models.map(m => [modelText(m.model), ...levels(m, compact)]),
       total: ['전체', ...levels(totals, compact)],
     },

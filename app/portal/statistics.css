@@ -164,26 +164,40 @@
 .pp .pp-intake-bureaus b { margin-left: 6px; color: var(--stat-ink); white-space: nowrap; }
 .pp .pp-intake-bureaus li:is(:hover,:focus-within) { background: var(--limit-bg); }
 .pp .pp-stat-overview .pp-status { padding: 3px 8px; font-size: 13px; }
-.pp .pp-performance-chart .pp-stat-switch button { min-width: 98px; font-size: 15px; }
-.pp .pp-performance-chart .pp-stat-switch button[aria-pressed=true]:enabled { background: var(--stat-blue); color: white; }
+.pp .pp-chart-controls, .pp .pp-chart-group { display: flex; align-items: center; gap: 14px; }
+.pp .pp-chart-controls { justify-content: space-between; padding: 7px var(--stat-pad); font-size: 15px; }
+.pp .pp-chart-group strong { color: var(--stat-text); font-weight: 600; }
+.pp .pp-chart-controls .pp-stat-switch button { min-width: 98px; font-size: 15px; }
+.pp .pp-chart-controls .pp-stat-switch button[aria-pressed=true]:enabled { background: var(--stat-blue); color: white; }
 .pp .pp-performance-chart table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 15px; }
 .pp .pp-performance-chart :is(th,td) {
   padding: 8px clamp(7px,1.2cqw,18px); text-align: right; border-bottom: 1px solid #e8edf4; overflow-wrap: anywhere;
 }
-.pp .pp-performance-chart tr > :where(:first-child) { width: 19%; text-align: left; padding-left: var(--stat-pad); word-break: keep-all; }
+.pp .pp-performance-chart :where(thead tr:first-child, tbody tr, tfoot tr) > th:where(:first-child) {
+  width: 19%; text-align: left; padding-left: var(--stat-pad); word-break: keep-all;
+}
 .pp .pp-performance-chart tr > :where(:last-child) { padding-right: var(--stat-pad); }
 .pp .pp-performance-chart thead th {
   background: #f5f7fb; color: var(--stat-text); font-size: 14px; font-weight: 500; padding-block: 9px; white-space: nowrap;
 }
-.pp .pp-performance-chart:not(.pp-notice-overview) thead th:nth-last-child(-n+2) { width: 25%; text-align: left; }
+.pp .pp-quality-overview .pp-rating-column { width: 17%; }
+.pp .pp-quality-overview thead th { text-align: left; }
+.pp .pp-quality-overview thead th[scope=colgroup] {
+  text-align: center; padding-block: 6px; color: var(--stat-ink); font-weight: 600;
+  border-left: 1px solid var(--stat-line); background: #f0f2fa;
+}
+.pp .pp-quality-overview thead tr + tr th { padding-block: 6px; }
+.pp .pp-quality-overview thead tr + tr th:not(:last-child), .pp .pp-quality-overview .pp-score-band { text-align: center; }
+.pp .pp-quality-overview :where(.pp-stat-rating) + .pp-score-band,
+.pp .pp-quality-overview thead tr + tr th:first-child { border-left: 1px solid var(--stat-line); }
 .pp .pp-performance-chart.pp-notice-overview thead th:nth-child(2):last-child { text-align: left; }
-.pp .pp-notice-overview td small { display: inline-block; margin-left: 6px; color: var(--stat-text); font-size: 13px; font-weight: 400; }
-.pp .pp-notice-overview .pp-usage-link {
+.pp :is(.pp-notice-overview td, .pp-score-band) small { display: inline-block; margin-left: 6px; color: var(--stat-text); font-size: 13px; font-weight: 400; }
+.pp .pp-performance-chart .pp-usage-link {
   display: inline-block; min-height: 36px; min-width: 32px; margin-block: -6px; padding: 0; border: 0;
   background: transparent; text-align: inherit; color: var(--stat-blue); font-weight: 600;
   text-decoration: underline; text-decoration-color: #acc5f9; text-underline-offset: 3px;
 }
-.pp .pp-notice-overview .pp-usage-link:is(:hover,:focus-visible):enabled {
+.pp .pp-performance-chart .pp-usage-link:is(:hover,:focus-visible):enabled {
   background: var(--pp-light); text-decoration-color: currentColor;
 }
 .pp .pp-stat-panel:not(.pp-notice-overview) :is(.pp-stat-bureau,.pp-stat-group):has(button:enabled) { cursor: pointer; }
@@ -221,7 +235,7 @@
 .pp .pp-rating-track { display: block; height: 5px; margin-top: 5px; background: #e1e8f2; border-radius: 6px; }
 .pp .pp-rating-track span { display: block; height: 100%; border-radius: inherit; background: var(--meter); }
 .pp .pp-performance-chart .pp-stat-stack { text-align: left; color: var(--stat-text); font-size: 14px; font-weight: 400; }
-.pp .pp-performance-chart .pp-notice-legend { padding: 0 var(--stat-pad) 12px; font-size: 14px; color: var(--stat-text); }
+.pp .pp-performance-chart .pp-dist-legend { font-size: 14px; color: var(--stat-text); }
 .pp .pp-stat-history:not(:empty) { display: flex; gap: 12px; align-items: center; padding: 0 var(--stat-pad) 14px; flex-wrap: wrap; }
 .pp .pp-stat-history:has(.pp-batch-progress details) { align-items: flex-start; }
 .pp .pp-stat-history .pp-notice-batch { padding: 0; }
@@ -297,39 +311,42 @@
 .pp .pp-stat-grid thead th[aria-sort] button svg { color: currentColor; }
 .pp .pp-stat-panel .pp-table tbody tr:is(:hover,:focus-within) > * { background: var(--pp-light); }
 .pp .pp-stat-panel .pp-pager { padding: 12px; }
-.pp .pp-notice-overview [data-outcome=full] { --outcome: var(--stat-blue); }
-.pp .pp-notice-overview [data-outcome=partial] { --outcome: #04786b; }
-.pp .pp-notice-overview [data-outcome=none] { --outcome: #bfcee0; --on-outcome: var(--stat-ink); }
-.pp .pp-notice-legend, .pp .pp-notice-overflow {
+.pp .pp-quality-overview [data-segment=higher] { --outcome: #6648be; }
+.pp .pp-quality-overview [data-segment=equal] { --outcome: #c7cff9; --on-outcome: var(--stat-ink); }
+.pp .pp-quality-overview [data-segment=lower] { --outcome: #fac6a0; --on-outcome: var(--stat-ink); }
+.pp .pp-notice-overview [data-segment=full] { --outcome: var(--stat-blue); }
+.pp .pp-notice-overview [data-segment=partial] { --outcome: #04786b; }
+.pp .pp-notice-overview [data-segment=none] { --outcome: #bfcee0; --on-outcome: var(--stat-ink); }
+.pp .pp-dist-legend, .pp .pp-dist-overflow {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px;
 }
 
-.pp .pp-notice-legend span::before, .pp .pp-notice-overflow button::before {
+.pp .pp-dist-legend span::before, .pp .pp-dist-overflow button::before {
   content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px;
   margin-right: 6px; vertical-align: 1px; background: var(--outcome);
 }
-.pp .pp-notice-stack { display: flex; gap: 2px; overflow: hidden; border-radius: 7px; }
-.pp .pp-notice-stack:empty { background: var(--pp-soft); height: 10px; }
-.pp .pp-notice-stack > button {
-  container: notice-slice / inline-size; display: grid; place-items: center; flex-basis: 0; min-width: 2px;
+.pp .pp-dist-stack { display: flex; gap: 2px; overflow: hidden; border-radius: 7px; }
+.pp .pp-dist-stack:empty { background: var(--pp-soft); height: 10px; }
+.pp .pp-dist-stack > button {
+  container: distribution-slice / inline-size; display: grid; place-items: center; flex-basis: 0; min-width: 2px;
   min-height: 46px; overflow: hidden; border: 0; border-radius: 0; padding: 0;
   background: var(--outcome); color: var(--on-outcome, white);
 }
-.pp .pp-notice-stack > button:hover:enabled { background: var(--outcome); box-shadow: inset 0 0 0 3px #1529414d; }
-.pp .pp-notice-stack > button:focus-visible { outline: 2px solid white; outline-offset: -4px; box-shadow: inset 0 0 0 6px var(--stat-ink); }
-.pp .pp-notice-value {
+.pp .pp-dist-stack > button:hover:enabled { background: var(--outcome); box-shadow: inset 0 0 0 3px #1529414d; }
+.pp .pp-dist-stack > button:focus-visible { outline: 2px solid white; outline-offset: -4px; box-shadow: inset 0 0 0 6px var(--stat-ink); }
+.pp .pp-dist-value {
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 6px;
   padding-inline: 4px; font-size: 14px; font-weight: 500; line-height: 1.4; white-space: nowrap;
 }
-.pp .pp-notice-value > span:first-child { display: none; }
-.pp .pp-notice-value strong { font-size: 15px; }
-.pp .pp-notice-value[data-narrow=true] { visibility: hidden; }
-@container notice-slice (min-width: 160px) {
-  .pp .pp-notice-value > span:first-child { display: inline; margin-right: 4px; }
+.pp .pp-dist-value > span:first-child { display: none; }
+.pp .pp-dist-value strong { font-size: 15px; }
+.pp .pp-dist-value[data-narrow=true] { visibility: hidden; }
+@container distribution-slice (min-width: 160px) {
+  .pp .pp-dist-value > span:first-child { display: inline; margin-right: 4px; }
 }
-.pp .pp-notice-overflow { margin-top: 8px; font-size: 14px; color: var(--stat-text); font-weight: 500; }
-.pp .pp-notice-overflow button { display: inline-block; padding: 0; min-height: 36px; color: inherit; border: 0; background: transparent; }
-.pp .pp-notice-overflow strong { margin: 0 3px; color: var(--stat-ink); }
+.pp .pp-dist-overflow { margin-top: 8px; font-size: 14px; color: var(--stat-text); font-weight: 500; }
+.pp .pp-dist-overflow button { display: inline-block; padding: 0; min-height: 36px; color: inherit; border: 0; background: transparent; }
+.pp .pp-dist-overflow strong { margin: 0 3px; color: var(--stat-ink); }
 .pp .pp-notice-batch {
   padding: 10px 22px; font-size: 14px; line-height: 1.6; color: var(--pp-muted);
   word-break: keep-all; font-variant-numeric: tabular-nums;
@@ -489,16 +506,18 @@
   .pp .pp-intake-bureaus .pp-row { grid-column: 1 / 3; }
   .pp .pp-intake-bureaus .pp-intake-actions { grid-area: 1 / 3 / 3 / 4; }
   .pp .pp-performance-chart :is(table,tbody,tfoot) { display: block; }
+  .pp .pp-quality-overview colgroup { display: none; }
   .pp .pp-performance-chart thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pp .pp-performance-chart tr {
     display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 6px 12px; padding: 10px var(--stat-pad);
     border-top: 1px solid var(--stat-line);
   }
   .pp .pp-performance-chart table tr > :is(th,td) { width: auto; padding: 0; border: 0; text-align: left; grid-column: span 2; }
-  .pp .pp-notice-overview td small { margin: 0 0 0 3px; }
+  .pp :is(.pp-notice-overview td, .pp-score-band) small { margin: 0 0 0 3px; }
   .pp .pp-performance-chart table tr > :is(th,.pp-stat-stack) { grid-column: 1 / -1; }
   .pp .pp-performance-chart table tr > th { font-size: 17px; }
   .pp .pp-performance-chart table tr > .pp-stat-rating { grid-column: span 3; }
+  .pp .pp-quality-overview .pp-stat-rating[data-score=true] { grid-column: 4 / -1; grid-row: 2; }
   .pp .pp-performance-chart td[data-label]::before {
     content: attr(data-label); display: block; font-size: 13px; font-weight: 400; color: var(--stat-text); margin-bottom: 2px;
   }
@@ -518,8 +537,10 @@
   .pp .pp-intake-bureaus li { grid-template-columns: 1fr 1.25fr; padding-block: 12px; gap: 8px; font-size: 14px; }
   .pp .pp-intake-bureaus .pp-row { justify-content: space-between; }
   .pp .pp-intake-bureaus .pp-intake-actions { grid-area: auto / 1 / auto / -1; }
-  .pp .pp-performance-chart .pp-stat-switch button { min-width: 78px; font-size: 14px; }
-  .pp .pp-performance-chart .pp-notice-legend { width: 100%; }
+  .pp .pp-chart-group strong { display: none; }
+  .pp .pp-chart-controls { padding: 6px 10px; gap: 6px; }
+  .pp .pp-chart-controls .pp-stat-switch button { min-width: 74px; font-size: 14px; }
+  .pp .pp-performance-chart .pp-dist-legend { width: 100%; }
 }
 @container (max-width: 1100px) {
   .pp .pp-stat { --stat-pad: 16px; }
@@ -590,14 +611,17 @@
   .pp .pp-stat-applied .pp-stat-reset svg, .pp .pp-stat-filter-button:has(strong) svg { display: none; }
   .pp .pp-stat .pp-stat-picker select { padding-left: 8px; padding-right: 25px; }
   .pp .pp-stat-switch button { padding-inline: 6px; flex: auto; font-size: 14px; }
-  .pp .pp-notice-legend { gap: 6px 10px; font-size: 13px; justify-content: space-between; }
-  .pp .pp-notice-legend span::before { width: 8px; height: 8px; margin-right: 4px; }
-  .pp .pp-notice-overflow { gap: 4px 12px; font-size: 13px; }
+  .pp .pp-dist-legend { gap: 6px 10px; font-size: 13px; justify-content: space-between; }
+  .pp .pp-dist-legend span::before { width: 8px; height: 8px; margin-right: 4px; }
+  .pp .pp-dist-overflow { gap: 4px 12px; font-size: 13px; }
   .pp .pp-stat-metrics button { padding: 8px; gap: 2px 5px; }
   .pp .pp-stat-metrics small { font-size: 13px; }
   .pp .pp-stat-metrics strong { font-size: 17px; }
 }
 @container (max-width: 356px) {
+  .pp .pp-chart-controls { padding-inline: 6px; }
+  .pp .pp-chart-controls .pp-stat-switch button { min-width: 68px; }
+  .pp .pp-chart-controls .pp-stat-graph-toggle { padding-inline: 0; }
   .pp .pp-stat-actions .pp-primary svg, .pp .pp-stat-filter-button svg { display: none; }
   .pp .pp-stat-toolbar .pp-stat-period label > span:first-child,
   .pp .pp-stat-toolbar .pp-stat-reset svg, .pp .pp-stat-filter-button strong { display: none; }
@@ -619,17 +643,17 @@
   }
   .pp .pp-stat .pp-stat-print { display: block; font-size: 12px; }
   .pp .pp-stat-overview { display: block; margin: 10px 0; }
-  .pp .pp-stat-overview > :not(.pp-stat-counts) { display: none; }
+  .pp .pp-stat-overview > :not(.pp-stat-counts), .pp .pp-chart-controls { display: none; }
   .pp .pp-stat-overview > dl { padding: 5px; }
-  .pp .pp-stat-overview > dl dt, .pp .pp-stat .pp-performance-chart :is(th,td,small,strong,p,span,.pp-notice-legend) { font-size: 10px; }
+  .pp .pp-stat-overview > dl dt, .pp .pp-stat .pp-performance-chart :is(th,td,small,strong,p,span,.pp-dist-legend) { font-size: 10px; }
   .pp .pp-stat-overview > dl dd { font-size: 17px; }
   .pp .pp-stat-overview svg, .pp .pp-stat-history, .pp .pp-stat-detail, .pp .pp-stat-notices header button, .pp .pp-stat-switch,
   .pp .pp-stat-drill, .pp .pp-stat-graph-toggle, .pp :is(.pp-stat-bureau,.pp-stat-group) button svg { display: none; }
   .pp :is(.pp-stat-bureau,.pp-stat-group) th button { color: inherit; min-height: 0; }
   .pp .pp-performance-chart { print-color-adjust: exact; }
   .pp .pp-performance-chart table tr > :is(td,th) { padding: 5px; }
-  .pp .pp-performance-chart .pp-notice-stack > button { min-height: 26px; }
-  .pp .pp-notice-overview .pp-usage-link { min-height: 0; min-width: 0; margin: 0; color: inherit; text-decoration: none; font-size: inherit; }
+  .pp .pp-performance-chart .pp-dist-stack > button { min-height: 26px; }
+  .pp .pp-performance-chart .pp-usage-link { min-height: 0; min-width: 0; margin: 0; color: inherit; text-decoration: none; font-size: inherit; }
   .pp .pp-stat dialog:has(.pp-stat-dialog-body) { display: none !important; }
   .pp .pp-stat .pp-rating-link { min-height: 0; padding: 0; margin: 0; }
   .pp .pp-rating-link strong { text-decoration: none; }

@@ -1,4 +1,4 @@
-import { integer, required, value } from './common';
+import { integer, required } from './common';
 import type { Ctx } from './store';
 
 export type RatedReference = {
@@ -16,12 +16,17 @@ const conditions = {
 };
 export type CitationFilter = keyof typeof conditions;
 
+export function selectedScores(query: URLSearchParams) {
+  const scores = [...new Set(query.getAll('score').flatMap(value => value ? value.split(',') : []))];
+  required(scores.every(score => /^[1-5]$/.test(score)), '품질점수는 1~5점 중 선택해 주세요.');
+  return scores;
+}
+
 export async function ratingDetails(c: Ctx, base: string, args: string[]): Promise<RatingDetails> {
   c.allow(c.actor.via === 'session' && (c.manager || c.demo));
   const citation = c.query.get('citation') || 'all';
   required(Object.hasOwn(conditions, citation), '인용 여부를 확인해 주세요.');
-  const score = value(c.query.get('score'), 1, true);
-  required(!score || /^[1-5]$/.test(score), '품질점수는 1~5점 중 선택해 주세요.');
+  const selected = selectedScores(c.query).map(Number);
   const page = integer(Number(c.query.get('page') || 1), 1, 1_000_000);
   const size = 30;
   // Start with the exact jobs in the report. Only submitted ratings on current deliveries count.
@@ -38,12 +43,12 @@ export async function ratingDetails(c: Ctx, base: string, args: string[]): Promi
         json_extract(a.citation,'$.publication') AS publication, json_extract(a.citation,'$.publicationDate') AS publicationDate,
         json_extract(a.citation,'$.bibliography') AS bibliography, r.score, r.cited
       FROM rated r JOIN portal_citations a ON a.id=r.citation_id
-      ${score ? 'WHERE r.score=?' : ''}
+      ${selected.length ? `WHERE r.score IN (${selected.map(() => '?').join(',')})` : ''}
       ORDER BY r.created DESC, r.request_id DESC, r.model, a.rank LIMIT ? OFFSET ?`,
-      ...args, ...(score ? [Number(score)] : []), size, (page - 1) * size),
+      ...args, ...selected, size, (page - 1) * size),
   ]);
   const scores: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   for (const row of breakdown.results) scores[Number(row.score)] = Number(row.n);
-  const total = score ? scores[Number(score)] : Object.values(scores).reduce((sum, n) => sum + n, 0);
+  const total = (selected.length ? selected.map(n => scores[n]) : Object.values(scores)).reduce((sum, n) => sum + n, 0);
   return { scores, items: documents.results as RatedReference[], page, total, pages: Math.ceil(total / size) };
 }

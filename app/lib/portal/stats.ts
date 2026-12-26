@@ -124,6 +124,9 @@ export async function monthlyStats(c:Ctx) {
   if (c.query.get('detail') === 'notice-cases') return noticeCases(c,base,args,!!model);
   if (c.query.get('detail') === 'ratings') return ratingDetails(c,base,args);
   const counts = `COUNT(t.score) AS ratings,COUNT(t.cited) AS confirmed,coalesce(SUM(t.cited),0) AS cited,ROUND(AVG(t.score),2) AS avgScore`;
+  const scoreCounts = `${counts},COUNT(CASE WHEN t.score>=4 THEN 1 END) AS higher,
+    COUNT(CASE WHEN t.score=3 THEN 1 END) AS equal,COUNT(CASE WHEN t.score<=2 THEN 1 END) AS lower,
+    coalesce(SUM(t.score),0) AS points`;
   const utilization = (alias: 'j' | 'p') => `COUNT(DISTINCT CASE WHEN t.cited=1 THEN ${alias}.request_id END) AS utilized`;
   if (c.query.get('detail') === 'applications') {
     c.allow(c.admin);
@@ -175,7 +178,7 @@ export async function monthlyStats(c:Ctx) {
   const groups = c.admin || c.manager ? requestGroups(byBureau) : '';
   const performanceSql = `SELECT g.bureau,g.division,g.cpc4,
     ${applications},COUNT(DISTINCT j.request_id) AS requests,COUNT(DISTINCT j.result_id) AS delivered,
-    COUNT(DISTINCT CASE WHEN j.evaluated THEN j.result_id END) AS evaluated,${counts}
+    COUNT(DISTINCT CASE WHEN j.evaluated THEN j.result_id END) AS evaluated,${scoreCounts}
     FROM tracked j JOIN request_groups g ON g.request_id=j.request_id
     LEFT JOIN portal_ratings t ON j.evaluated=1 AND t.result_id=j.result_id
     GROUP BY g.bureau,g.division,g.cpc4 ORDER BY g.bureau,g.division,g.cpc4`;
@@ -186,8 +189,7 @@ export async function monthlyStats(c:Ctx) {
         SUM((SELECT COUNT(*) FROM portal_citations a WHERE a.result_id=j.result_id)) AS documents,
         SUM(state='failed') AS failed,ROUND(AVG(hours),2) AS avgHours FROM tracked j GROUP BY model
       ), scores AS (
-      SELECT j.model,${counts},${utilization('j')},
-        SUM(t.score>=4) AS higher,SUM(t.score=3) AS equal,SUM(t.score<=2) AS lower,SUM(t.score) AS points
+      SELECT j.model,${scoreCounts},${utilization('j')}
       FROM jobs j JOIN portal_ratings t ON t.result_id=j.result_id WHERE j.evaluated=1 GROUP BY j.model)
       SELECT b.*,coalesce(s.ratings,0) AS ratings,coalesce(s.cited,0) AS cited,coalesce(s.confirmed,0) AS confirmed,
         coalesce(s.higher,0) AS higher,coalesce(s.equal,0) AS equal,coalesce(s.lower,0) AS lower,coalesce(s.points,0) AS points,
