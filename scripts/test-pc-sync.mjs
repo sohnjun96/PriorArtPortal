@@ -1,7 +1,7 @@
 // Run after build:pages. No deployed service, real bureau or external AI is involved.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -98,15 +98,25 @@ async function pythonClient(key, requests) {
         publicationFile:item.applicationNumber+'/publication.pdf',
         resultFile:item.applicationNumber+'/'+model.resultFile}]);
     }
-    await copyFile('frontier/examples/upload.json',join(folder,first.resultFile));
-    await writeFile(join(folder,last.resultFile+'.tmp'),'{}');
+    const stale = join(folder,'chatgpt.tmp'), live = join(folder,'claude.tmp');
+    await writeFile(stale,'interrupted');
+    await writeFile(live,'in progress');
+    const old = new Date(Date.now() - (3 * 60 * 60 + 5) * 1000);
+    await utimes(stale,old,old);
+    const recovered = await cycle();
+    assert.deepEqual(recovered.research,research);
+    assert(!(await readdir(folder)).includes('chatgpt.tmp'));
+    assert.equal(await readFile(live,'utf8'),'in progress');
+    await copyFile('frontier/examples/upload.json',stale);
+    await rename(stale,join(folder,first.resultFile));
     const partial = await cycle();
     assert.equal(partial.pdfs,0);
     assert.equal(partial.items[0].assignmentId,item.assignmentId);
     assert.deepEqual(partial.items[0].models.map(m=>m.assigned),[false,true]);
     assert.deepEqual(partial.research,{chatgpt:[],claude:research.claude});
     assert.equal((await json(join(folder,'chatgpt.receipt.json'))).jobId,first.jobId);
-    await copyFile('frontier/examples/upload-empty.json',join(folder,last.resultFile));
+    await copyFile('frontier/examples/upload-empty.json',live);
+    await rename(live,join(folder,last.resultFile));
     const refilled = await cycle();
     assert.equal(refilled.pdfs,1);
     assert.equal(refilled.items.length,1);

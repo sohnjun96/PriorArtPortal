@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import time
 from contextlib import contextmanager
@@ -15,6 +16,7 @@ from client import (Client, KEY_ENV, NPL_FIELDS, PortalError, encode, field, ide
                     read, require, validate, write)
 
 MAX_ACTIVE = 5
+DRAFT_TIMEOUT_SECONDS = 3 * 60 * 60
 PDF_FILE = 'publication.pdf'
 LOCAL_ERRORS = (OSError, ValueError, KeyError, TypeError, PortalError)
 
@@ -169,6 +171,39 @@ class Queue:
         item['publicationFile'] = PDF_FILE
         return True
 
+    def has_result(self, row, model, ready):
+        pending = self.outbox / (row['assignmentId'] + '_' + identifier(model['jobId']) + '.json')
+        return any(p.exists() or p.is_symlink() for p in (ready, ready.with_suffix('.receipt.json'), pending))
+
+    def expire_drafts(self, row, folder):
+        """Recover interrupted investigations without sweeping unrelated temporary files."""
+        cutoff = time.time_ns() - DRAFT_TIMEOUT_SECONDS * 1_000_000_000
+        errors = 0
+        for model in row['models']:
+            if not model['assigned'] or model.get('state', 'in_progress') != 'in_progress':
+                continue
+            ready = folder / result_name(model['name'])
+            draft = ready.with_suffix('.tmp')
+            try:
+                previous = draft.lstat()
+                if not stat.S_ISREG(previous.st_mode) or previous.st_mtime_ns > cutoff:
+                    continue
+                if self.has_result(row, model, ready):
+                    continue
+                # An AI may have refreshed or replaced the marker while we checked the result.
+                current = draft.lstat()
+                if not os.path.samestat(previous, current) or current.st_mtime_ns != previous.st_mtime_ns:
+                    continue
+                draft.unlink()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                warn(draft.relative_to(self.root), PortalError('임시 파일을 정리하지 못했습니다. 다음 동기화 때 다시 시도합니다.'))
+                errors += 1
+            else:
+                print(f'[{draft.relative_to(self.root)}] 3시간 이상 갱신되지 않은 임시 파일을 삭제했습니다.', flush=True)
+        return errors
+
     def research_tasks(self, rows):
         """Provide the two AIs with relative file paths in request order. No credentials or network work."""
         tasks = {}
@@ -179,8 +214,7 @@ class Queue:
                 if not (model['assigned'] and model.get('state') == 'in_progress' and row['publicationFile'] == PDF_FILE):
                     continue
                 ready = folder / result_name(model['name'])
-                pending = self.outbox / (row['assignmentId'] + '_' + identifier(model['jobId']) + '.json')
-                if any(p.exists() or p.is_symlink() for p in (ready, ready.with_suffix('.receipt.json'), pending)):
+                if self.has_result(row, model, ready):
                     continue
                 jobs.append({'inputFile': row['inputFile'],
                              'publicationFile': (folder / PDF_FILE).relative_to(self.root).as_posix(),
@@ -324,6 +358,7 @@ class Queue:
                 write(path, data)
             item['inputFile'] = path.relative_to(self.root).as_posix()
             item['inputDigest'] = hashlib.sha256(data).hexdigest()
+            errors += self.expire_drafts(item, folder)
         # Only this ordered list is authoritative. Old folders stay available for review.
         write(self.index, {'items': items, 'research': self.research_tasks(items)})
         return {'active': len(items), 'downloaded': downloaded, 'pdfs': pdfs, 'uploaded': uploaded, 'errors': errors}

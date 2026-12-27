@@ -1,5 +1,6 @@
 """Tests for the model-specific worklists, direct JSON results and legacy local runner."""
 import hashlib
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,6 +37,78 @@ class ResearchTests(unittest.TestCase):
                            for j, name in enumerate(('ChatGPT', 'Claude'))],
                 'input': {'claimSetId': 'test', 'searchReferenceDate': '2024-01-02', 'maxDocuments': 2,
                           'claims': [{'number': 1, 'text': '청구항 본문'}]}}
+
+    def old_draft(self, name):
+        path = self.folder / name
+        path.write_text('interrupted', encoding='utf-8')
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+        return path
+
+    def test_restart_expires_only_model_drafts_idle_at_least_three_hours(self):
+        work = read(self.sync.index)['research']
+        stale = self.old_draft('chatgpt.tmp')
+        live = self.old_draft('claude.tmp')
+        other = self.old_draft('unrelated.tmp')
+        extra = self.old_draft('claude.json.tmp')
+        # The second model refreshed its marker one second later.
+        os.utime(live, (1_700_000_001, 1_700_000_001))
+        now = (1_700_000_000 + 3 * 3600) * 1_000_000_000
+        self.pc.api.side_effect = [{'items': [self.item()]}]
+        with patch('pc_sync.time.time_ns', return_value=now), patch('builtins.print'):
+            counts = Queue(self.pc).sync()
+        self.assertEqual((counts['errors'], counts['uploaded']), (0, 0))
+        self.assertEqual(read(self.sync.index)['research'], work)
+        for path in (live, other, extra):
+            self.assertEqual(path.read_text(encoding='utf-8'), 'interrupted')
+        stale.touch(exist_ok=False)  # The next scheduled run can claim the same job.
+
+    def test_draft_cleanup_respects_assignment_and_delivery_state(self):
+        files = [self.old_draft(name) for name in ('chatgpt.tmp', 'claude.tmp')]
+        item = self.item()
+        item['models'][0]['assigned'] = False
+        item['models'][1]['state'] = 'delivered'
+        self.pc.api.side_effect = [{'items': [item]}, {'items': [self.item()]}]
+        self.sync.sync()
+        self.assertTrue(all(p.is_file() for p in files))
+        write(self.output, self.report)
+        write(self.folder / 'claude.receipt.json', {})
+        self.sync.sync()
+        self.assertTrue(all(p.is_file() for p in files))
+        self.assertEqual(read(self.output), self.report)
+        self.assertEqual(read(self.sync.index)['research'], {'chatgpt': [], 'claude': []})
+
+    def test_draft_refreshed_during_cleanup_survives(self):
+        draft = self.old_draft('chatgpt.tmp')
+        original = Path.lstat
+
+        def refresh(path):
+            info = original(path)
+            if path == draft:
+                path.touch()
+            return info
+
+        self.pc.api.side_effect = [{'items': [self.item()]}]
+        with patch.object(Path, 'lstat', refresh):
+            self.sync.sync()
+        self.assertTrue(draft.is_file())
+
+    def test_locked_draft_retries_on_next_sync(self):
+        draft = self.old_draft('chatgpt.tmp')
+        unlink = Path.unlink
+
+        def unlink_unlocked(path, **kwargs):
+            if path == draft:
+                raise PermissionError()
+            unlink(path, **kwargs)
+
+        self.pc.api.side_effect = [{'items': [self.item()]}, {'items': [self.item()]}]
+        with patch.object(Path, 'unlink', unlink_unlocked), patch('pc_sync.warn') as warning:
+            self.assertEqual(self.sync.sync()['errors'], 1)
+        warning.assert_called_once()
+        self.assertTrue(draft.is_file())
+        with patch('builtins.print'):
+            self.assertEqual(self.sync.sync()['errors'], 0)
+        self.assertFalse(draft.exists())
 
     def test_model_worklists_and_independent_direct_results(self):
         work = read(self.sync.index)['research']

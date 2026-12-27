@@ -177,6 +177,7 @@ function ResearchSkill() {
         <li>ZIP 안의 <code>portal-prior-art</code> 폴더를 사용자 홈의 Codex용 <code>.codex/skills</code> 또는 Claude Code용 <code>.claude/skills</code>에 넣으세요. 둘 다 사용하면 각각 설치하세요.</li>
         <li>동기화 폴더를 열고 아래 모델별 문구로 실행하거나 각 앱에서 로컬 작업으로 예약하세요. 웹 검색과 로컬 파일 읽기·쓰기가 필요합니다.</li>
       </ol>
+      <p>조사 중 임시 파일이 3시간 이상 갱신되지 않으면 Python이 동기화할 때 삭제합니다. 다음 예약 실행에서 해당 건을 다시 조사할 수 있습니다.</p>
       <label>진행 목록 경로 (선택)
         <input type="text" autoComplete="off" value={queue} onChange={event => setQueue(event.target.value)}
           placeholder="동기화 프로그램에 표시된 queue.json 전체 경로" />
