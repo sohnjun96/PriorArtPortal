@@ -15,7 +15,7 @@ export function UsageDialog({ row, reason, filter, close }: UsageSelection & { f
   const summary = reason === 'started' || reason === 'classified';
 
   function choices(label: string, keys: NoticeReason[], current: NoticeReason, select: (next: NoticeReason) => void) {
-    return <div className="pp-stat-choices" role="group" aria-label={label}>
+    return <div className="pp-usage-filters" role="group" aria-label={label}>
       {keys.map((key, index) => <button key={key} type="button" aria-pressed={key === current}
         disabled={!count(key)} onClick={() => select(key)}>
         {index === 0 ? '전체' : noticeLabels[key]} <strong>{count(key).toLocaleString('ko-KR')}건</strong>
@@ -33,9 +33,7 @@ export function UsageDialog({ row, reason, filter, close }: UsageSelection & { f
       {grade === 'full' && choices('전부활용 유형', count('basis')
         ? ['full', 'directGrant', 'noInventive', 'fullMatch', 'basis']
         : ['full', 'directGrant', 'noInventive', 'fullMatch'], basis, setBasis)}
-      <div className="pp-notice-cases pp-stat-results">
-        <NoticeCaseList key={selected} model={row.model} filter={params.toString()} reason={selected} total={count(selected)} />
-      </div>
+      <NoticeCaseList key={selected} model={row.model} filter={params.toString()} reason={selected} total={count(selected)} />
     </div>
   </RecordDialog>;
 }

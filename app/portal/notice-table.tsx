@@ -1,18 +1,43 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import AppIcon from '@/app/components/app-icon';
 import type { NoticeCases, NoticeReason } from '@/app/lib/portal/notice-stats';
 import { call, modelText, numberText, problem, useData, usePortal } from './common';
 import { detailPages, Pager } from './pager';
-import { bureauLabel, classified, countText, noticeLabels, percent, rateParts, unknownBasis, type Row, type Stats, type Table } from './statistics-report';
+import { classified, countText, noticeLabels, percent, rateParts, unknownBasis, type Row, type Stats, type Table } from './statistics-report';
 import { NoticeEvidence } from './utilization';
 
 const grades = ['full','partial','none','unresolved'] as const;
 type Grade = typeof grades[number];
 type Selection = {model:string; reason:Grade|'basis'; total:number};
 
-function caseLabel(category: NoticeCases['items'][number]['category'], reason: NoticeReason) {
-  const mixed = reason === 'started' || reason === 'classified' || reason === 'novelty' || reason === 'primaryMatch';
-  const full = category !== 'partial' && category !== 'none' && category !== 'unresolved';
-  return (mixed && full ? '전부활용 · ' : '') + noticeLabels[category];
+function UsageCaseTable({ items, expanded, toggle }: {
+  items: NoticeCases['items']; expanded?: string; toggle: (id: string) => void;
+}) {
+  return <table aria-label="의뢰별 활용 판정">
+    <thead><tr>
+      {['출원번호', '의뢰일', '판정 유형', '발송일 · 문서명'].map(label => <th key={label} scope="col">{label}</th>)}
+    </tr></thead>
+    <tbody>{items.map((item, i) => {
+      const id = item.category === 'fullMatch' ? item.requestId : null;
+      const open = !!id && expanded === id;
+      return <Fragment key={id ?? i}>
+        <tr>
+          <th scope="row">{numberText(item.applicationNumber)}</th>
+          <td>{item.requested}</td>
+          <td>{noticeLabels[item.category]}</td>
+          <td><div className="pp-usage-dispatch">
+            {item.dispatch || '—'}
+            {id && <button type="button" aria-expanded={open} onClick={() => toggle(id)}>
+              인용문헌 대조<AppIcon name="arrow-down2" size={14} />
+            </button>}
+          </div></td>
+        </tr>
+        {open && <tr><td colSpan={4} className="pp-usage-evidence">
+          <NoticeEvidence item={{ requestId: id, bureau: item.bureau, demo: item.demo }} />
+        </td></tr>}
+      </Fragment>;
+    })}</tbody>
+  </table>;
 }
 
 function Cases({selection,filter,close}:{selection:Selection;filter:string;close:()=>void}) {
@@ -41,6 +66,7 @@ export function NoticeCaseList({reason,model,total,filter,inspect=false}:{
   const [retry,setRetry]=useState(0);
   const [checking,setChecking]=useState<string>();
   const [evidence,setEvidence]=useState<string>();
+  const toggleEvidence=(id:string)=>setEvidence(current=>current===id ? undefined : id);
   const list=useRef<HTMLDivElement>(null);
   const manual=inspect && reason==='basis';
   function checkBasis(item:NoticeCases['items'][number]) {
@@ -65,33 +91,41 @@ export function NoticeCaseList({reason,model,total,filter,inspect=false}:{
     setEvidence(undefined);
     setPage(next);
     list.current?.focus({preventScroll:true});
-    list.current?.scrollIntoView({block:'start'});
+    if (inspect) list.current?.scrollIntoView({block:'start'});
+    else list.current?.scrollTo(0,0);
   }
-  return <div ref={list} tabIndex={-1} role="region" aria-label={noticeLabels[reason]+' 의뢰 목록'}>
+  function inspectionRow(item: NoticeCases['items'][number], index: number) {
+    const { requestId } = item;
+    const selectedCitations = item.category === 'partial' ? item.manual : undefined;
+    const open = !!requestId && requestId === evidence;
+    return <li key={index}>
+      <div>
+        <b>{numberText(item.applicationNumber)}</b>
+        <small>{item.bureau} · 의뢰 {item.requested}</small>
+      </div>
+      <div>
+        <small>{item.dispatch}</small><p>{item.reason}</p>
+        {manual && requestId && item.checked &&
+          <button type="button" className="pp-small" disabled={busy} onClick={()=>checkBasis(item)}>
+            {checking===requestId ? '확인 중…' : '진보성 확인'}
+          </button>}
+        {!manual && requestId && <button type="button" className="pp-small"
+          aria-expanded={open} onClick={()=>toggleEvidence(requestId)}>
+          {selectedCitations ? (open ? '인용발명 접기' : '인용발명 보기')
+            : (open ? '인용문헌 대조 접기' : '인용문헌 대조')}
+        </button>}
+      </div>
+      {open && <NoticeEvidence item={{...item, requestId, manual: selectedCitations}} />}
+    </li>;
+  }
+  return <div ref={list} className={inspect ? undefined : 'pp-stat-results pp-usage-list'}
+    tabIndex={inspect ? -1 : 0} role="region" aria-label={noticeLabels[reason]+' 의뢰 목록'}>
     {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)}
       <button type="button" onClick={()=>setRetry(retry+1)}>다시 시도</button>
     </div> : !result ? <div className="pp-wait" role="status">불러오는 중</div> : <>
-      {result.items.length ? <ul>{result.items.map((item,i)=><li key={i}>
-        <div>
-          <b>{numberText(item.applicationNumber)}</b>
-          {!inspect && <strong>{item.title}</strong>}
-          <small>{inspect ? item.bureau : bureauLabel(item.bureau)+' · '+item.division} · 의뢰 {item.requested}</small>
-        </div>
-        <div>
-          {!inspect && <span className="pp-usage-badge" data-category={item.category}>{caseLabel(item.category,reason)}</span>}
-          <small>{item.dispatch}</small><p>{item.reason}</p>
-          {manual && item.requestId && item.checked &&
-            <button type="button" className="pp-small" disabled={busy} onClick={()=>checkBasis(item)}>
-              {checking===item.requestId ? '확인 중…' : '진보성 확인'}
-            </button>}
-          {!manual && item.requestId && <button type="button" className="pp-small"
-            aria-expanded={evidence===item.requestId} onClick={()=>setEvidence(evidence===item.requestId ? undefined : item.requestId ?? undefined)}>
-            {item.manual ? (evidence===item.requestId ? '인용발명 접기' : '인용발명 보기')
-              : (evidence===item.requestId ? '인용문헌 대조 접기' : '인용문헌 대조')}
-          </button>}
-        </div>
-        {evidence && item.requestId===evidence && <NoticeEvidence item={{...item,requestId:evidence}} />}
-      </li>)}</ul> : <p>현재 조건에 해당하는 건이 없습니다.</p>}
+      {!result.items.length ? <p>현재 조건에 해당하는 건이 없습니다.</p>
+        : !inspect ? <UsageCaseTable items={result.items} expanded={evidence} toggle={toggleEvidence} />
+        : <ul>{result.items.map(inspectionRow)}</ul>}
       <Pager label={noticeLabels[reason]} page={page} pages={detailPages(total,result)} onChange={changePage} />
     </>}
   </div>;

@@ -687,6 +687,7 @@ async function checkManualUsage({admin,frontier,examiner,worker,request,readCase
     const item=await detail('full');
     assert.equal(item.category,basis);
     assert.match(item.reason,/직권 판정/);
+    assert.equal(item.requestId,null); // The saved notice has no findings to compare.
     assert.ok(item.dispatch);
   }
   await save({grade:'partial',citationIds:[b,a]});
@@ -716,6 +717,11 @@ async function checkManualUsage({admin,frontier,examiner,worker,request,readCase
   const hit=await frontier(auto,'POST',{example:'novelty'});
   assert.equal(hit.assessment.novelty,true);
   current=await frontier(manual);
+  await save({grade:'full',basis:'fullMatch'});
+  assert.equal((await detail('fullMatch')).requestId,request.requestId);
+  assert.equal((await detail('full')).requestId,request.requestId);
+  await save({grade:'full',basis:'noInventive'});
+  assert.equal((await detail('full')).requestId,null);
   const other=current.documents.find(d=>d.sources.some(s=>s.model===model && s.rank===2)).citationId;
   await save({grade:'partial',citationIds:[other]});
   assert.equal((await stats()).total.novelty,original.total.novelty);

@@ -162,8 +162,10 @@ export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:bo
     mu.request_id IS NOT NULL AS manual,
     CASE WHEN s.grade='full' THEN coalesce(s.basis,'basis') WHEN s.classified THEN s.grade ELSE 'unresolved' END AS category,
     ${missing ? "r.id AS requestId,a.checked," :
-      `CASE WHEN mu.request_id IS NOT NULL THEN CASE WHEN s.grade='partial' THEN r.id END
-        WHEN s.classified AND json_array_length(a.assessment,'$.notices[0].findings')>0 THEN r.id END AS requestId,`}
+      `CASE WHEN mu.request_id IS NOT NULL AND s.grade='partial' THEN r.id
+        WHEN s.classified AND json_array_length(a.assessment,'$.notices[0].findings')>0
+          AND (mu.request_id IS NULL OR (s.grade='full' AND s.basis='fullMatch' AND a.delivery_revision=mu.delivery_revision))
+          THEN r.id END AS requestId,`}
     (SELECT json_extract(h.value,'$.date')||' '||json_extract(h.value,'$.title')
      FROM json_each(CASE WHEN (mu.request_id IS NOT NULL OR NOT s.classified) AND (a.request_id IS NULL OR l.checked>a.checked)
        THEN l.assessment ELSE a.assessment END,'$.history') h
