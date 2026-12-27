@@ -154,12 +154,15 @@ export async function downloadPcKit(bureau: string, getKey: () => Promise<string
   return writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
 
-async function downloadClientUpdate() {
-  const target = await chooseSaveFile('PriorArtPortal-PC-update.zip', 'application/zip', 'zip');
+async function downloadProgramUpdate(file: 'client.py' | 'pc_sync.py') {
+  const filename = file === 'pc_sync.py' ? 'PriorArtPortal-PC-sync-update.zip' : 'PriorArtPortal-PC-update.zip';
+  const target = await chooseSaveFile(filename, 'application/zip', 'zip');
   if (!target) return;
-  const [{ default: JSZip }, client] = await Promise.all([import('jszip'), import('../../frontier/client.py?raw')]);
+  const [{ default: JSZip }, source] = await Promise.all([
+    import('jszip'), file === 'pc_sync.py' ? import('../../frontier/pc_sync.py?raw') : import('../../frontier/client.py?raw'),
+  ]);
   const zip = new JSZip();
-  zip.file('client.py', client.default);
+  zip.file(file, source.default);
   await writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
 
@@ -223,6 +226,7 @@ function ScheduleHelp() {
 }
 
 function PcSync({ children }: { children: ReactNode }) {
+  const { run, busy } = usePortal();
   return <div className="pp-stack pp-pc-guide">
     <div>
       <h2>PC에서 선행기술조사 시작하기</h2>
@@ -250,8 +254,17 @@ function PcSync({ children }: { children: ReactNode }) {
         <div><dt>의뢰 수신</dt><dd><code>input.json</code>에 청구항과 모델 목록이, <code>publication.pdf</code>에 공개공보가 저장됩니다.</dd></div>
         <div><dt>조사 중</dt><dd><code>chatgpt.tmp</code> 또는 <code>claude.tmp</code>가 3시간 이상 갱신되지 않으면 동기화 때 정리하고 다음 예약에서 다시 조사합니다.</dd></div>
         <div><dt>조사 완료</dt><dd><code>chatgpt.json</code> 또는 <code>claude.json</code>이 생기면 Python이 다음 동기화 때 자동으로 납품합니다.</dd></div>
-        <div><dt>납품 완료</dt><dd>포털이 접수하면 <code>chatgpt.receipt.json</code> 또는 <code>claude.receipt.json</code>이 생깁니다.</dd></div>
+        <div><dt>모델별 접수</dt><dd>포털이 접수하면 <code>chatgpt.receipt.json</code> 또는 <code>claude.receipt.json</code>이 생깁니다.</dd></div>
+        <div><dt>납품 완료</dt><dd>담당 모델이 모두 접수되면 Python이 출원번호 폴더를 통째로 <strong>work/완료된 건</strong>으로 옮깁니다. 일부만 접수된 건은 원래 위치에 남습니다.</dd></div>
       </dl>
+      <details>
+        <summary>기존 PC에 완료 폴더 자동 정리 기능 추가하기</summary>
+        <p>동기화 창에서 <kbd>Ctrl+C</kbd>를 누르고 아래 ZIP의 <code>pc_sync.py</code>만 기존 파일과 교체한 뒤{' '}
+          <code>start.cmd</code>를 다시 실행하세요. 기존 키와 설정은 유지됩니다. 이전에 납품한 건도 접수증을 확인해 정리합니다.</p>
+        <button type="button" className="pp-small" disabled={busy} onClick={() => run(() => downloadProgramUpdate('pc_sync.py'))}>
+          <AppIcon name="document-download" size={17} />pc_sync.py 업데이트 받기 (ZIP)
+        </button>
+      </details>
       <p>동기화를 멈추려면 <kbd>Ctrl+C</kbd>를 누르세요. 다시 시작할 때는 같은 폴더에서 <code>start.cmd</code>를 실행하세요.</p>
     </section>
     <UploadExamples />
@@ -313,7 +326,7 @@ $list | ConvertTo-Json -Depth 6`;
           <li><b>403</b> 포털에서 거부했다면 키를 발급한 심사국과 조사 권한을 확인하세요.
             구버전에서 “담당 권한을 확인하세요”가 뜨면 먼저 동기화를 멈추고 아래 ZIP의 <code>client.py</code>만
             기존 파일과 교체한 뒤 <code>start.cmd</code>를 다시 실행하세요. 기존 키와 작업 폴더는 유지됩니다.
-            <div><button type="button" className="pp-small" disabled={busy} onClick={() => run(downloadClientUpdate)}>
+            <div><button type="button" className="pp-small" disabled={busy} onClick={() => run(() => downloadProgramUpdate('client.py'))}>
               <AppIcon name="document-download" size={17} />client.py 업데이트 받기 (ZIP)
             </button></div>
           </li>

@@ -18,6 +18,7 @@ from client import (Client, KEY_ENV, NPL_FIELDS, PortalError, encode, field, ide
 MAX_ACTIVE = 5
 DRAFT_TIMEOUT_SECONDS = 3 * 60 * 60
 PDF_FILE = 'publication.pdf'
+COMPLETED_DIR = '완료된 건'
 LOCAL_ERRORS = (OSError, ValueError, KeyError, TypeError, PortalError)
 
 
@@ -129,6 +130,71 @@ def check_report(data, source):
 def warn(item, error):
     detail = str(error) if isinstance(error, PortalError) else '파일 또는 응답 형식을 확인하세요.'
     print(f'[{item}] {detail}', file=sys.stderr, flush=True)
+
+
+def delivered_folder(root, folder, active_ids):
+    """Only positive receipts establish delivery. A recall also removes a row from the queue."""
+    source = folder / 'input.json'
+    if (folder.resolve() != folder or not source.is_file() or source.is_symlink()
+            or not any(folder.glob('*.receipt.json'))):
+        return None
+    data = read(source)
+    aid = assignment_id(data['assignmentId'])
+    if aid in active_ids or any((root / 'outbox').glob(aid + '_*.json')):
+        return None
+    # Check the application number and (for repeated requests) the parent assignment ID.
+    assignment_folder(root, {**data, 'inputFile': source.relative_to(root).as_posix()})
+    confirmed = False
+    for model in data['models']:
+        ready = folder / result_name(model['name'])
+        receipt = ready.with_suffix('.receipt.json')
+        if ready.with_suffix('.tmp').exists() or receipt.is_symlink():
+            return None
+        if not receipt.is_file():
+            # A PC may be assigned only the remaining models of an already partially delivered request.
+            if model['assigned'] is False and model.get('state') == 'delivered':
+                continue
+            return None
+        record = read(receipt)
+        require(record['assignmentId'] == aid and record['jobId'] == identifier(model['jobId'])
+                and record['deliveryId'], '접수증이 배정 정보와 일치하지 않아 이동하지 않았습니다.')
+        confirmed = True
+    return aid if confirmed else None
+
+
+def archive_completed(root, active_ids):
+    """After publishing the active queue, also reconcile older deliveries and retry locked folders."""
+    archive = root / COMPLETED_DIR
+    moved = errors = 0
+    for pattern in ('??-????-???????', 'repeat/*/??-????-???????'):
+        for folder in root.glob(pattern):
+            if not re.fullmatch(r'[0-9]{2}-[0-9]{4}-[0-9]{7}', folder.name):
+                continue
+            try:
+                aid = delivered_folder(root, folder, active_ids)
+                if not aid:
+                    continue
+                target = archive / folder.name
+                if target.exists() or target.is_symlink():
+                    target = archive / 'repeat' / aid / folder.name
+                require(target.resolve() == target and not target.exists() and not target.is_symlink(),
+                        '완료된 건의 저장 경로가 이미 있거나 다른 위치에 연결되어 있습니다.')
+                target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                folder.rename(target)
+            except LOCAL_ERRORS as err:
+                warn(folder.relative_to(root), err if isinstance(err, PortalError) else
+                     PortalError('완료 폴더로 옮기지 못했습니다. 다음 동기화 때 다시 시도합니다.'))
+                errors += 1
+                continue
+            moved += 1
+            if folder.parent != root:
+                # Remove only empty repeat containers. Never delete any remaining files.
+                try:
+                    folder.parent.rmdir()
+                    folder.parent.parent.rmdir()
+                except OSError:
+                    pass
+    return moved, errors
 
 
 class Queue:
@@ -359,9 +425,11 @@ class Queue:
             item['inputFile'] = path.relative_to(self.root).as_posix()
             item['inputDigest'] = hashlib.sha256(data).hexdigest()
             errors += self.expire_drafts(item, folder)
-        # Only this ordered list is authoritative. Old folders stay available for review.
+        # Publish the new queue first so a restart cannot stage files from an archived assignment.
         write(self.index, {'items': items, 'research': self.research_tasks(items)})
-        return {'active': len(items), 'downloaded': downloaded, 'pdfs': pdfs, 'uploaded': uploaded, 'errors': errors}
+        archived, archive_errors = archive_completed(self.root, active_ids)
+        return {'active': len(items), 'downloaded': downloaded, 'pdfs': pdfs, 'uploaded': uploaded,
+                'archived': archived, 'errors': errors + archive_errors}
 
 
 @contextmanager

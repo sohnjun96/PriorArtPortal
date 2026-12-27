@@ -123,13 +123,21 @@ async function pythonClient(key, requests, packaged=false) {
     assert.deepEqual(partial.items[0].models.map(m=>m.assigned),[false,true]);
     assert.deepEqual(partial.research,{chatgpt:[],claude:research.claude});
     assert.equal((await json(join(folder,'chatgpt.receipt.json'))).jobId,first.jobId);
+    assert(!(await readdir(root)).includes('완료된 건'));
     await copyFile('frontier/examples/upload-empty.json',live);
     await rename(live,join(folder,last.resultFile));
     const refilled = await cycle();
     assert.equal(refilled.pdfs,1);
     assert.equal(refilled.items.length,1);
     assert.equal(refilled.items[0].requestId,requests[1].requestId);
-    assert.equal((await json(join(folder,'claude.receipt.json'))).jobId,last.jobId);
+    const archived = join(root,'완료된 건',item.applicationNumber);
+    assert(!(await readdir(root)).includes(item.applicationNumber));
+    assert.equal((await json(join(archived,'input.json'))).assignmentId,item.assignmentId);
+    assert.deepEqual(await readFile(join(archived,'publication.pdf')),publication);
+    for (const m of [first,last]) {
+      assert.equal((await json(join(archived,m.name+'.receipt.json'))).jobId,m.jobId);
+      assert(Array.isArray((await json(join(archived,m.resultFile))).documents));
+    }
     const next = refilled.items[0], model = next.models[0];
     const nextFolder = dirname(join(root,next.inputFile));
     await copyFile('frontier/examples/upload-minimal.json',join(nextFolder,model.resultFile));

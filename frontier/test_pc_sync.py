@@ -159,6 +159,83 @@ class PcSyncTests(unittest.TestCase):
         self.client.api.side_effect = [self.receipt(0), {'items': []}]
         self.assertEqual(self.queue.sync()['uploaded'], 1)
 
+    def test_archive_requires_final_receipt_even_after_restart(self):
+        for file in self.files:
+            write(file, self.result)
+        self.client.api.side_effect = [self.receipt(0), PortalError('연결 종료'), {'items': []}]
+        self.assertEqual(self.queue.sync()['archived'], 0)
+        self.assertTrue(self.folder.is_dir())
+        self.client.api.side_effect = [self.receipt(1), {'items': []}]
+        counts = Queue(self.client).sync()
+        self.assertEqual((counts['uploaded'], counts['archived'], counts['errors']), (1, 1, 0))
+        archive = self.queue.root / '완료된 건' / self.folder.name
+        self.assertFalse(self.folder.exists())
+        for index, file in enumerate(self.files):
+            self.assertEqual(read(archive / file.name), self.result)
+            self.assertEqual(read(archive / file.with_suffix('.receipt.json').name), self.receipt(index))
+        self.client.api.side_effect = [{'items': []}]
+        self.assertEqual(self.queue.sync()['archived'], 0)
+
+    def test_archive_older_deliveries_skips_active_drafts_pending_and_bad_receipts(self):
+        for i, file in enumerate(self.files):
+            write(file, self.result)
+            write(file.with_suffix('.receipt.json'), self.receipt(i))
+        self.client.api.return_value = self.page()
+        self.assertEqual(self.queue.sync()['archived'], 0)
+        self.client.api.return_value = {'items': []}
+        draft = self.files[0].with_suffix('.tmp')
+        draft.touch()
+        self.assertEqual(self.queue.sync()['archived'], 0)
+        draft.unlink()
+        self.assertEqual(read(self.queue.index)['items'], [])
+        pending = self.queue.outbox / (self.aid + '_' + self.jobs[0] + '.json')
+        write(pending, {})
+        self.assertEqual(self.queue.sync()['archived'], 0)
+        pending.unlink()
+        receipt = self.files[0].with_suffix('.receipt.json')
+        write(receipt, self.receipt(1))
+        self.assertEqual(self.queue.sync()['archived'], 0)
+        write(receipt, dict(self.receipt(0), assignmentId='b' * 32))
+        self.assertEqual(self.queue.sync()['archived'], 0)
+        write(receipt, self.receipt(0))
+        with patch.object(Path, 'rename', side_effect=PermissionError()):
+            self.assertEqual(self.queue.sync()['errors'], 1)
+        self.assertTrue(self.folder.is_dir())
+        self.assertEqual(Queue(self.client).sync()['archived'], 1)
+        self.assertFalse(self.folder.exists())
+
+    def test_archive_repeat_preserves_both_assignments_and_other_pc_delivery(self):
+        first = self.page()['items'][0]
+        first['models'][1].update(assigned=False, state='delivered')
+        repeat = self.page()['items'][0]
+        repeat.update(assignmentId='b' * 32, requestId='another')
+        repeat['models'] = [dict(repeat['models'][0], jobId='3' * 36)]
+        self.client.api.return_value = {'items': [first, repeat]}
+        self.queue.sync()
+        other = self.queue.root / 'repeat' / repeat['assignmentId'] / self.folder.name
+        write(self.files[0], self.result)
+        write(other / 'chatgpt.json', {'documents': []})
+        self.client.api.side_effect = [self.receipt(0), dict(self.receipt(0), assignmentId=repeat['assignmentId'],
+                                                            jobId='3' * 36), {'items': []}]
+        self.assertEqual(self.queue.sync()['archived'], 2)
+        archive = self.queue.root / '완료된 건'
+        self.assertEqual(read(archive / self.folder.name / 'chatgpt.json'), self.result)
+        self.assertEqual(read(archive / other.relative_to(self.queue.root) / 'chatgpt.json'), {'documents': []})
+        self.assertFalse((self.queue.root / 'repeat').exists())
+
+    def test_archive_never_overwrites_an_existing_destination(self):
+        for i, file in enumerate(self.files):
+            write(file.with_suffix('.receipt.json'), self.receipt(i))
+        archive = self.queue.root / '완료된 건'
+        for target in (archive / self.folder.name, archive / 'repeat' / self.aid / self.folder.name):
+            target.mkdir(parents=True)
+            write(target / 'input.json', {'unchanged': True})
+        self.client.api.return_value = {'items': []}
+        counts = self.queue.sync()
+        self.assertEqual((counts['archived'], counts['errors']), (0, 1))
+        self.assertTrue(self.folder.is_dir())
+        self.assertTrue(all(read(p)['unchanged'] for p in archive.rglob('input.json')))
+
     def test_explicit_rejection_allows_correction(self):
         write(self.files[0], self.result)
         self.client.api.side_effect = [PortalError('거절', 400), self.page()]
