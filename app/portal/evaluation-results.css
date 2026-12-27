@@ -54,7 +54,8 @@
 .pp .pp-eval-documents button.pp-eval-link:hover:enabled { background: transparent; }
 .pp .pp-eval-link:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .pp .pp-eval-link :is(span,small) { min-width: 0; overflow-wrap: anywhere; }
-.pp .pp-eval-link small { font-size: 13px; font-variant-numeric: tabular-nums; }
+.pp .pp-eval-link span { font-variant-numeric: tabular-nums; }
+.pp .pp-eval-link small { flex-basis: 100%; font-size: 13px; }
 .pp .pp-eval-score, .pp .pp-eval-cited { display: inline-flex; align-items: center; vertical-align: middle; }
 .pp .pp-eval-score { gap: 9px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pp .pp-eval-scale { display: inline-flex; gap: 2px; }

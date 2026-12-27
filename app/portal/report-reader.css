@@ -160,7 +160,7 @@
 .pp .pp-reader-meta > span[data-scored=true] { color: var(--pp-good); font-weight: 700; }
 .pp .pp-reader-choice strong {
   font-size: 15px; line-height: 1.48; font-weight: 600; overflow: hidden; display: -webkit-box;
-  -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: keep-all;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: keep-all; overflow-wrap: anywhere;
 }
 .pp .pp-reader-choice small { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pp .pp-reader-has-memo { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--pp-blue); }
@@ -184,6 +184,9 @@
 .pp .pp-reader-source .pp-reader-copy .pp-tick { width: 16px; height: 16px; }
 .pp .pp-reader-paper > header h2 { font-size: 20px; line-height: 1.5; text-wrap: balance; }
 .pp .pp-reader-paper > header .pp-reader-reference { color: var(--pp-text); font-size: 16px; font-weight: 400; line-height: 1.7; letter-spacing: -.01em; }
+.pp .pp-reader-paper > header[data-from-requests=true] .pp-reader-reference {
+  padding: 12px 16px; background: #f1f2f4; border-radius: 8px; text-wrap: wrap;
+}
 .pp .pp-reader-reference strong { color: var(--pp-ink); font-size: 18px; }
 .pp .pp-reader-paper > header p { margin-top: 7px; font-size: 14px; }
 .pp .pp-reader-manual { display: block; font-size: 14px; color: var(--pp-pending); margin-top: 8px; }

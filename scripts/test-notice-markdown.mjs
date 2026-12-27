@@ -112,16 +112,29 @@ function loadComponent(relative, dependencies, name = 'default') {
     if (id.endsWith('.css')) return {};
     return require(id);
   } }, { filename: componentPath });
-  return componentRecord.exports[name];
+  return name === '*' ? componentRecord.exports : componentRecord.exports[name];
 }
 const AppIcon = loadComponent('../app/components/app-icon.tsx', {});
 const LiteratureLink = loadComponent('../app/components/literature-link.tsx', { '@/app/lib/literature-link': { literatureLink }, './app-icon': { __esModule: true, default: AppIcon } });
-const ReportMarkdown = loadComponent('../app/portal/report-reader.tsx', {
+const { ReportMarkdown, CitationInfo, References } = loadComponent('../app/portal/report-reader.tsx', {
   '@/app/components/notice-markdown': moduleRecord.exports,
-  '@/app/components/app-icon': {}, '@/app/components/literature-link': {},
-  '@/app/lib/portal/citations': {}, '@/app/lib/portal/request-evaluation': {},
-  './common': {}, './use-evaluation': {}, './autosave': {}, './evaluation-results': {},
-}, 'ReportMarkdown');
+  '@/app/components/app-icon': AppIcon, '@/app/components/literature-link': LiteratureLink,
+  '@/app/lib/portal/citations': loadComponent('../app/lib/portal/citations.ts', { '@/app/lib/evaluation': evaluation }, '*'),
+  '@/app/lib/portal/request-evaluation': {},
+  './common': { usePortal: () => ({ dataPrefix: '' }) }, './use-evaluation': {}, './autosave': {}, './evaluation-results': {},
+}, '*');
+const patent = { kind: 'patent', rank: 1, title: '조명 장치', documentNumber: 'CN114362153A' };
+const renderCitation = (citation, fromRequests = true) =>
+  renderToStaticMarkup(React.createElement(CitationInfo, { citation, fromRequests }));
+const list = renderToStaticMarkup(React.createElement(References, { citations: [patent], selected: 0, fromRequests: true }));
+assert.match(list, /<strong>CN114362153A<\/strong><small>조명 장치<\/small>/);
+assert.match(renderCitation(patent), /<h2>CN114362153A<\/h2><p>조명 장치<\/p>/);
+assert.match(renderCitation(patent, false), /<h2>조명 장치<\/h2><p>CN114362153A<\/p>/);
+assert(!renderCitation({ ...patent, title: patent.documentNumber }).includes('<p>CN114362153A</p>'));
+const npl = { kind: 'npl', rank: 2, title: '조명 제어', authors: '김연구', publication: '조명학회지' };
+assert.match(renderCitation(npl), /<h2 class="pp-reader-reference">김연구\. <strong>조명 제어<\/strong>\. 조명학회지/);
+assert.match(renderCitation({ ...npl, bibliography: '별도 인용문' }),
+  /<h2>조명 제어<\/h2><p class="pp-reader-reference">별도 인용문<\/p>/);
 const renderReport = (markdown, tableLabel) => renderToStaticMarkup(React.createElement(ReportMarkdown, { markdown, tableLabel }));
 const overall = renderReport(`청구항 1~3과 5~7을 비교합니다. ~~이전 해석~~
 

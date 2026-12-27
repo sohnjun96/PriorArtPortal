@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef,
 import AppIcon from '@/app/components/app-icon';
 import LiteratureLink from '@/app/components/literature-link';
 import NoticeMarkdown from '@/app/components/notice-markdown';
-import { citationText } from '@/app/lib/portal/citations';
+import { citationLabel, citationText } from '@/app/lib/portal/citations';
 import { isRated, type EvaluationProgress } from '@/app/lib/portal/request-evaluation';
 import { dateText, modelText, numberText, problem, useData, usePortal } from './common';
 import { useEvaluation, type EvaluationWork, type Review } from './use-evaluation';
@@ -13,7 +13,7 @@ import type { Citation, Go, Job, Result, View } from './types';
 type Reader = Extract<View, { page: 'read' }>;
 type Published = Job & { resultId: string };
 type PanelProps = {
-  job: Published; go: Go; entry: 'initial' | 'switch' | 'hidden';
+  job: Published; go: Go; entry: 'initial' | 'switch' | 'hidden'; fromRequests: boolean;
   change: (id: string, state: ReviewState, complete: boolean) => void;
   initialCitationId?: string; nextModel?: { name: string; open: () => void };
   pendingHint?: string;
@@ -84,17 +84,18 @@ function OverallReport({ markdown, delivery, jump }: { markdown: string; deliver
   </section>;
 }
 
-export function CitationInfo({ citation: c, showClaims, actions }: {
-  citation: Citation; showClaims: boolean; actions?: ReactNode;
+export function CitationInfo({ citation: c, showClaims, actions, fromRequests = false }: {
+  citation: Citation; showClaims: boolean; actions?: ReactNode; fromRequests?: boolean;
 }) {
   const { dataPrefix } = usePortal();
   const [copy, setCopy] = useState<'idle' | 'done' | 'manual'>('idle');
   const reference = useRef<HTMLHeadingElement | HTMLParagraphElement>(null);
-  const title = c.title || name(c);
+  const label = citationLabel(c, fromRequests);
+  const title = label.title || name(c);
   const citation = c.kind === 'npl' ? c.bibliography?.trim() || citationText(c) : '';
   const start = citation.indexOf(title);
   const details = [
-    c.documentNumber !== title && c.documentNumber,
+    label.subtitle,
     c.publicationDate && !citation.includes(c.publicationDate) && publicationDate(c),
     c.acquiredDate && !citation.includes('입수일 ' + c.acquiredDate) && '입수일 ' + c.acquiredDate,
     c.dateNote && !citation.includes(c.dateNote) && c.dateNote,
@@ -123,7 +124,7 @@ export function CitationInfo({ citation: c, showClaims, actions }: {
     }
   }
 
-  return <header>
+  return <header data-from-requests={fromRequests}>
     <div className="pp-reader-source">
       <span>{kind(c)}문헌 {String(c.rank).padStart(2, '0')}</span>
       {actions}
@@ -150,11 +151,14 @@ export function CitationInfo({ citation: c, showClaims, actions }: {
   </header>;
 }
 
-export function ReportDocument({ result, citation, showClaims = true }: { result: Result; citation?: Citation; showClaims?: boolean }) {
+export function ReportDocument({ result, citation, showClaims = true, fromRequests }: {
+  result: Result; citation?: Citation; showClaims?: boolean; fromRequests?: boolean;
+}) {
   const markdown = (citation ? citation.reportMd : result.payload.overallReportMd)?.trim();
   if (!citation && !markdown) return null;
   return <article className="pp-reader-paper" aria-label={citation && ('문헌 ' + citation.rank + (markdown ? ' 보고서' : ' 상세'))}>
-    {citation && <CitationInfo key={citation.citationId ?? citation.rank} citation={citation} showClaims={showClaims} />}
+    {citation && <CitationInfo key={citation.citationId ?? citation.rank} citation={citation} showClaims={showClaims}
+      fromRequests={fromRequests} />}
     {markdown && <ReportMarkdown markdown={markdown} tableLabel={citation ? '문헌 ' + citation.rank + ' 보고서 표' : '종합 보고서 표'} />}
   </article>;
 }
@@ -207,8 +211,9 @@ function RatingStatus({ rating }: { rating: Review }) {
   </span>;
 }
 
-export function References({ citations, ratings, selected, select, showReports = false }: {
+export function References({ citations, ratings, selected, select, showReports = false, fromRequests = false }: {
   citations: Citation[]; ratings?: Review[]; selected: number; select: (index: number) => void; showReports?: boolean;
+  fromRequests?: boolean;
 }) {
   const list = useRef<HTMLOListElement>(null);
   useLayoutEffect(() => {
@@ -232,8 +237,9 @@ export function References({ citations, ratings, selected, select, showReports =
   return <nav className="pp-reader-list" aria-label="선행기술 목록">
     <ol ref={list}>{citations.map((c, i) => {
       const rating = ratings?.[i];
-      const title = c.title || name(c);
-      const source = c.kind === 'patent' ? c.documentNumber : c.authors || c.publication;
+      const label = citationLabel(c, fromRequests);
+      const title = label.title || name(c);
+      const source = c.kind === 'patent' ? label.subtitle : c.authors || c.publication;
       return <li key={c.citationId ?? c.rank}>
         <button type="button" className="pp-reader-choice" aria-pressed={selected === i} onClick={() => select(i)}>
           <span className="pp-reader-meta">
@@ -250,7 +256,7 @@ export function References({ citations, ratings, selected, select, showReports =
   </nav>;
 }
 
-function Workspace({ job, result, work, version, changeVersion, change, go, entry, initialCitationId,
+function Workspace({ job, result, work, version, changeVersion, change, go, entry, initialCitationId, fromRequests,
   nextModel, showResults, pendingHint }: PanelProps & {
   result: Result; work?: EvaluationWork; version: number; changeVersion: (n: number) => void;
 }) {
@@ -360,8 +366,9 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
         </div>
       </header>
       {citation && <div className="pp-reader-layout" data-evaluate={evaluate}>
-        <References citations={citations} ratings={evaluate ? ratings : undefined} selected={selected} select={select} />
-        <ReportDocument result={result} citation={citation} showClaims={!evaluate} />
+        <References citations={citations} ratings={evaluate ? ratings : undefined} selected={selected} select={select}
+          fromRequests={fromRequests} />
+        <ReportDocument result={result} citation={citation} showClaims={!evaluate} fromRequests={fromRequests} />
         {evaluate && <aside className="pp-reader-inspector pp-reader-evaluation" aria-label="문헌 평가" ref={inspector}>
           <h3>품질 평가</h3>
           <Score rating={rating} choose={score => update(selected, 'score', score)} />
@@ -514,7 +521,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
       {/* Keep each visited report and its save queue mounted when switching models. */}
       {!summary && jobs.filter(job => opened.includes(job.resultId)).map(job =>
         <div className="pp-reader-session" key={job.resultId} hidden={active !== job.resultId}>
-          <ModelPanel job={job} go={go} change={change}
+          <ModelPanel job={job} go={go} change={change} fromRequests={view.from === 'requests'}
             nextModel={next ? { name: modelText(next.model), open: () => switchModel(next.resultId) } : undefined}
             pendingHint={pendingHint} showResults={ready ? showResults : undefined}
             initialCitationId={opened[0] === job.resultId ? target : undefined}

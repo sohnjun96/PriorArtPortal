@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import { citationLabel } from '@/app/lib/portal/citations';
 import { requestMemoLimit, type EvaluationPreview, type RequestMemo } from '@/app/lib/portal/request-evaluation';
 import { call, Data, modelText, usePortal } from './common';
 import { useAutosave, SaveStatus } from './autosave';
@@ -63,13 +64,13 @@ function ResultsTable({ models, openDocument }: {
             <td>{modelText(model)}</td><td colSpan={4}>납품된 선행기술이 없습니다.</td>
           </tr>}
           {documents.map(doc => {
-            const title = doc.title || doc.documentNumber || '제목 없음';
+            const { title, subtitle } = citationLabel(doc, true);
             return <tr key={doc.citationId}>
               <td>{modelText(model)}</td>
               <td>{doc.kind === 'patent' ? '특허' : '비특허'}</td>
               <td><button className="pp-eval-link" type="button" disabled={busy}
                 onClick={() => openDocument(jobId, doc.citationId)}>
-                <span>{title}</span>{doc.documentNumber && title !== doc.documentNumber && <small>{doc.documentNumber}</small>}
+                <span>{title || '제목 없음'}</span>{subtitle && <small>{subtitle}</small>}
               </button></td>
               <td><span className="pp-eval-score">
                 <span className="ui-sr-only">품질 점수 </span>{doc.score == null ? '미평가' : doc.score + '점'}

@@ -23,6 +23,13 @@ export function citationText(item: Citation) {
   return formatNonPatentCitation({ ...item, kind: 'non-patent', number: '' });
 }
 
+export function citationLabel({ kind, title, documentNumber }: Pick<Citation, 'kind' | 'title' | 'documentNumber'>,
+  numberFirst: boolean) {
+  if (kind !== 'patent' || !documentNumber) return { title };
+  if (!title || title === documentNumber) return { title: documentNumber };
+  return numberFirst ? { title: documentNumber, subtitle: title } : { title, subtitle: documentNumber };
+}
+
 // Early portal results have a single free-form bibliography. Keep it editable as-is.
 export function hasStructuredData(item: Citation) {
   return bibliographyFields.some(({ key }) => key !== 'publicationDate' && !!item[key]?.trim());
