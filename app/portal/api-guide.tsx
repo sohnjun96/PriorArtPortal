@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import fullUpload from '../../frontier/examples/upload.json?raw';
@@ -126,146 +126,111 @@ function UploadExamples() {
   </details>;
 }
 
-async function downloadPcKit() {
+const instructions = researchSkill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
+
+export async function downloadPcKit(bureau: string, getKey: () => Promise<string>) {
+  // Ask for a destination first. Cancelling the picker must not use up an API key.
   const target = await chooseSaveFile('PriorArtPortal-PC.zip', 'application/zip', 'zip');
-  if (!target) return;
-  const [{ default: JSZip }, client, sync, guide, metadata] = await Promise.all([
+  if (!target) return null;
+  const [{ default: JSZip }, client, sync, guide, launcher] = await Promise.all([
     import('jszip'), import('../../frontier/client.py?raw'), import('../../frontier/pc_sync.py?raw'),
-    import('../../frontier/PC_SYNC.md?raw'), import('../../frontier/portal-prior-art/agents/openai.yaml?raw'),
+    import('../../frontier/PC_SYNC.md?raw'), import('../../frontier/start.cmd?raw'),
   ]);
   const zip = new JSZip();
+  zip.file('start.cmd', launcher.default.replace(/\r?\n/g, '\r\n'));
   zip.file('client.py', client.default);
   zip.file('pc_sync.py', sync.default);
   zip.file('PC_SYNC.md', guide.default);
+  zip.file('work/RESEARCH.md', instructions + '\n');
   for (const { file, code } of uploadExamples) zip.file('examples/' + file, code);
-  zip.file('portal-prior-art/SKILL.md', researchSkill);
-  zip.file('portal-prior-art/agents/openai.yaml', metadata.default);
-  await writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
+  // Only the browser ever assembles the personalized ZIP. Keep credentials outside the AI project.
+  const apiKey = await getKey();
+  zip.file('pc-settings.json', JSON.stringify({ url: window.location.origin, bureau, apiKey }, null, 2));
+  return writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
 
-const instructions = researchSkill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
-
-function ResearchSetup() {
-  const [queue, setQueue] = useState('');
-  const path = queue.trim().replace(/^진행 목록\s+/, '').replace(/^"(.*)"$/, '$1');
-  const location = path ? '진행 목록은 "' + path + '"을 사용해. ' : '';
-  const task = '담당 의뢰를 접수순으로 조사하고 지정된 결과 파일에 저장해 줘. 보류한 건은 이유를 알려 줘.';
-  const invalid = !!path && !/(^|[\\/])queue\.json$/i.test(path);
-  return <>
-    <section className="pp-setup-step">
-      <h3><span>3</span>공통 조사 지침 설치하기</h3>
-      <p>Windows 탐색기에서 아래 경로를 열고 ZIP의 <code>portal-prior-art</code> 폴더를 통째로 복사해 넣으세요.
-        두 앱을 모두 쓰면 각각 설치하세요. <code>skills</code> 폴더가 없으면 먼저 만드세요.</p>
-      <dl>
-        <div><dt>ChatGPT · Codex</dt><dd><code>%USERPROFILE%\.codex\skills</code></dd></div>
-        <div><dt>Claude Code</dt><dd><code>%USERPROFILE%\.claude\skills</code></dd></div>
-      </dl>
-      <p>설치한 뒤 <code>skills\portal-prior-art\SKILL.md</code>가 있는지 확인하세요.
-        스킬을 설치하지 않아도 다음 단계에서 공통 지침을 직접 복사할 수 있습니다.</p>
-    </section>
-    <section className="pp-setup-step">
-      <h3><span>4</span>각 앱에서 조사 예약하기</h3>
-      <p>PowerShell에 표시된 <strong>진행 목록</strong> 경로를 붙여 넣으면 두 실행 문구에 함께 반영됩니다.
-        Codex는 <code>research.chatgpt</code>, Claude는 <code>research.claude</code> 목록을 읽습니다.</p>
-      <label>진행 목록 경로 (권장)
-        <input type="text" autoComplete="off" spellCheck={false} value={queue} onChange={event => setQueue(event.target.value)}
-          aria-invalid={invalid} aria-describedby="pp-queue-help" placeholder="D:\선행기술조사\a1b2c3d4e5f6\queue.json" />
-      </label>
-      {invalid ? <p id="pp-queue-help" role="alert">파일 이름까지 포함한 <code>queue.json</code> 경로를 입력하세요.</p> : <>
-        <p id="pp-queue-help">{path
-          ? '두 앱에서 이 진행 목록이 있는 폴더를 작업 폴더로 여세요.'
-          : '비워 두면 현재 작업 폴더, 사용자 홈의 PriorArtPortal 순으로 queue.json을 찾습니다. 목록이 여러 개라면 전체 경로를 지정하세요.'}</p>
-        <p>각 앱의 로컬 예약 작업에 아래 문구를 붙여 넣고 웹 검색과 작업 폴더 읽기·쓰기를 허용하세요.
-          조사 주기는 앱마다 따로 정합니다. 예를 들어 두 앱 모두 30분마다 실행하도록 예약할 수 있습니다.</p>
-        <div className="pp-schedule-prompts">
-          <Example label="ChatGPT · Codex 실행 문구" code={'$portal-prior-art 실행. ' + location + 'ChatGPT ' + task} />
-          <Example label="Claude Code 실행 문구" code={'/portal-prior-art ' + location + 'Claude ' + task} />
-        </div>
-        <details className="pp-research-text">
-          <summary>스킬 설치 없이 공통 지침 복사하기</summary>
-          <p>아래 지침을 예약 작업에 붙여 넣고, 사용할 모델의 담당 의뢰를 조사하라고 요청하세요.</p>
-          <Example label="선행기술조사 지침" code={(location ? location + '\n\n' : '') + instructions} />
-        </details>
-      </>}
-    </section>
-  </>;
+function taskFor(model: 'chatgpt' | 'claude') {
+  return '현재 작업 폴더의 RESEARCH.md를 읽고 queue.json의 research.' + model +
+    ' 목록만 접수순으로 조사해 줘. 두 파일 중 하나라도 없거나 목록이 비어 있으면 종료해. ' +
+    '결과는 각 건의 resultFile에 저장하고 이 폴더 밖의 파일은 열지 마.';
 }
 
-function psQuote(value: string) {
-  return "'" + value.replace(/['‘’‚‛]/g, '$&$&') + "'";
-}
-
-function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
-  const { run, busy } = usePortal();
-  const [out, setOut] = useState('');
-  const [includePdf, setIncludePdf] = useState(true);
-  const [checkReports, setCheckReports] = useState(false);
-  const folder = out.trim().replace(/^"(.*)"$/, '$1');
-  const command = 'python -X utf8 .\\pc_sync.py --url ' + psQuote(origin) + ' --bureau ' + psQuote(bureau) + ' --interval 60' +
-    (folder ? ' --out ' + psQuote(folder) : '') + (includePdf ? '' : ' --no-pdf') + (checkReports ? ' --check-reports' : '');
-  return <div className="pp-stack pp-pc-guide">
-    <div className="pp-head">
+function ScheduleHelp() {
+  return <section className="pp-setup-step">
+    <h3><span>3</span>ChatGPT 또는 Claude에서 조사 예약하기</h3>
+    <p>사용하는 데스크톱 앱에서 <strong>압축을 푼 폴더 안의 <code>work</code>만</strong> 선택하세요.
+      두 앱을 쓰면 같은 폴더를 각각 지정하세요. 웹 검색과 해당 폴더의 읽기·쓰기가 필요합니다.</p>
+    <div className="pp-schedule-prompts">
       <div>
-        <h2>PC에서 선행기술조사 시작하기</h2>
-        <p>Python이 의뢰와 공보를 내려받습니다. Codex와 Claude가 조사 결과를 저장하면 Python이 자동으로 납품합니다.</p>
+        <h4>ChatGPT · Codex</h4>
+        <ol>
+          <li>ChatGPT 데스크톱 앱에서 <b>Codex</b>를 열고 <kbd>Ctrl+O</kbd>를 누르세요. 압축을 푼 위치에서 <code>work</code> 폴더를 선택하세요.</li>
+          <li>사이드바의 <b>예약(Scheduled)</b>에서 새 작업을 만들고 프로젝트로 <code>work</code>를 선택하세요.</li>
+          <li>아래 문구를 붙여 넣고 반복 주기를 정해 저장하세요. 실행 위치를 묻는 경우 <b>로컬</b>을 선택하세요.</li>
+        </ol>
+        <Example label="ChatGPT 예약 문구" code={taskFor('chatgpt')} />
+        <a className="pp-text" href="https://developers.openai.com/codex/app/automations/" target="_blank" rel="noopener noreferrer">ChatGPT 예약 도움말</a>
       </div>
-      <button type="button" className="pp-primary" disabled={busy} onClick={() => run(downloadPcKit)}>
-        <AppIcon name="document-download" size={20} />프로그램과 조사 지침 받기 (ZIP)
-      </button>
+      <div>
+        <h4>Claude · Code</h4>
+        <ol>
+          <li>Claude 데스크톱 앱의 <b>Code → Scheduled → New task</b>를 여세요. 수동 설정 메뉴가 보이면 선택하세요.</li>
+          <li><b>Advanced settings → General</b>에서 <b>Only on this computer</b>를 켜고 <b>Local folder</b>에 <code>work</code>를 지정하세요. Local과 Cloud 중 고르는 화면에서는 Local을 선택하세요.</li>
+          <li>아래 문구를 붙여 넣고 <b>Trigger</b>에서 반복 주기를 정한 뒤 <b>Create</b>를 누르세요.</li>
+        </ol>
+        <Example label="Claude 예약 문구" code={taskFor('claude')} />
+        <a className="pp-text" href="https://code.claude.com/docs/en/desktop-scheduled-tasks" target="_blank" rel="noopener noreferrer">Claude Code 예약 도움말</a>
+      </div>
+    </div>
+    <details>
+      <summary>Claude에서 Cowork를 사용하는 경우</summary>
+      <p><b>Scheduled → New task → Set up manually</b>에서 위 Claude 문구와 주기를 입력하세요.
+        폴더로 <code>work</code>를 선택하고 <b>Require this computer</b>가 켜졌는지 확인한 뒤 저장하세요.
+        로컬 폴더를 선택할 수 없다면 위의 Code 탭을 사용하세요.{' '}
+        <a className="pp-text" href="https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork" target="_blank" rel="noopener noreferrer">Cowork 예약 도움말</a></p>
+    </details>
+    <p>처음에는 매시간 한 번으로 설정하고 한 번 직접 실행해 보세요. 예약 시각에 PC가 절전 상태에 들어가지 않도록 하고
+      <strong> 동기화 창과 사용하는 앱을 켜 두세요.</strong></p>
+  </section>;
+}
+
+function PcSync({ children }: { children: ReactNode }) {
+  return <div className="pp-stack pp-pc-guide">
+    <div>
+      <h2>PC에서 선행기술조사 시작하기</h2>
+      <p>Windows에서 <code>start.cmd</code>를 실행하고 ChatGPT 또는 Claude에 <code>work</code> 폴더를 연결하세요.
+        조사 지침은 폴더에 들어 있어 따로 설치할 필요가 없습니다.</p>
     </div>
     <section className="pp-setup-step">
-      <h3><span>1</span>PC용 키와 프로그램 준비하기</h3>
-      <p>이 PC에서 쓸 <strong>{bureau}</strong> 업무 공간의 키가 없다면 화면 상단에서 <strong>API 키 발급</strong>을 누르세요.
-        키는 발급할 때만 보이므로 복사해 보관하세요. PC마다 다른 키를 사용하세요.</p>
-      <p>Python 3.10 이상이 설치된 PC에서 ZIP을 풀어 주세요. 동기화 프로그램, <code>portal-prior-art</code> 조사 지침,
-        사용 설명서(<code>PC_SYNC.md</code>), 결과 JSON 예시가 들어 있습니다. 추가 패키지는 필요 없습니다.</p>
+      <h3><span>1</span>내 PC용 ZIP 받기</h3>
+      {children}
     </section>
     <section className="pp-setup-step">
-      <h3><span>2</span>Python 동기화 시작하기</h3>
-      <p><code>pc_sync.py</code>와 <code>client.py</code>가 있는 폴더에서 PowerShell을 열고 아래 명령을 실행하세요.
-        <strong> 포털 자동화 API 키</strong> 입력 안내가 나오면 키를 붙여 넣으세요. AI에는 키를 전달하지 마세요.</p>
-      <div className="pp-sync-options">
-        <label>의뢰 저장 폴더 (선택)
-          <input type="text" autoComplete="off" spellCheck={false} placeholder="D:\선행기술조사"
-            value={out} onChange={event => setOut(event.target.value)} />
-          <small>비워 두면 사용자 홈의 PriorArtPortal 아래에 PC별로 저장합니다.</small>
-        </label>
-        <div>
-          <label className="pp-check">
-            <input type="checkbox" checked={includePdf} onChange={event => setIncludePdf(event.target.checked)} />
-            공개공보 PDF도 출원번호 폴더에 자동 저장
-          </label>
-          <label className="pp-check">
-            <input type="checkbox" checked={checkReports} onChange={event => setCheckReports(event.target.checked)} />
-            납품 전 공개일, 원문 링크, 관련 청구항과 보고서 추가 검사
-          </label>
-        </div>
-      </div>
-      {!includePdf && <p className="pp-hint" role="status">공보 링크만 받습니다. PDF가 없는 의뢰는 AI 조사 목록에 나오지 않습니다.
-        자동 조사를 하려면 공개공보 자동 저장을 켜세요.</p>}
-      <Example label="PC 동기화 실행" code={command} />
-      <p><strong>PowerShell 창을 켜 두세요.</strong> 첫 실행부터 의뢰를 접수순으로 최대 5건까지 받습니다.
-        60초마다 완료된 결과를 먼저 올리고 빈자리를 채웁니다. 여러 모델이 맡은 의뢰도 한 건으로 셉니다.</p>
+      <h3><span>2</span>압축을 풀고 start.cmd 실행하기</h3>
+      <ol>
+        <li>Python 3.10 이상이 설치된 PC에서 ZIP을 새 폴더에 모두 풀고 <strong>start.cmd</strong>를 더블클릭하세요.</li>
+        <li>실행 창에 표시된 <strong>work</strong> 폴더에 <code>RESEARCH.md</code>와 <code>queue.json</code>이 있으면 예약할 준비가 된 것입니다.</li>
+      </ol>
+      <p>Python은 바로 의뢰와 공개공보를 받고, 이후 60초마다 완료된 결과를 먼저 올립니다.
+        접수순으로 PC당 최대 5건을 유지합니다.</p>
     </section>
-    <ResearchSetup />
+    <ScheduleHelp />
     <section className="pp-setup-step">
-      <h3><span>5</span>조사 진행과 납품 확인하기</h3>
-      <p><code>queue.json</code>의 <code>inputFile</code>에 적힌 출원번호 폴더를 열어 확인하세요. 두 모델은 같은 의뢰를 독립적으로 조사합니다.</p>
+      <h3><span>4</span>조사 진행과 납품 확인하기</h3>
+      <p><code>work</code> 아래 출원번호 폴더에서 진행 상황을 확인하세요. Codex는 <code>chatgpt</code>, Claude는 <code>claude</code> 이름으로 각각 저장합니다.</p>
       <dl>
-        <div><dt>의뢰 수신</dt><dd><code>input.json</code>에서 보정된 청구항과 담당 모델을 확인하세요.
-          공개공보는 포털의 KIPRIS 키로 받아 <code>publication.pdf</code>로 저장합니다.</dd></div>
-        <div><dt>조사 중</dt><dd><code>chatgpt.tmp</code> 또는 <code>claude.tmp</code>가 생깁니다. 3시간 이상 갱신되지 않으면
-          Python이 동기화할 때 삭제하고 다음 예약에서 다시 조사할 수 있습니다.</dd></div>
-        <div><dt>조사 완료</dt><dd>AI가 <code>chatgpt.json</code> 또는 <code>claude.json</code>을 저장하면 다음 동기화 때 해당 결과를 올립니다.</dd></div>
-        <div><dt>납품 완료</dt><dd>포털에서 결과를 접수하면 <code>chatgpt.receipt.json</code> 또는 <code>claude.receipt.json</code>이 생깁니다.</dd></div>
+        <div><dt>의뢰 수신</dt><dd><code>input.json</code>에 청구항과 모델 목록이, <code>publication.pdf</code>에 공개공보가 저장됩니다.</dd></div>
+        <div><dt>조사 중</dt><dd><code>chatgpt.tmp</code> 또는 <code>claude.tmp</code>가 3시간 이상 갱신되지 않으면 동기화 때 정리하고 다음 예약에서 다시 조사합니다.</dd></div>
+        <div><dt>조사 완료</dt><dd><code>chatgpt.json</code> 또는 <code>claude.json</code>이 생기면 Python이 다음 동기화 때 자동으로 납품합니다.</dd></div>
+        <div><dt>납품 완료</dt><dd>포털이 접수하면 <code>chatgpt.receipt.json</code> 또는 <code>claude.receipt.json</code>이 생깁니다.</dd></div>
       </dl>
-      <p>동기화를 멈추려면 <kbd>Ctrl+C</kbd>를 누르세요. 같은 키와 저장 폴더로 다시 실행하면 기존 배정부터 이어집니다.</p>
+      <p>동기화를 멈추려면 <kbd>Ctrl+C</kbd>를 누르세요. 다시 시작할 때는 같은 폴더에서 <code>start.cmd</code>를 실행하세요.</p>
     </section>
     <UploadExamples />
   </div>;
 }
 
-export function ApiGuide({ bureau }: { bureau: string }) {
+export function ApiGuide({ bureau, children }: { bureau: string; children: ReactNode }) {
   const [reference, setReference] = useState(false);
   // Accounts is only mounted after the browser receives a valid signed-in identity.
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
@@ -282,7 +247,7 @@ $list | ConvertTo-Json -Depth 6`;
       <button aria-pressed={!reference} onClick={() => setReference(false)}>사용 방법</button>
       <button aria-pressed={reference} onClick={() => setReference(true)}>지원 API <span>{endpoints.length}</span></button>
     </div>
-    <div hidden={reference}><PcSync key={bureau} origin={origin} bureau={bureau} /></div>
+    <div hidden={reference}><PcSync>{children}</PcSync></div>
     {reference && <div className="pp-stack">
       <h2 className="ui-sr-only">지원 API</h2>
       <p>발급한 심사국의 AI 검색 전용입니다. 모든 경로에 <code>?bureau={bureau}</code>를 붙이고 <code>Authorization: Bearer &lt;API 키&gt;</code> 헤더를 보내세요.</p>

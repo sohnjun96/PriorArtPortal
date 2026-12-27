@@ -364,8 +364,37 @@ class Queue:
         return {'active': len(items), 'downloaded': downloaded, 'pdfs': pdfs, 'uploaded': uploaded, 'errors': errors}
 
 
+@contextmanager
+def packaged_pc(home):
+    """Bind the kit's single AI work folder to one portal, bureau and key."""
+    try:
+        settings = read(home / 'pc-settings.json')
+        require(isinstance(settings, dict) and all(isinstance(settings.get(k), str)
+                                                   for k in ('url', 'bureau', 'apiKey')), '설정 형식 오류')
+        client = Client(settings['url'], settings['bureau'], settings['apiKey'], home, version='v2')
+    except LOCAL_ERRORS:
+        raise PortalError('pc-settings.json을 확인하세요. 포털에서 받은 ZIP 전체를 새 폴더에 풀어 주세요.') from None
+    work = home / 'work'
+    require(work.resolve() == work and (work / 'RESEARCH.md').is_file(),
+            'work 폴더와 RESEARCH.md가 필요합니다. ZIP 전체를 풀고 다시 실행하세요.')
+    # The normal command-line client isolates work by a key-specific subdirectory.
+    # Keep that isolation when the user selects the fixed work folder in both apps.
+    with exclusive(work):
+        marker = work / '.pc-id'
+        scope = client.output.name
+        if not marker.exists() and not (work / 'queue.json').exists() and not (work / 'outbox').exists():
+            with marker.open('x', encoding='ascii') as handle:
+                handle.write(scope)
+        require(marker.is_file() and not marker.is_symlink() and marker.read_bytes() == scope.encode('ascii'),
+                '다른 PC 설정의 작업이 남아 있습니다. ZIP을 별도 폴더에 풀고 다시 실행하세요.')
+        client.output = work
+        print('ChatGPT 또는 Claude에서 열 폴더', work, flush=True)
+        yield client
+
+
 def main():
     parser = argparse.ArgumentParser(description='선행기술조사 포털 PC 의뢰 동기화')
+    parser.add_argument('--pc', action='store_true', help='ZIP에 포함된 설정과 work 폴더 사용')
     parser.add_argument('--url', default=os.environ.get('PRIOR_ART_URL'))
     parser.add_argument('--bureau', default=os.environ.get('PRIOR_ART_BUREAU'))
     parser.add_argument('--out', type=Path, default=Path.home() / 'PriorArtPortal')
@@ -376,24 +405,33 @@ def main():
     parser.add_argument('--no-pdf', action='store_true', help='공개공보 링크만 받고 PDF 자동 다운로드 생략')
     parser.add_argument('--check-reports', action='store_true', help='AI 조사 지침의 공개일, 원문 근거, 종합 보고서도 검사')
     args = parser.parse_args()
-    if not args.url or not args.bureau or args.interval < 10:
-        parser.error('--url 포털주소 --bureau 심사국과 10초 이상의 동기화 주기를 지정하세요.')
+    if args.interval < 10:
+        parser.error('동기화 주기는 10초 이상이어야 합니다.')
+    if args.pc:
+        with packaged_pc(Path(__file__).resolve().parent) as client:
+            return poll(client, args)
+    if not args.url or not args.bureau:
+        parser.error('--pc를 사용하거나 --url 포털주소 --bureau 심사국을 지정하세요.')
     key = os.environ.get(KEY_ENV) or getpass.getpass('포털 자동화 API 키: ')
     client = Client(args.url, args.bureau, key, args.out, version='v2')
     with exclusive(client.output):
-        queue = Queue(client, args.limit, download_pdf=not args.no_pdf, check_reports=args.check_reports)
-        print('진행 목록', queue.index, flush=True)
-        while True:
-            try:
-                counts = queue.sync()
-                print(time.strftime('%Y-%m-%d %H:%M:%S'), json.dumps(counts), flush=True)
-                if args.once:
-                    return int(counts['errors'] > 0)
-            except LOCAL_ERRORS as err:
-                warn('동기화', err)
-                if args.once or isinstance(err, PortalError) and err.status in (401, 403):
-                    return 1
-            time.sleep(args.interval)
+        return poll(client, args)
+
+
+def poll(client, args):
+    queue = Queue(client, args.limit, download_pdf=not args.no_pdf, check_reports=args.check_reports)
+    print('진행 목록', queue.index, flush=True)
+    while True:
+        try:
+            counts = queue.sync()
+            print(time.strftime('%Y-%m-%d %H:%M:%S'), json.dumps(counts), flush=True)
+            if args.once:
+                return int(counts['errors'] > 0)
+        except LOCAL_ERRORS as err:
+            warn('동기화', err)
+            if args.once or isinstance(err, PortalError) and err.status in (401, 403):
+                return 1
+        time.sleep(args.interval)
 
 
 if __name__ == '__main__':

@@ -1,12 +1,65 @@
 import io
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from client import Client, PortalError, read, write
-from pc_sync import Queue, exclusive, result_name
+from pc_sync import Queue, exclusive, packaged_pc, result_name
+
+
+class PackagedPcTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name).resolve() / '조사 프로그램'
+        self.work = self.home / 'work'
+        self.work.mkdir(parents=True)
+        (self.work / 'RESEARCH.md').write_text('test', encoding='utf-8')
+        self.settings = self.home / 'pc-settings.json'
+        self.config = {'url': 'http://localhost', 'bureau': '샘플', 'apiKey': 'pk_' + 'b' * 64}
+        write(self.settings, self.config)
+
+    def test_package_sync_uses_only_work_and_keeps_key_private(self):
+        log = io.StringIO()
+        with redirect_stdout(log), packaged_pc(self.home) as pc:
+            self.assertEqual(pc.output, self.work)
+            self.assertEqual(pc.key, self.config['apiKey'])
+            self.assertEqual(pc.bureau, '샘플')
+            pc.api = Mock(return_value={'items': []})
+            Queue(pc).sync()
+            with self.assertRaises(PortalError), packaged_pc(self.home):
+                self.fail('A second sync must not share the same work folder')
+        self.assertEqual(read(self.work / 'queue.json'), {'items': [], 'research': {}})
+        self.assertNotIn(self.config['apiKey'], log.getvalue())
+        for path in self.work.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(self.config['apiKey'].encode(), path.read_bytes())
+
+    def test_resume_same_key_and_refuse_reuse_by_another_pc(self):
+        with redirect_stdout(io.StringIO()):
+            with packaged_pc(self.home) as pc:
+                write(pc.output / 'queue.json', {'items': []})
+            with packaged_pc(self.home) as pc:
+                self.assertEqual(read(pc.output / 'queue.json'), {'items': []})
+            write(self.settings, dict(self.config, apiKey='pk_' + 'c' * 64))
+            with self.assertRaises(PortalError), packaged_pc(self.home):
+                self.fail('Changed key must not reuse work from a different PC')
+        self.assertEqual(read(self.work / 'queue.json'), {'items': []})
+
+    def test_missing_or_malformed_package_never_prompts(self):
+        for data in [None, {'apiKey': self.config['apiKey']}, dict(self.config, apiKey='invalid')]:
+            write(self.settings, data)
+            with self.assertRaisesRegex(PortalError, 'pc-settings.json'), packaged_pc(self.home):
+                self.fail('Invalid settings must stop startup')
+        self.settings.unlink()
+        with self.assertRaisesRegex(PortalError, 'pc-settings.json'), packaged_pc(self.home):
+            self.fail('Missing settings must stop startup')
+        write(self.settings, self.config)
+        (self.work / 'RESEARCH.md').unlink()
+        with self.assertRaisesRegex(PortalError, 'RESEARCH.md'), packaged_pc(self.home):
+            self.fail('Incomplete ZIP must stop startup')
 
 
 class PcSyncTests(unittest.TestCase):

@@ -25,7 +25,6 @@
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .pp .pp-api-example pre:focus-visible { outline-offset: -3px; outline-color: #93c6ff; }
-.pp .pp-research-text pre { max-height: 52vh; }
 .pp .pp-api-example code { color: #f1f6ff; }
 .pp .pp-api .pp-table { border: 1px solid var(--pp-line); border-radius: 12px; }
 .pp .pp-api .pp-table table { table-layout: auto; }
@@ -43,7 +42,7 @@
 .pp .pp-api ul li { list-style: disc; }
 .pp .pp-api li + li { margin-top: 6px; }
 .pp .pp-api ul + p { margin-top: 12px; }
-.pp .pp-pc-guide > .pp-head > div { flex: 1 1 420px; }
+.pp .pp-pc-guide h2 { margin-bottom: 6px; }
 .pp .pp-setup-step {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
   padding-top: 20px; border-top: 1px solid var(--pp-line);
@@ -53,15 +52,18 @@
   display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px;
   border-radius: 50%; color: white; background: var(--pp-blue); font-size: 15px;
 }
-.pp .pp-sync-options, .pp .pp-schedule-prompts {
+.pp .pp-schedule-prompts {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px 22px;
 }
-.pp .pp-sync-options { align-items: center; background: var(--pp-head); border-radius: 10px; padding: 16px; }
-.pp .pp-sync-options .pp-check { font-size: 15px; }
-.pp .pp-setup-step [role=alert] { color: var(--pp-error); }
-.pp .pp-schedule-prompts .pp-api-example { display: flex; flex-direction: column; }
-.pp .pp-schedule-prompts pre { flex: 1; }
-.pp .pp-research-text p { margin-bottom: 12px; }
+.pp .pp-schedule-prompts > div { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pp .pp-schedule-prompts h4 { font-size: 17px; font-weight: 700; margin: 0; }
+.pp .pp-setup-step ol { margin: 0; }
+.pp .pp-schedule-prompts ol { flex: 1; }
+.pp .pp-schedule-prompts .pp-text { align-self: flex-start; font-size: 14px; }
+.pp .pp-setup-step details { padding: 0; border: 0; }
+.pp .pp-setup-step summary { font-size: 15px; padding-block: 3px; }
+.pp .pp-existing-key { margin-top: 8px; }
+.pp .pp-existing-key input { flex: 1 1 260px; }
 @container (min-width: 601px) {
   .pp .pp-setup-step dl > div { grid-template-columns: 162px minmax(0, 1fr); }
 }
@@ -74,8 +76,7 @@
   .pp .pp-api .pp-table td:nth-child(n+3) { grid-column: 1 / -1; }
 }
 @container (max-width: 600px) {
-  .pp .pp-pc-guide > .pp-head button { width: 100%; padding-inline: 8px; }
-  .pp .pp-sync-options { padding: 12px; gap: 6px; }
+  .pp .pp-pc-guide button.pp-primary { width: 100%; padding-inline: 8px; }
   .pp .pp-setup-step h3 { font-size: 17px; }
   .pp .pp-api dl > div { grid-template-columns: minmax(0, 1fr); padding: 12px 0; gap: 4px; }
   .pp .pp-api :is(dt, dd) { padding: 0; background: transparent; }

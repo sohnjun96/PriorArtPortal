@@ -1,7 +1,7 @@
 // Run after build:pages. No deployed service, real bureau or external AI is involved.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -49,24 +49,32 @@ function client(key) {
   };
 }
 
-async function pythonClient(key, requests) {
+async function pythonClient(key, requests, packaged=false) {
   const {origin, hostname} = await sandbox.ready;
   assert.equal(hostname,'127.0.0.1');
   const out = await mkdtemp(join(tmpdir(),'portal-pc-'));
+  const kit = join(out,'조사 프로그램');
   const json = async path => JSON.parse(await readFile(path,'utf8'));
   const cycle = async (limit=1, skipPdf=false) => {
-    const {stdout} = await promisify(execFile)('python',['-B','-X','utf8','frontier/pc_sync.py',
-      '--url',origin,'--bureau',bureau,'--out',out,'--once','--limit',String(limit),...(skipPdf ? ['--no-pdf'] : [])],
-    {env:{...process.env,PRIOR_ART_API_KEY:key,NO_PROXY:hostname}});
+    const args = packaged ? [join(kit,'pc_sync.py'),'--pc']
+      : ['frontier/pc_sync.py','--url',origin,'--bureau',bureau,'--out',out];
+    const {stdout} = await promisify(execFile)('python',['-B','-X','utf8',...args,
+      '--once','--limit',String(limit),...(skipPdf ? ['--no-pdf'] : [])],
+    {env:{...process.env,PRIOR_ART_API_KEY:packaged?'ignored':key,NO_PROXY:hostname}});
     assert(!stdout.includes(key));
-    const [folder] = await readdir(out);
-    const root = join(out,folder);
+    const root = packaged ? join(kit,'work') : join(out,(await readdir(out))[0]);
     const page = await json(join(root,'queue.json'));
     assert(!JSON.stringify(page).includes(key));
     const counts = stdout.trim().split('\n').at(-1);
     return {root,items:page.items,research:page.research,pdfs:JSON.parse(counts.slice(counts.indexOf('{'))).pdfs};
   };
   try {
+    if (packaged) {
+      await mkdir(join(kit,'work'),{recursive:true});
+      for (const file of ['pc_sync.py','client.py']) await copyFile('frontier/'+file,join(kit,file));
+      await copyFile('frontier/portal-prior-art/SKILL.md',join(kit,'work','RESEARCH.md'));
+      await writeFile(join(kit,'pc-settings.json'),JSON.stringify({url:origin,bureau,apiKey:key}));
+    }
     assert.deepEqual((await cycle(0)).items,[]);
     const links = await cycle(1,true);
     assert.equal(links.items[0].publicationFile,null);
@@ -259,6 +267,8 @@ try {
   await pcs[0](upload(mixed,1),{documents:[]},409);
   await pcs[1](upload(resumed,1),{documents:[]},201);
   assert.deepEqual((await pcs[0](sync,{})).items,[]);
+  await pythonClient((await issue()).key,[await submit(16),await submit(17)],true);
+  console.log('Passed packaged PC sync with a fixed work folder, saved settings and no interactive input.');
   console.log('Passed Python download, restart, all three JSON examples, refill, simultaneous PCs and partial reassignment.');
   console.log('Passed FIFO request assignment, concurrent limits, PC isolation, frozen inputs, partial deliveries, replay, refill, recall and revocation.');
 } finally {

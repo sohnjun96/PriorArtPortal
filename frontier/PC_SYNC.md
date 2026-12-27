@@ -1,58 +1,67 @@
 # PC에서 선행기술조사 시작하기
 
-포털 **API 키 → 사용 방법**에서 받은 ZIP 하나로 Python 동기화와 Codex·Claude 조사를 준비할 수 있습니다. Python이 의뢰와 공보를 내려받고 결과를 납품합니다. 각 AI는 자신이 맡은 의뢰를 조사하고 결과를 PC에 저장합니다.
+Windows에서 `start.cmd`를 더블클릭하고, ChatGPT 또는 Claude에 **`work` 폴더만** 연결합니다. Python이 의뢰 수신과 결과 납품을 맡습니다. 두 앱은 조사 지침을 폴더에서 읽으므로 스킬을 따로 설치할 필요가 없습니다.
 
-## 1. PC용 키와 프로그램 준비하기
+## 1. 내 PC용 ZIP 받기
 
-- AI 프론티어 또는 총괄 관리자가 담당 심사국의 **API 키 발급**을 누릅니다. 발급할 때만 키를 볼 수 있으니 안전하게 보관하세요. PC마다 키를 하나씩 사용하세요. 같은 키를 쓰면 같은 의뢰를 받습니다.
-- Python 3.10 이상이 설치된 PC에 ZIP을 풉니다. 추가 패키지는 필요 없습니다. `pc_sync.py`와 `client.py`는 같은 폴더에 두세요.
-- ZIP의 [공통 조사 지침](portal-prior-art/SKILL.md)은 두 앱에서 함께 사용합니다. `examples` 폴더에는 결과 JSON 예시가 있습니다.
+- 포털 **API 키 → 사용 방법 → 새 API 키 발급 및 ZIP 받기**를 누르세요. 현재 업무 공간의 주소, 심사국, 발급된 키가 `pc-settings.json`에 자동으로 들어갑니다.
+- 이미 이 PC에서 사용하던 키를 보관하고 있다면 **기존 API 키로 ZIP 받기**를 여세요. 이 PC의 키를 입력하면 새 키를 발급하지 않습니다. PC마다 별도 키를 사용하세요.
+- **ZIP과 `pc-settings.json`에 키가 평문으로 저장됩니다.** 본인만 접근할 수 있는 위치에 두세요. ZIP이나 설정 파일을 다른 사람과 공유하거나 AI에 첨부하지 마세요.
 
-## 2. Python 동기화 시작하기
+## 2. 압축을 풀고 start.cmd 실행하기
 
-1. 포털의 **의뢰 저장 폴더**에 원하는 위치를 입력합니다. 예를 들어 `D:\선행기술조사`를 넣으면 실행 명령에 `--out 'D:\선행기술조사'`가 붙습니다. 비워 두면 사용자 홈의 `PriorArtPortal`을 사용합니다. 이 폴더 안에 주소·심사국·키에 따라 하위 폴더가 생깁니다.
-2. **공개공보 PDF도 출원번호 폴더에 자동 저장**을 켠 상태로 **PC 동기화 실행** 명령을 복사합니다. ZIP을 푼 폴더에서 PowerShell을 열고 명령을 실행하세요.
-3. **포털 자동화 API 키** 입력 안내가 나오면 이 PC의 키를 붙여 넣으세요. 환경변수 `PRIOR_ART_API_KEY`가 있으면 그 값을 우선 사용합니다. 키를 AI나 예약 문구에 넣지 마세요.
-4. PowerShell에 표시되는 **진행 목록** 줄을 복사해 두세요. 첫 실행부터 대기 의뢰를 접수순으로 최대 5건까지 받습니다. 창을 켜 두면 기본 60초마다 결과를 올리고 빈자리를 채웁니다.
-
-## 3. 공통 조사 지침 설치하기
-
-ZIP의 `portal-prior-art` 폴더를 아래 위치로 통째로 복사하세요. 두 앱을 사용하면 각각 설치합니다. Windows 탐색기 주소창에 아래 경로를 입력할 수 있습니다. `skills` 폴더가 없으면 먼저 만드세요.
-
-| 앱 | 폴더를 복사할 위치 | 조사 목록 |
-| --- | --- | --- |
-| ChatGPT · Codex | `%USERPROFILE%\.codex\skills` | `research.chatgpt` |
-| Claude Code | `%USERPROFILE%\.claude\skills` | `research.claude` |
-
-설치 후 `skills\portal-prior-art\SKILL.md`가 있어야 합니다. 스킬을 설치하지 않으려면 포털의 **스킬 설치 없이 공통 지침 복사하기**를 열어 예약 작업에 지침을 직접 붙여 넣으세요.
-
-## 4. 각 앱에서 조사 예약하기
-
-1. 포털의 **진행 목록 경로**에 PowerShell에서 복사한 줄을 붙여 넣습니다. `진행 목록`이라는 글자를 포함해도 됩니다. 두 실행 문구에 같은 `queue.json` 경로가 반영됩니다.
-2. 각 앱에서 진행 목록이 있는 폴더를 열고 웹 검색과 로컬 파일 읽기·쓰기를 허용합니다. 포털에서 해당 앱의 문구를 복사해 로컬 예약 작업에 붙여 넣으세요.
-3. 원하는 주기를 설정하세요. 예를 들어 Python은 60초마다 동기화하고 두 AI는 각각 30분마다 조사하도록 설정할 수 있습니다. Python을 실행해도 AI 예약이 자동으로 등록되지는 않습니다.
-
-경로를 생략하면 현재 작업 폴더의 `queue.json`을 먼저 찾고, 그다음 사용자 홈의 `PriorArtPortal` 바로 아래 PC별 폴더를 확인합니다. 목록이 여러 개라면 전체 경로를 명시하세요. 아래 문구를 쓸 때는 예시 경로를 실제 경로로 바꾸세요.
-
-**ChatGPT · Codex**
+1. Python 3.10 이상이 설치된 PC에서 ZIP 전체를 새 폴더에 풉니다. 별도 Python 패키지는 필요 없습니다.
+2. `start.cmd`를 더블클릭하고 실행 창을 켜 두세요. 첫 실행부터 의뢰를 접수순으로 최대 5건까지 받습니다. 60초마다 완료된 결과를 먼저 올리고 빈자리만큼 새 의뢰를 받습니다.
+3. 실행 창에 표시된 `work` 폴더에 [조사 지침](work/RESEARCH.md)과 `queue.json`이 모두 있으면 예약할 준비가 됐습니다. 대기 의뢰가 없어도 첫 동기화가 끝나면 목록 파일이 생깁니다.
 
 ```text
-$portal-prior-art 실행. 진행 목록은 "D:\선행기술조사\a1b2c3d4e5f6\queue.json"을 사용해. ChatGPT 담당 의뢰를 접수순으로 조사하고 지정된 결과 파일에 저장해 줘. 보류한 건은 이유를 알려 줘.
+start.cmd           ← 더블클릭해서 실행
+pc-settings.json    ← 개인 설정과 키
+pc_sync.py
+client.py
+PC_SYNC.md
+examples/
+work/               ← 앱에서 선택할 폴더
+  RESEARCH.md       ← 공통 조사 지침
+  queue.json        ← 첫 동기화 후 생성
+  10-2024-0000001/  ← 의뢰를 받으면 생성
 ```
 
-**Claude Code**
+## 3. ChatGPT 또는 Claude에서 조사 예약하기
+
+사용하는 앱의 데스크톱 버전에서 웹 검색과 `work` 폴더의 읽기·쓰기를 허용하세요. **두 앱을 쓰면 같은 `work` 폴더에 각각 예약합니다.** 예약 시각에 PC가 깨어 있고 앱이 실행 중이어야 합니다. 메뉴 이름은 버전이나 조직 설정에 따라 달라질 수 있습니다.
+
+### ChatGPT · Codex
+
+1. ChatGPT 데스크톱 앱에서 Codex를 열고 [Ctrl+O로 폴더 열기](https://learn.chatgpt.com/docs/reference/commands?shortcut-platform=windows&surface=app)를 실행하세요. 압축을 푼 위치에서 `work` 폴더를 선택하세요.
+2. 사이드바의 **예약(Scheduled)** 에서 새 작업을 만들고 프로젝트로 `work`를 선택하세요. 실행 위치를 묻는 경우 로컬을 선택합니다.
+3. 아래 문구를 붙여 넣고 반복 주기를 매시간 등 원하는 간격으로 설정한 뒤 저장하세요. [ChatGPT 예약 도움말](https://developers.openai.com/codex/app/automations/)
 
 ```text
-/portal-prior-art 진행 목록은 "D:\선행기술조사\a1b2c3d4e5f6\queue.json"을 사용해. Claude 담당 의뢰를 접수순으로 조사하고 지정된 결과 파일에 저장해 줘. 보류한 건은 이유를 알려 줘.
+현재 작업 폴더의 RESEARCH.md를 읽고 queue.json의 research.chatgpt 목록만 접수순으로 조사해 줘. 두 파일 중 하나라도 없거나 목록이 비어 있으면 종료해. 결과는 각 건의 resultFile에 저장하고 이 폴더 밖의 파일은 열지 마.
 ```
 
-## 5. 조사 진행과 납품 확인하기
+### Claude · Code
 
-출원번호 폴더에 모델별로 조사 중에는 `.tmp`, 완료하면 `.json`, 포털이 접수하면 `.receipt.json`이 생깁니다. 3시간 이상 갱신되지 않은 미완료 작업의 임시 파일은 동기화할 때 정리합니다. 다음 예약에서 해당 모델이 다시 조사할 수 있습니다.
+1. Claude 데스크톱 앱의 **Code → Scheduled → New task**를 열고 수동 설정 메뉴가 보이면 선택하세요.
+2. **Advanced settings → General**에서 **Only on this computer**를 켜세요. **Local folder**에 `work`를 지정합니다. Local과 Cloud 중 선택하는 화면이 나오면 Local을 선택하세요.
+3. 아래 문구를 붙여 넣고 **Trigger**에서 반복 주기를 정한 뒤 **Create**를 누르세요. [Claude Code 예약 도움말](https://code.claude.com/docs/en/desktop-scheduled-tasks)
 
-`Ctrl+C`로 동기화를 종료해도 배정은 유지됩니다. 같은 주소, 심사국, 키, 저장 위치로 다시 실행하면 이어집니다.
+```text
+현재 작업 폴더의 RESEARCH.md를 읽고 queue.json의 research.claude 목록만 접수순으로 조사해 줘. 두 파일 중 하나라도 없거나 목록이 비어 있으면 종료해. 결과는 각 건의 resultFile에 저장하고 이 폴더 밖의 파일은 열지 마.
+```
 
-## 동기화 실행 옵션
+**Cowork를 사용한다면** **Scheduled → New task → Set up manually**에서 위 Claude 문구와 주기를 입력하세요. 폴더로 `work`를 선택하고 **Require this computer**가 켜졌는지 확인한 뒤 저장하세요. 로컬 폴더를 선택할 수 없다면 Code 탭을 사용하세요. [Cowork 예약 도움말](https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork)
+
+## 4. 조사 진행과 납품 확인하기
+
+- 먼저 예약 작업을 한 번 실행해 보세요. `work` 아래 출원번호 폴더에 조사 중에는 모델별 `.tmp`, 조사 완료 후에는 `.json`, 포털이 접수하면 `.receipt.json`이 생깁니다.
+- `Ctrl+C`로 동기화를 멈출 수 있습니다. 다음에는 같은 폴더에서 `start.cmd`를 다시 실행하세요. 기존 배정과 파일이 유지됩니다.
+- 다른 키를 사용하려면 ZIP을 새 폴더에 풀고 앱에서 새 `work`를 지정하세요. 기존 작업이 남은 폴더에 다른 PC 설정을 덮어쓰지 마세요.
+
+## 직접 실행할 때 사용하는 옵션
+
+`start.cmd`는 `pc_sync.py --pc`를 실행합니다. 이 모드에서는 프로그램 옆의 `pc-settings.json`과 `work`를 사용합니다. 아래의 주소·심사국·저장 위치 옵션과 환경변수는 `--pc` 없이 직접 실행할 때만 적용됩니다. 이때 키는 실행 중 입력하거나 환경변수 `PRIOR_ART_API_KEY`에 설정합니다.
 
 로컬 개발 서버의 샘플 업무 공간에서 한 번만 실행하는 예입니다.
 
@@ -136,7 +145,7 @@ outbox/
 기본 설정에서는 포털 서버가 사이트의 KIPRIS 키로 공개공보를 가져오고, 동기화 도구가 의뢰별로 한 번씩 `input.json` 옆에 `publication.pdf`를 저장합니다. **공개 이후 보정된 청구항은 `input.json`의 `claims`를 기준으로 조사하세요.** PDF는 조사에 참고하는 원문이며 결과와 함께 올리지 않습니다.
 
 - `queue.json`의 각 항목과 `input.json`에 `publicationUrl`과 `publicationFile`이 있습니다. `publicationFile`은 `input.json`과 같은 폴더에 있는 파일 이름입니다. 아직 받지 못했으면 `null`입니다.
-- 포털에서 **공개공보 PDF도 출원번호 폴더에 자동 저장**을 해제하고 실행 명령을 복사하면 `--no-pdf`가 붙습니다. 나중에 이 옵션을 빼고 실행하면 이미 배정된 의뢰의 누락된 PDF도 받습니다.
+- 직접 실행할 때 `--no-pdf`를 붙이면 공보 링크만 받습니다. 이 옵션을 빼고 다시 실행하면 이미 배정된 의뢰의 누락된 PDF도 받습니다.
 - `publicationUrl`에는 키가 없습니다. 같은 PC의 포털 키를 인증 헤더에 넣어야 합니다. 이 키로 맡은 모델이 하나라도 조사 중일 때만 받을 수 있습니다. 마지막 모델 납품, 배정 회수, 키 폐기 후에는 다시 받을 수 없습니다. PC에 저장된 파일은 남습니다.
 - 공보를 받지 못해도 의뢰와 청구항은 저장하고 결과를 납품할 수 있습니다. 연속 실행 중에는 1분부터 최대 15분까지 대기 시간을 늘리며 동기화할 때 재시도합니다. 한 번에 최대 32 MiB까지 받습니다. `pdfs`는 이번에 새로 저장한 공보 수입니다.
 
