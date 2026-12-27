@@ -6,6 +6,11 @@ import { UsageDialog, type UsageSelection } from './usage-dialog';
 import { QualityDialog, qualityMetric, type QualitySelection } from './quality-dialog';
 
 const count = (n: number) => n.toLocaleString('ko-KR') + '건';
+const rateText = (n: number, total: number) => percent(n, total) + ' (' + count(n) + ')';
+
+function StatValue({ value, sample }: { value: string; sample: string }) {
+  return <span className="pp-stat-value"><strong>{value}</strong> <small>({sample})</small></span>;
+}
 
 export function Overview({ stats }: { stats?: Stats }) {
   const cards = [
@@ -31,8 +36,7 @@ function Distribution({ segments, empty }: { segments: Segment[]; empty: string 
   const stack = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState<string[]>([]);
   const total = segments.reduce((sum, s) => sum + s.value, 0);
-  const values = segments.map(s => ({ ...s, rate: percent(s.value, total), count: count(s.value) }));
-  const visible = values.filter(s => s.value > 0);
+  const visible = segments.filter(s => s.value > 0);
   const sliceKeys = visible.map(s => s.key).join();
   const below = visible.filter(s => narrow.includes(s.key));
 
@@ -55,20 +59,20 @@ function Distribution({ segments, empty }: { segments: Segment[]; empty: string 
   }, [sliceKeys]);
 
   if (!total) return empty;
-  const description = values.map(s => s.label + ' ' + s.rate + ' ' + s.count).join(', ');
+  const description = segments.map(s => s.label + ' ' + rateText(s.value, total)).join(', ');
   return <div role="group" aria-label={description}>
     <div className="pp-dist-stack" ref={stack}>
-      {visible.map(({ key, label, value, rate, count, action }) =>
+      {visible.map(({ key, label, value, action }) =>
         <button key={key} {...action} data-segment={key} style={{ flexGrow: value }}
-          tabIndex={narrow.includes(key) ? -1 : undefined} title={label + ' ' + rate + ' ' + count}>
+          tabIndex={narrow.includes(key) ? -1 : undefined} title={label + ' ' + rateText(value, total)}>
           <span className="pp-dist-value" data-narrow={narrow.includes(key)}>
-            <span>{label}</span><strong>{rate}</strong><span>{count}</span>
+            <span>{label}</span><StatValue value={percent(value, total)} sample={count(value)} />
           </span>
         </button>)}
     </div>
     {below.length > 0 && <div className="pp-dist-overflow">
-      {below.map(({ key, label, rate, count, action }) =>
-        <button key={key} {...action} data-segment={key}>{label} <strong>{rate}</strong> {count}</button>)}
+      {below.map(({ key, label, value, action }) =>
+        <button key={key} {...action} data-segment={key}>{label} <StatValue value={percent(value, total)} sample={count(value)} /></button>)}
     </div>}
   </div>;
 }
@@ -76,13 +80,12 @@ function Distribution({ segments, empty }: { segments: Segment[]; empty: string 
 function Rating({ row, metric, busy, open }: QualitySelection & {
   busy: boolean; open: (selection: QualitySelection) => void;
 }) {
-  const { label, value, sample, ratio } = qualityMetric({ row, metric });
+  const { label, value, sample } = qualityMetric({ row, metric });
   return <td className="pp-stat-rating" data-score={metric === 'score'} data-label={metric === 'score' ? '평균 품질점수' : label}>
     {!row.ratings ? '—' : <button type="button" className="pp-rating-link" disabled={busy}
       aria-haspopup="dialog" aria-label={row.name + ' ' + label + ' ' + value + ' ' + sample + ' 상세 보기'}
       onClick={event => { event.stopPropagation(); open({ row, metric }); }}>
-      <span><strong>{value}</strong><small>{sample}</small></span>
-      <span className="pp-rating-track"><span style={{ width: ratio * 100 + '%' }} /></span>
+      <StatValue value={value} sample={sample} />
     </button>}
   </td>;
 }
@@ -102,25 +105,26 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
   const label = breakdownLabels[group];
   const { rows, total } = performanceRows(s, all, group);
 
-  function action(row: PerformanceRow, reason: NoticeReason): ButtonHTMLAttributes<HTMLButtonElement> {
+  function action(row: PerformanceRow, reason: NoticeReason, denominator?: number): ButtonHTMLAttributes<HTMLButtonElement> {
+    const n = noticeCount(row.notice, reason);
     return {
       type: 'button', disabled: busy, 'aria-haspopup': 'dialog',
-      'aria-label': row.name + ' ' + noticeLabels[reason] + ' ' + count(noticeCount(row.notice, reason)) + ' 상세 보기',
+      'aria-label': [row.name, noticeLabels[reason], denominator === undefined ? count(n) : rateText(n, denominator), '상세 보기'].join(' '),
       onClick: () => setSelection({ row, reason }),
     };
   }
 
   function metric(row: PerformanceRow, reason: NoticeReason, denominator?: number) {
     const value = noticeCount(row.notice, reason);
-    const content = <>{count(value)}{!!denominator && <small>({percent(value, denominator)})</small>}</>;
-    return value ? <button className="pp-usage-link" {...action(row, reason)}>{content}</button> : content;
+    const content = denominator === undefined ? count(value) : <StatValue value={percent(value, denominator)} sample={count(value)} />;
+    return value ? <button className="pp-usage-link" {...action(row, reason, denominator)}>{content}</button> : content;
   }
 
   function bandAction(row: PerformanceRow, band: ScoreBand): ButtonHTMLAttributes<HTMLButtonElement> {
     const n = row[band.key];
     return {
       type: 'button', disabled: busy, 'aria-haspopup': 'dialog',
-      'aria-label': [row.name, band.label, band.range, count(n), percent(n, row.ratings), '상세 보기'].join(' '),
+      'aria-label': [row.name, band.label, band.range, rateText(n, row.ratings), '상세 보기'].join(' '),
       onClick: event => { event.stopPropagation(); setSelection({ row, metric: 'score', band }); },
     };
   }
@@ -134,7 +138,7 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
         }))} />
       </td> : scoreBands.map(band => {
         const n = r[band.key];
-        const content = <>{count(n)}<small>({percent(n, r.ratings)})</small></>;
+        const content = <StatValue value={percent(n, r.ratings)} sample={count(n)} />;
         return <td key={band.key} className="pp-score-band" data-label={band.label + ' (' + band.range + ')'}>
           {!r.ratings ? '—' : n ? <button className="pp-usage-link" {...bandAction(r, band)}>{content}</button> : content}
         </td>;
@@ -144,14 +148,15 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
   }
 
   function usageCells(r: PerformanceRow) {
+    const decided = classified(r.notice);
     if (view.graph) return <td className="pp-stat-stack">
       <Distribution empty="판정 완료 건 없음" segments={outcomes.map(key => ({
-        key, label: noticeLabels[key], value: noticeCount(r.notice, key), action: action(r, key),
+        key, label: noticeLabels[key], value: noticeCount(r.notice, key), action: action(r, key, decided),
       }))} />
     </td>;
     return <>
       <td data-label="착수">{metric(r, 'started')}</td>
-      {outcomes.map(key => <td key={key} data-label={noticeLabels[key]}>{metric(r, key, classified(r.notice))}</td>)}
+      {outcomes.map(key => <td key={key} data-label={noticeLabels[key]}>{metric(r, key, decided)}</td>)}
       <td data-label="신규성 부정">{metric(r, 'novelty')}</td>
       <td data-label="주인용발명">{metric(r, 'primaryMatch')}</td>
     </>;

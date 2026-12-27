@@ -12,10 +12,10 @@ export function qualityMetric({ row, metric }: QualitySelection) {
   const { avgScore, cited, confirmed, ratings } = row;
   if (metric === 'score') return {
     label: '품질점수', value: avgScore == null ? '—' : avgScore.toFixed(2) + '점',
-    sample: ratings.toLocaleString('ko-KR') + '개 문헌', ratio: (avgScore ?? 0) / 5,
+    sample: ratings.toLocaleString('ko-KR') + '개 문헌',
   };
   return {
-    label: '인용률', value: percent(cited, confirmed), ratio: confirmed ? cited / confirmed : 0,
+    label: '인용률', value: percent(cited, confirmed),
     sample: confirmed ? cited.toLocaleString('ko-KR') + ' / ' + confirmed.toLocaleString('ko-KR') : '미확정 ' + count(ratings),
   };
 }
