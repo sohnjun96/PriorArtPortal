@@ -34,11 +34,19 @@ export type ModelGroup = { kind: 'division'; bureau: string; division: string } 
 export type Table = { name: string; columns: string[]; rows: Row[]; total?: Row; modelGroups?: Map<Row, ModelGroup> };
 
 export const percent = (part: number, total: number) => total > 0 ? (part / total * 100).toFixed(1) + '%' : '—';
+export const countText = (n: number) => n.toLocaleString('ko-KR') + '건';
+export const rateText = (n: number, total: number) => percent(n, total) + ' (' + countText(n) + ')';
+const share = (n: number, total: number) => total ? rateText(n, total) : '—';
+export function rateParts(cell: string | number) {
+  const match = typeof cell === 'string' && /^(\d+(?:\.\d+)?%) \(([\d,]+건)\)$/.exec(cell);
+  return match ? { value: match[1], sample: match[2] } : undefined;
+}
+
 const decimal = (n: number | null, unit: string) => n == null ? '—' : n.toFixed(2) + unit;
 const done = (s: Progress) => percent(s.evaluatedApplications, s.applications);
 const bandColumns = scoreBands.map(band => band.label + ' (' + band.range + ')');
 const bandValues = (s: Scores, compact: boolean) => scoreBands.map(({ key }) =>
-  !s.ratings ? '—' : compact ? s[key] : s[key] + ' (' + percent(s[key], s.ratings) + ')');
+  !s.ratings ? '—' : compact ? rateText(s[key], s.ratings) : s[key] + ' (' + percent(s[key], s.ratings) + ')');
 const levels = (s: Scores, compact: boolean) => [
   ...bandValues(s, compact),
   decimal(s.ratings ? s.points / s.ratings : null, '점'),
@@ -76,9 +84,8 @@ function noticeTable(stats: Stats['noticeStats'], compact: boolean): Table {
     const decided = classified(r);
     const rate = (n:number) => percent(n,decided);
     const citationRate = (n:number) => percent(n,r.started);
-    const cell = (n:number, total:number) => total ? percent(n,total)+' ('+n+'건)' : '—';
     return compact
-      ? [r.started, ...[r.full,...details,r.partial,r.none].map(n=>cell(n,decided)),...citations.map(n=>cell(n,r.started)),r.unresolved]
+      ? [r.started, ...[r.full,...details,r.partial,r.none].map(n=>share(n,decided)),...citations.map(n=>share(n,r.started)),r.unresolved]
       : [r.delivered,r.checked,r.started,...grades,r.unresolved,...grades.map(rate),
         ...details,unknownBasis(r),...citations,...details.map(rate),...citations.map(citationRate)];
   };
@@ -184,19 +191,21 @@ export function detailTables(s: Stats, all: boolean, group: Exclude<Breakdown, '
     return { name: label + '별 ' + title, columns: [label, ...columns], rows: body, total: values(total), modelGroups };
   };
   const evaluation = table('납품과 평가',
-    ['조사 의뢰', '납품 완료', '납품률', '평가 완료', '평가율', '인용 / 확정 문헌', '인용률', '평가 문헌', '품질점수'],
+    ['조사 의뢰', '납품 완료', '납품률', '평가 완료', '평가율', '인용 / 확정 문헌', '인용률'],
     r => [r.name, r.applications, r.deliveredApplications, percent(r.deliveredApplications, r.applications),
       r.evaluatedApplications, percent(r.evaluatedApplications, r.deliveredApplications), ratio(r.cited, r.confirmed),
-      percent(r.cited, r.confirmed), r.ratings, decimal(r.avgScore, '점')]);
+      percent(r.cited, r.confirmed)]);
+  const distribution = table('문헌 점수 분포', ['평가 문헌', ...bandColumns, '품질점수 평균'],
+    r => [r.name, r.ratings, ...bandValues(r, true), decimal(r.avgScore, '점')]);
   const usage = table('통지서 활용',
     ['착수', '전부활용', '일부활용', '미활용', '미판정', '신규성 부정', '주인용발명'], r => {
       const n = r.notice;
       const count = classified(n);
-      const grade = (v = 0) => count ? v + '건 (' + percent(v, count) + ')' : '—';
+      const grade = (v = 0) => share(v, count);
       return [r.name, n?.started ?? 0, grade(n?.full), grade(n?.partial), grade(n?.none),
         n?.unresolved ?? 0, n?.novelty ?? 0, n?.primaryMatch ?? 0];
     });
-  return { evaluation, usage };
+  return { evaluation, distribution, usage };
 }
 
 export type Sort = { index: number; direction: 'ascending' | 'descending' };
@@ -204,7 +213,7 @@ const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' })
 
 export function sortRows(rows: Row[], { index, direction }: Sort) {
   // Numeric columns can include display units. Never parse model or version names as decimals.
-  const numeric = (cell: string | number) => typeof cell === 'number' || /^\d+(?:\.\d+)?(?:%|점|시간|위)$/.test(cell);
+  const numeric = (cell: string | number) => typeof cell === 'number' || /^\d+(?:\.\d+)?(?:%|점|시간|위)$/.test(cell) || !!rateParts(cell);
   return [...rows].sort((left, right) => {
     const a = left[index], b = right[index];
     if (a === b) return 0;

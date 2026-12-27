@@ -70,6 +70,16 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.deepEqual(table.rows[1].slice(9,12), ['0 (0.0%)','1 (25.0%)','3 (75.0%)']);
   assert.deepEqual(table.total.slice(9,12), ['5 (55.6%)','1 (11.1%)','3 (33.3%)']);
   assert.deepEqual(table.rows[0].slice(17,20), ['—','—','—']);
+  const {distribution, usage} = report.detailTables({models,noticeStats:{models:[]}},false,'model');
+  assert.deepEqual(distribution.rows[0], ['A',0,'—','—','—','—']);
+  assert.deepEqual(distribution.rows[1], ['B',4,'0.0% (0건)','25.0% (1건)','75.0% (3건)','2.00점']);
+  assert.deepEqual(distribution.total, ['전체',9,'55.6% (5건)','11.1% (1건)','33.3% (3건)','3.11점']);
+  assert.deepEqual(usage.rows[0].slice(2,5), ['—','—','—']);
+  const shares = [['A','—'],['B','10.2% (1,020건)'],['C','60.0% (3건)'],['D','10.2% (5건)']];
+  assert.deepEqual(report.rateParts(shares[1][1]), {value:'10.2%', sample:'1,020건'});
+  assert.equal(report.rateParts('—'), undefined);
+  assert.deepEqual(report.sortRows(shares,{index:1,direction:'descending'}).map(row=>row[0]), ['C','B','D','A']);
+  assert.deepEqual(report.sortRows(shares,{index:1,direction:'ascending'}).map(row=>row[0]), ['B','D','C','A']);
   assert.equal(report.classified({full:0,partial:0,none:0,unresolved:3,started:3}),0);
 }
 
@@ -90,7 +100,7 @@ function checkReport(stats) {
   assert.equal(stats.versions.reduce((sum, v) => sum + v.utilized, 0), 6);
   const empty = report.reportTables({...stats, complete:0, utilized:0, models:[]},false,'screen');
   assert.deepEqual(empty.performance.total, ['전체','—','—','—','—','—',0]);
-  assert.deepEqual(screen.distribution.total, ['전체', 10, 7, 4, '3.43점']);
+  assert.deepEqual(screen.distribution.total, ['전체', '47.6% (10건)', '33.3% (7건)', '19.0% (4건)', '3.43점']);
   assert.deepEqual(screen.notices.total,['AI 전체',0,...Array(8).fill('—'),0]);
   assert.equal(full.distribution.total[1], '10 (47.6%)');
   assert.deepEqual(full.accounts.total.slice(2),[10,10,3,7,'70.0%',10,10,7]);
@@ -160,7 +170,8 @@ async function checkNoticeStats(admin, items, db) {
       assert.equal(group.kind,'division');
       assert.equal(row[0],'데모 · '+group.division);
       const found=divisions.find(d=>d.bureau===group.bureau && d.division===group.division);
-      assert.equal(row[1],table===divisionTables.evaluation ? found.applications : found.notice.started);
+      assert.equal(row[1],table===divisionTables.evaluation ? found.applications :
+        table===divisionTables.distribution ? found.ratings : found.notice.started);
     }
   }
   assert.deepEqual(sheet.total,['전체',10,10,7,10,18,'55.6%',21,'3.43점','10 (47.6%)','7 (33.3%)','4 (19.0%)',
@@ -257,15 +268,16 @@ async function checkNoticeStats(admin, items, db) {
     await admin(path+'?cpc4=H05','GET',undefined,400);
     const cpc=report.performanceTable(changed,false,'cpc');
     assert.deepEqual(cpc.total,sheet.total);
-    const {evaluation,usage}=report.detailTables(changed,false,'cpc');
-    for (const table of [evaluation,usage]) {
+    const {evaluation,distribution,usage}=report.detailTables(changed,false,'cpc');
+    for (const table of [evaluation,distribution,usage]) {
       for (const row of report.sortRows(table.rows,{index:0,direction:'descending'})) {
         assert.deepEqual(table.modelGroups.get(row),{kind:'cpc',cpc4:row[0]});
       }
     }
-    assert.deepEqual(evaluation.total,['전체',10,10,'100.0%',7,'70.0%','10 / 18','55.6%',21,'3.43점']);
-    assert.deepEqual(usage.total,['전체',7,'3건 (60.0%)','1건 (20.0%)','1건 (20.0%)',2,1,1]);
-    assert.equal(usage.rows.find(row=>row[0]==='X99Z')[3],'1건 (100.0%)');
+    assert.deepEqual(evaluation.total,['전체',10,10,'100.0%',7,'70.0%','10 / 18','55.6%']);
+    assert.deepEqual(distribution.total,['전체',21,'47.6% (10건)','33.3% (7건)','19.0% (4건)','3.43점']);
+    assert.deepEqual(usage.total,['전체',7,'60.0% (3건)','20.0% (1건)','20.0% (1건)',2,1,1]);
+    assert.equal(usage.rows.find(row=>row[0]==='X99Z')[3],'100.0% (1건)');
     await setCpc('[]');
     const missing=(await admin(path)).cpcPerformance.find(row=>row.cpc4==='미분류');
     assert.ok(missing.notice.partial);

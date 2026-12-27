@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { NoticeReason } from '@/app/lib/portal/notice-stats';
-import { breakdownLabels, breakdowns, classified, noticeCount, noticeLabels, percent, performanceRows, scoreBands, type ScoreBand, type Breakdown, type PerformanceRow, type Stats } from './statistics-report';
+import { breakdownLabels, breakdowns, classified, countText as count, noticeCount, noticeLabels, percent, performanceRows, rateText, scoreBands, type ScoreBand, type Breakdown, type PerformanceRow, type Stats } from './statistics-report';
 import { UsageDialog, type UsageSelection } from './usage-dialog';
 import { QualityDialog, qualityMetric, type QualitySelection } from './quality-dialog';
 
-const count = (n: number) => n.toLocaleString('ko-KR') + '건';
-const rateText = (n: number, total: number) => percent(n, total) + ' (' + count(n) + ')';
-
-function StatValue({ value, sample }: { value: string; sample: string }) {
+export function StatValue({ value, sample }: { value: string; sample: string }) {
   return <span className="pp-stat-value"><strong>{value}</strong> <small>({sample})</small></span>;
 }
 

@@ -110,7 +110,7 @@
 }
 .pp .pp-stat-metrics span { font-size: 15px; }
 .pp .pp-stat-metrics strong { font-size: 19px; }
-.pp .pp-stat-metrics small { margin-left: auto; color: var(--stat-text); font-size: 14px; }
+.pp .pp-stat-metrics small { color: var(--stat-text); font-size: 14px; white-space: nowrap; }
 .pp .pp-notice-cases .pp-util-notice { grid-column: 1 / -1; min-width: 0; }
 .pp .pp-notice-cases p + button { margin-top: 8px; }
 
@@ -198,7 +198,7 @@
 .pp .pp-stat-value small { font-size: 13px; font-weight: 400; color: var(--stat-text); }
 .pp .pp-stat-value :is(strong,small) { white-space: nowrap; }
 .pp .pp-score-band .pp-stat-value { justify-content: center; }
-.pp .pp-notice-overview .pp-stat-value { justify-content: flex-end; }
+.pp :is(.pp-notice-overview,.pp-stat-grid) .pp-stat-value { justify-content: flex-end; }
 .pp .pp-performance-chart .pp-usage-link {
   display: inline-block; min-height: 36px; min-width: 32px; margin-block: -6px; padding: 0; border: 0;
   background: transparent; text-align: inherit; color: var(--stat-blue); font-weight: 600;
@@ -369,12 +369,12 @@
 .pp .pp-stat-notices .pp-notice-table :is(tbody,tfoot) th,
 .pp .pp-stat-notices .pp-notice-table thead tr:first-child th:first-child { padding-left: 16px; text-align: left; }
 .pp .pp-notice-table .pp-full-total { color: var(--pp-blue); font-weight: 700; }
-.pp .pp-notice-table td small { display: block; font-size: 13px; line-height: 1.5; }
+.pp .pp-notice-table td small { display: block; color: var(--stat-text); font-size: 13px; font-weight: 400; line-height: 1.5; }
 .pp .pp-stat-notices button.pp-case-link {
   min-height: 40px; border: 0; color: var(--pp-blue); background: transparent; padding: 2px 4px;
   text-decoration: underline; text-underline-offset: 3px; font-weight: 600;
 }
-.pp .pp-notice-table .pp-full-total button.pp-case-link { font-size: 13px; }
+.pp .pp-notice-table small + button.pp-case-link { font-size: 13px; }
 .pp .pp-notice-cases { border-top: 1px solid var(--pp-line); padding: 14px 22px; }
 .pp .pp-notice-cases h3 { font-size: 17px; }
 .pp .pp-notice-cases ul { list-style: none; padding: 0; margin: 10px 0 0; }
@@ -672,6 +672,8 @@
   .pp .pp-stat .pp-table table { white-space: normal; font-size: 10px; overflow-wrap: anywhere; }
   .pp .pp-stat .pp-stat-panel .pp-table tr > :is(td,th) { padding: 5px; min-width: 0; font-size: 10px; position: static; }
   .pp .pp-stat-grid thead th button { min-height: 0; padding: 0; white-space: normal; }
+  .pp .pp-stat-grid .pp-stat-value strong { font-size: 10px; }
+  .pp .pp-stat-grid .pp-stat-value small { font-size: 9px; }
   .pp .pp-stat-panel header > .pp-stat-picker { display: none; }
   .pp .pp-stat-grid thead th button svg { display: none; }
   .pp .pp-stat .pp-notice-table thead { position: static; }

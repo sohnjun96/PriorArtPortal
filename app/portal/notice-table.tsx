@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { NoticeCases, NoticeReason } from '@/app/lib/portal/notice-stats';
 import { call, modelText, numberText, problem, useData, usePortal } from './common';
 import { detailPages, Pager } from './pager';
-import { bureauLabel, classified, noticeLabels, percent, unknownBasis, type Row, type Stats, type Table } from './statistics-report';
+import { bureauLabel, classified, countText, noticeLabels, percent, rateParts, unknownBasis, type Row, type Stats, type Table } from './statistics-report';
 import { NoticeEvidence } from './utilization';
 
 const grades = ['full','partial','none','unresolved'] as const;
@@ -125,12 +125,12 @@ export function NoticeTable({table,stats,filter}:{
       {values.slice(1).map((cell,i)=>{
         const summary=i===1;
         const grade=summary ? 'full' : i===5 ? 'partial' : i===6 ? 'none' : i===values.length-2 ? 'unresolved' : undefined;
-        const [rate,count]=String(cell).split(' ');
-        const text=grade==='unresolved' ? cell+'건' : rate;
+        const parts=rateParts(cell);
+        const text=grade==='unresolved' ? cell+'건' : parts?.value ?? String(cell);
         return <td key={i} data-label={summary ? '전부활용률' : table.columns[i+1]}
           className={summary ? 'pp-full-total' : cell==='—' ? 'pp-stat-none' : undefined}>
           {grade && counts[grade]>0 ? <>{link(grade,text)}<span className="pp-stat-print">{text}</span></> : text}
-          {count && <small> {count}</small>}
+          {parts && <small> ({parts.sample})</small>}
           {summary && unknown>0 && link('basis','구분 미확인 '+unknown+'건')}
         </td>;
       })}
@@ -144,8 +144,10 @@ export function NoticeTable({table,stats,filter}:{
         return <button key={key} type="button" disabled={!value} {...toggle('',key,value)}
           title={value ? noticeLabels[key]+(key==='unresolved' ? ' 사유 확인' : ' 판정 근거 확인') : undefined}>
           <span>{noticeLabels[key]}</span>
-          <strong>{value.toLocaleString('ko-KR')}건</strong>
-          {key!=='unresolved' && decided>0 && <small>{percent(value,decided)}</small>}
+          {key==='unresolved' ? <strong>{countText(value)}</strong> : <>
+            <strong>{percent(value,decided)}</strong>
+            {decided>0 && <small>({countText(value)})</small>}
+          </>}
           {key==='unresolved' && value>0 && <small>사유 확인</small>}
         </button>;
       })}

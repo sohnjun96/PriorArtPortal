@@ -4,12 +4,12 @@ import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook'
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
-import { bureauLabel, detailTables, exportTables, percent, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
+import { bureauLabel, detailTables, exportTables, percent, rateParts, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
 import type { Actor } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
-import { Charts, Overview, type ChartView } from './statistics-charts';
+import { Charts, Overview, StatValue, type ChartView } from './statistics-charts';
 
 type OpenModels = (group: ModelGroup) => void;
 
@@ -27,7 +27,12 @@ function Grid({ table, openModels }: { table: Table; openModels?: OpenModels }) 
       <th scope="row">{open ? <button type="button" disabled={busy} aria-label={row[0] + ' AI 모델별 통계 보기'}>
         {row[0]}<AppIcon name="arrow-right" size={16} />
       </button> : row[0]}</th>
-      {row.slice(1).map((value,i) => <td key={i} className={value === '—' ? 'pp-stat-none' : styles[i+1]}>{value}</td>)}
+      {row.slice(1).map((value,i) => {
+        const parts = rateParts(value);
+        return <td key={i} className={value === '—' ? 'pp-stat-none' : styles[i+1]}>
+          {parts ? <StatValue {...parts} /> : value}
+        </td>;
+      })}
     </tr>;
   }
   const canSort = table.rows.length > 1;
@@ -72,16 +77,15 @@ const sections = { model: 'AI 모델별', division: '심사과별', cpc: 'CPC �
 type Section = keyof typeof sections;
 const modelViews = {
   performance: '인용 성과', versions: '프롬프트 버전별', paired: '동일 의뢰 비교',
-  distribution: '점수 분포', ranks: '문헌 순위별', models: 'AI 작업 현황',
+  ranks: '문헌 순위별', models: 'AI 작업 현황',
 };
 type ModelView = keyof typeof modelViews;
 
 function ModelAnalysis({ stats }: { stats: Stats }) {
   const tables = reportTables(stats, false, 'screen');
-  const [selected, select] = useState<ModelView>('distribution');
+  const [selected, select] = useState<ModelView>('performance');
   const views = (Object.keys(modelViews) as ModelView[]).filter(key => {
     if (key === 'versions') return stats.versions.some(v => v.modelVersion || v.methodVersion);
-    if (key === 'distribution') return stats.models.some(m => m.ratings);
     return tables[key].rows.length > 0;
   });
   const view = views.includes(selected) ? selected : views[0];
@@ -115,11 +119,15 @@ function Details({ stats, all, active, batch, filter, openModels }: {
       <NoticeTable key={filter} stats={notices} table={reportTables(stats, all, 'screen').notices} filter={filter} />
     </section>;
   }
-  const { evaluation, usage } = detailTables(stats, all, active);
+  const { evaluation, distribution, usage } = detailTables(stats, all, active);
   return <>
     <section className="pp-stat-panel">
       <header><h2>납품과 평가</h2></header>
       <Grid key={active} table={evaluation} openModels={openModels} />
+    </section>
+    <section className="pp-stat-panel">
+      <header><h2>문헌 점수 분포</h2></header>
+      <Grid key={active} table={distribution} openModels={openModels} />
     </section>
     <section className="pp-stat-panel">
       <header><h2>통지서 활용</h2></header>
