@@ -61,7 +61,7 @@
   background: white; border: 1px solid var(--pp-line); border-radius: var(--pp-radius); box-shadow: var(--pp-panel-shadow);
 }
 .pp .pp-reader-stage .pp-reader-references { box-shadow: none; }
-.pp .pp-reader-overall { position: relative; padding: 17px var(--reader-pad) 20px; }
+.pp .pp-reader-overall { position: relative; padding: 17px var(--reader-pad) 20px; scroll-margin-top: var(--reader-top); }
 .pp .pp-reader-session > section > header h2 { display: flex; align-items: center; gap: 8px; font-size: 20px; }
 .pp .pp-reader-overall h2 svg, .pp .pp-reader-delivery strong, .pp .pp-reader-references h2 small { color: var(--pp-blue); }
 .pp .pp-reader-references h2 small { font-weight: 700; font-size: 17px; }
@@ -74,6 +74,25 @@
 .pp .pp-reader-overall .pp-reader-jump svg { transform: rotate(90deg); }
 .pp .pp-reader-overall:not([data-long=true]) .pp-reader-jump:not(:focus-visible) {
   position: absolute; top: 12px; left: 12px; clip-path: inset(50%); width: 1px; height: 1px; min-height: 0; padding: 0; white-space: nowrap; overflow: hidden;
+}
+.pp .pp-overall-content { position: relative; }
+@media screen {
+  .pp .pp-overall-content > [inert] {
+    max-height: 160px; overflow: clip; mask-image: linear-gradient(black 52%, transparent);
+  }
+}
+.pp button.pp-overall-toggle {
+  display: flex; width: fit-content; margin: 4px auto 0; padding: 6px 14px; min-height: 40px;
+  color: var(--pp-blue); font-size: 15px; font-weight: 600; border: 0; overflow-anchor: none;
+}
+.pp button.pp-overall-toggle:hover:enabled { background: var(--pp-light); }
+/* A filter on the pressed button would shrink the hit area to the label. */
+.pp button.pp-overall-toggle[aria-expanded=false]:active { filter: none; }
+.pp .pp-overall-toggle[aria-expanded=false]::before { content: ""; position: absolute; inset: 0; }
+.pp .pp-overall-toggle[aria-expanded=true] { margin-top: 14px; }
+.pp .pp-overall-toggle[aria-expanded=true] .pp-chevron { transform: rotate(180deg); }
+@media print {
+  .pp button.pp-overall-toggle { display: none; }
 }
 .pp :is(.pp-reader-overall,.pp-reader-paper) .notice-markdown { color: var(--pp-text); font-size: 16px; line-height: 1.7; }
 .pp :is(.pp-reader-overall,.pp-reader-paper) .notice-markdown p { font-size: inherit; color: inherit; line-height: inherit; }

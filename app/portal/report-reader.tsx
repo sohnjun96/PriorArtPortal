@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import LiteratureLink from '@/app/components/literature-link';
 import NoticeMarkdown from '@/app/components/notice-markdown';
@@ -39,14 +39,26 @@ export const ReportMarkdown = memo(function ReportMarkdown({ markdown, tableLabe
 });
 
 function OverallReport({ markdown, delivery, jump }: { markdown: string; delivery: ReactNode; jump?: () => void }) {
+  const bodyId = useId();
+  const section = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const collapsed = long && !expanded;
+
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setLong(entry.contentRect.height > 260));
-    observer.observe(body.current!);
+    // Measure the full Markdown, even while its parent clips the preview.
+    const node = body.current!;
+    const measure = () => {
+      const height = node.getBoundingClientRect().height;
+      if (height) setLong(height > 204); // 160px preview plus the toggle
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  return <section className="pp-reader-overall" aria-label="종합보고서" data-long={long}>
+  return <section ref={section} className="pp-reader-overall" aria-label="종합보고서" data-long={long}>
     <header className="pp-head">
       <h2><AppIcon name="document-text" size={21} />종합보고서</h2>
       <div className="pp-row">
@@ -56,7 +68,19 @@ function OverallReport({ markdown, delivery, jump }: { markdown: string; deliver
         </button>}
       </div>
     </header>
-    <div ref={body}><ReportMarkdown markdown={markdown} tableLabel="종합 보고서 표" /></div>
+    <div className="pp-overall-content">
+      <div id={bodyId} inert={collapsed}>
+        <div ref={body} tabIndex={-1}><ReportMarkdown markdown={markdown} tableLabel="종합 보고서 표" /></div>
+      </div>
+      {long && <button type="button" className="pp-overall-toggle" aria-expanded={expanded} aria-controls={bodyId}
+        onClick={event => {
+          setExpanded(!expanded);
+          if (expanded) requestAnimationFrame(() => section.current?.scrollIntoView({ block: 'nearest' }));
+          else if (event.detail === 0) requestAnimationFrame(() => body.current?.focus({ preventScroll: true }));
+        }}>
+        {expanded ? '접기' : '전체 펼치기'}<span className="pp-chevron" aria-hidden="true" />
+      </button>}
+    </div>
   </section>;
 }
 
