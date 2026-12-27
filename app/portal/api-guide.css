@@ -62,8 +62,11 @@
 .pp .pp-schedule-prompts .pp-text { align-self: flex-start; font-size: 14px; }
 .pp .pp-setup-step details { padding: 0; border: 0; }
 .pp .pp-setup-step summary { font-size: 15px; padding-block: 3px; }
-.pp .pp-existing-key { margin-top: 8px; }
-.pp .pp-existing-key input { flex: 1 1 260px; }
+.pp .pp-issued-key { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pp .pp-issued-key textarea {
+  field-sizing: content; font: 15px/1.5 Consolas, ui-monospace, monospace; letter-spacing: 0;
+  overflow-wrap: anywhere; word-break: break-all;
+}
 @container (min-width: 601px) {
   .pp .pp-setup-step dl > div { grid-template-columns: 162px minmax(0, 1fr); }
 }
