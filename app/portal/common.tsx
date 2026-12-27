@@ -51,14 +51,14 @@ export function useData<T>(bureau: string, path: string, revision = 0): { data?:
 }
 
 export type Run = (action: () => Promise<void>, success?: string, onError?: (message: string) => void) => void;
-export type FlushEvaluation = () => Promise<boolean>;
+export type FlushSave = () => Promise<boolean>;
 export type PortalState = {
   bureaus: string[]; selectBureau: (name: string) => void;
   dataPrefix: '' | '/admin/deliveries';
   bureau: string; busy: boolean; run: Run; refresh: () => void; revision: number;
   setDirty: (dirty: boolean) => void; discard: () => boolean;
-  trackEvaluation: (id: string, flush?: FlushEvaluation) => void;
-  flushEvaluations: () => Promise<boolean[]> | undefined;
+  trackSave: (id: string, flush?: FlushSave) => void;
+  flushSaves: () => Promise<boolean[]> | undefined;
 };
 export const PortalContext = createContext<PortalState | null>(null);
 export function usePortal() {

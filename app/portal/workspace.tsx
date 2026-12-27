@@ -28,7 +28,8 @@ function CaseRow({ item, state, open, details, children }: {
       ? <button type="button" className="pp-case-open" disabled={busy} onClick={open} aria-haspopup={open === details ? 'dialog' : undefined}>
           <span className="pp-request-title" title={item.title}>{item.title}</span>
         </button>
-      : <>{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}</>}</td>
+      : <>{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}
+        {item.resultId && item.hasDeliveryDraft && <small>수정 초안 있음</small>}</>}</td>
     {request ? <td className="pp-work-date"><time dateTime={item.requestedAt} title={timeText(item.requestedAt)}>{dateText(item.requestedAt)}</time></td>
       : <td className="pp-work-summary">{modelText(item.model)}</td>}
     <td className="pp-work-state"><Status state={state} /></td>
@@ -271,18 +272,18 @@ function JobActions({ job, act }: { job: Job; act: Action }) {
       {job.state === 'in_progress' && <div className="pp-work-options">
         {job.mine && job.leaseId ? <>
           <button disabled={busy} className="pp-small" onClick={() => {
-            if (!confirm('이 작업을 대기 목록으로 돌려보낼까요?')) return;
+            if (!confirm('이 작업을 대기 목록으로 돌려보낼까요? 저장된 납품 초안은 삭제됩니다.')) return;
             close();
             act(job, 'release', '작업을 반납했습니다.');
           }}>작업 반납</button>
           <button disabled={busy} className="pp-small pp-danger" onClick={() => {
-            const reason = prompt('검색에 실패한 이유를 입력하세요.')?.trim();
+            const reason = prompt('검색에 실패한 이유를 입력하세요. 실패로 등록하면 저장된 납품 초안은 삭제됩니다.')?.trim();
             if (!reason) return;
             close();
             act(job, 'failure', '실패 사유를 등록했습니다.', reason);
           }}>검색 실패 등록</button>
         </> : <button className="pp-small pp-danger" disabled={busy} onClick={() => {
-          if (!confirm('작업을 회수할까요? 기존 담당자는 납품할 수 없으며 작업은 대기 목록으로 돌아갑니다.')) return;
+          if (!confirm('작업을 회수할까요? 기존 담당자의 납품 초안이 삭제되고 작업은 대기 목록으로 돌아갑니다.')) return;
           close();
           act(job, 'recall', '작업을 회수했습니다.');
         }}>작업 회수</button>}
@@ -300,7 +301,7 @@ function JobItem({ job, go, admin, act }: { job: Job; go: Go; admin: boolean; ac
   if (job.state === 'queued') action = <button className="pp-primary pp-small" disabled={busy} onClick={() =>
     act(job, 'claim', '조사를 시작했습니다.')}>조사 시작</button>;
   else if (open) action = <button className={active ? 'pp-primary pp-small' : 'pp-small'} disabled={busy} onClick={open}>
-    {active ? '결과 납품' : '결과 보기'}</button>;
+    {active ? job.hasDeliveryDraft ? '이어서 작성' : '결과 납품' : '결과 보기'}</button>;
   else if (admin && job.state === 'failed') action = <button className="pp-small" disabled={busy} onClick={() =>
     act(job, 'retry', '대기 목록으로 옮겼습니다.')}>대기로 전환</button>;
   const canManage = admin || active;

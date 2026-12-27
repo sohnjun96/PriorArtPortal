@@ -63,7 +63,16 @@ export async function deliver(c:Ctx,jobId:string,edit=false) {
       : c.sql(`UPDATE portal_jobs SET result_id=?,state='delivered',lease=NULL,expires=NULL,version=1,revision=revision+1
         WHERE id=? AND revision=? AND state='in_progress' AND assignee=? AND lease=?`,
         resultVersionId,row.id,row.revision,c.actor.id,row.lease);
-    return {statements:[update,c.guard(),
+    const draftRevision = c.body.draftRevision;
+    required(draftRevision == null || typeof draftRevision === 'string','초안의 저장 버전을 확인해 주세요.');
+    // The web editor flushes its own draft first. Block a stale tab from publishing
+    // over another writer. PC clients keep their existing delivery contract.
+    const draftGuard = draftRevision === undefined ? [] : [
+      c.sql(`INSERT INTO portal_guard(ok) SELECT 0 WHERE
+        (SELECT revision FROM portal_delivery_drafts WHERE job_id=?) IS NOT ?`, row.id, draftRevision),
+    ];
+    return {statements:[...draftGuard,update,c.guard(),
+      c.sql('DELETE FROM portal_delivery_drafts WHERE job_id=?',row.id),
       c.sql('INSERT INTO portal_results VALUES(?,?,?,?,?,?,?,?,?,?)',resultVersionId,row.id,version,c.actor.id,deliveredAt,
         new Date(searchedAt).toISOString(),modelVersion,methodVersion,overallReport,shortfall),
       ...citations.map(({citationId,reportMd,...info})=>c.sql('INSERT INTO portal_citations VALUES(?,?,?,?,?)',
@@ -122,6 +131,7 @@ export function publishEvaluation(c:Ctx, resultId:string, owner:string, updated:
       VALUES(?,?,?,?)
       ON CONFLICT(result_id) DO UPDATE SET comment=excluded.comment,updated=excluded.updated`,
       resultId,owner,comment,updated),
+    c.sql('DELETE FROM portal_delivery_drafts WHERE job_id=(SELECT job_id FROM portal_results WHERE id=?)',resultId),
     // Keep the batch size per model constant even for requests with many citations.
     c.sql(`INSERT INTO portal_ratings (citation_id,result_id,score,cited)
       SELECT json_extract(r.value,'$.citationId'),?,json_extract(r.value,'$.score'),json_extract(r.value,'$.cited')

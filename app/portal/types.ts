@@ -23,7 +23,8 @@ export type RequestRow = {
 export type Job = Omit<RequestRow, 'jobs' | 'canCancel' | 'evaluationState' | 'evaluation'> & {
   prompt?: ModelPrompt;
   jobId: string; model: string; mine: boolean; leaseId?: string; assignmentRevision?: number;
-  resultId?: string; evaluated: boolean; draftAt?: number; version?: number; failureReason?: string; maxCitations: number;
+  resultId?: string; evaluated: boolean; draftAt?: number; hasDeliveryDraft?: boolean;
+  version?: number; failureReason?: string; maxCitations: number;
 };
 export type Payload = {
   model: string; modelVersion: string; methodVersion: string; searchedAt: string; claimSetId: string;

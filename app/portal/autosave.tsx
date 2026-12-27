@@ -3,9 +3,9 @@ import { problem, usePortal } from './common';
 
 export type ReviewState = 'clean' | 'saving' | 'draft' | 'error' | 'saved';
 
-// A delivery and the request memo have independent revisions, retries and navigation guards.
-export function useEvaluationSave<T extends object>(key: string, initial: ReviewState, write: (snapshot: T) => Promise<'draft' | 'saved'>) {
-  const { trackEvaluation } = usePortal();
+// Each editor owns its save queue, retries and navigation guard.
+export function useAutosave<T extends object>(key: string, initial: ReviewState, write: (snapshot: T) => Promise<'draft' | 'saved'>) {
+  const { trackSave } = usePortal();
   const [state, setState] = useState<ReviewState>(initial);
   const [error, setError] = useState('');
   const queued = useRef<T | null>(null);
@@ -18,9 +18,9 @@ export function useEvaluationSave<T extends object>(key: string, initial: Review
     return () => {
       mounted.current = false;
       window.clearTimeout(timer.current);
-      trackEvaluation(key);
+      trackSave(key);
     };
-  }, [key, trackEvaluation]);
+  }, [key, trackSave]);
 
   async function drain() {
     setState('saving');
@@ -33,7 +33,7 @@ export function useEvaluationSave<T extends object>(key: string, initial: Review
         if (queued.current === snapshot) queued.current = null;
       }
       if (mounted.current) {
-        trackEvaluation(key);
+        trackSave(key);
         setState(status);
       }
       return true;
@@ -58,7 +58,7 @@ export function useEvaluationSave<T extends object>(key: string, initial: Review
 
   function queue(snapshot: T) {
     queued.current = snapshot;
-    trackEvaluation(key, flush);
+    trackSave(key, flush);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(flush, 550);
   }

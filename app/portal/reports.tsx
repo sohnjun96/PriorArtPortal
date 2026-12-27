@@ -1,28 +1,79 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { citationKey } from '@/app/lib/portal/citations';
+import type { CitationDraft, DeliveryDraft, DeliveryWork } from '@/app/lib/portal/delivery-drafts';
 import { CitationInfo, References, ReportContext } from './report-reader';
-import { CitationEditor, ReportEditor, type CitationDraft } from './result-editor';
+import { CitationEditor, ReportEditor } from './result-editor';
 import { ResultImport } from './result-import';
-import { call, Download, modelText, usePortal } from './common';
+import { call, Data, Download, modelText, timeText, usePortal } from './common';
+import { SaveStatus, useAutosave } from './autosave';
 import type { Citation, Go, Payload, Result, View } from './types';
 
 type Submission = Extract<View, { page: 'deliver' }>;
 
 export function Deliver({ view, go }: { view: Submission; go: Go }) {
   const { job, result } = view;
-  const { bureau, busy, run, setDirty } = usePortal();
-  const draft = result?.payload;
-  const [citations, setCitations] = useState<Citation[]>(draft?.citations || []);
-  const [overall, setOverall] = useState(draft?.overallReportMd || '');
-  const [source, setSource] = useState('');
-  const [importing, setImporting] = useState(!draft);
+  const path = '/jobs/' + job.jobId + '/draft';
+  const label = result ? '수정본 납품' : '결과 납품';
+  return <>
+    <ReportContext job={job} title={label} back="AI 검색" onBack={() => go({ page: 'jobs' })} />
+    <Data<DeliveryWork> path={path}>{work =>
+      work.version === (result?.version ?? 0) && work.leaseId === (result ? null : job.leaseId)
+        ? <DeliveryEditor key={job.jobId} path={path} view={view} go={go} work={work} label={label} />
+        : <div className="pp-hint pp-alert" role="alert">작업이 변경됐습니다. AI 검색에서 다시 열어 주세요.</div>
+    }</Data>
+  </>;
+}
+
+function DeliveryEditor({ view, go, path, work, label }: {
+  view: Submission; go: Go; path: string; work: DeliveryWork; label: string;
+}) {
+  const { job, result } = view;
+  const { bureau, busy, run, refresh } = usePortal();
+  const { draft } = work;
+  const [citations, setCitations] = useState<Citation[]>(draft?.citations ?? result?.payload.citations ?? []);
+  const [overall, setOverall] = useState(draft?.overall ?? result?.payload.overallReportMd ?? '');
+  const [source, setSource] = useState(draft?.source ?? '');
+  const [importing, setImporting] = useState(draft?.importing ?? !result);
   // Positive ranks address a document. Rank zero is the overall report.
-  const [rank, setRank] = useState(citations.length ? 1 : 0);
-  const [editing, edit] = useState<'new' | 'existing'>();
+  const [rank, setRank] = useState(draft?.rank ?? (citations.length ? 1 : 0));
+  const [editing, edit] = useState<DeliveryDraft['editing']>(draft?.editing);
   // Identify drafts by the original citation, since deleting a row changes later ranks.
-  const [drafts, setDrafts] = useState(new Map<string, CitationDraft>());
+  const [drafts, setDrafts] = useState(() => new Map(draft?.drafts));
   const modified = useRef(false);
+  const revision = useRef(work.revision);
+  const [updated, setUpdated] = useState(work.updated);
+  async function write(snapshot: DeliveryDraft | null) {
+    const saved = await call<{ revision: string; updated: string }>(bureau, path, 'PUT', {
+      version: work.version, leaseId: work.leaseId, revision: revision.current, draft: snapshot,
+    });
+    revision.current = saved.revision;
+    setUpdated(saved.updated);
+  }
+  const { state, error, save, flush } = useAutosave<{ draft: DeliveryDraft | null }>(
+    'delivery:' + job.jobId, draft ? 'draft' : 'clean', async snapshot => {
+      await write(snapshot.draft);
+      return snapshot.draft ? 'draft' : 'saved';
+    },
+  );
+  // An import or citation edit updates several fields together. Queue only the
+  // committed form, never a mix of the old list and the new editor contents.
+  useLayoutEffect(() => {
+    if (!modified.current) return;
+    modified.current = false;
+    const unchanged = !drafts.size && !source && (result
+      ? citations === result.payload.citations && overall === (result.payload.overallReportMd ?? '')
+      : !citations.length && !overall);
+    save({ draft: unchanged ? null : { citations, overall, source, rank, importing, editing, drafts: [...drafts] } });
+  });
+  function discardDraft() {
+    if (!confirm(result ? '수정 중인 초안을 삭제하고 기존 납품본으로 돌아갈까요?' : '이 작업의 납품 초안을 삭제할까요? 작성한 내용은 복구할 수 없습니다.')) return;
+    run(async () => {
+      if (!await flush()) return;
+      await write(null);
+      refresh();
+    });
+  }
   const [key] = useState(() => crypto.randomUUID());
   const paper = useRef<HTMLElement>(null);
   const pendingImport = !!source.trim();
@@ -35,7 +86,6 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   const blocked = busy || pendingImport || editorOpen || drafts.size > 0;
   const patents = citations.filter(c => c.kind === 'patent').length;
   const reports = citations.filter(c => c.reportMd?.trim()).length;
-  const label = result ? '수정본 납품' : '결과 납품';
 
   function reveal(focus: boolean) {
     requestAnimationFrame(() => {
@@ -66,18 +116,18 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   }
   function markChanged() {
     modified.current = true;
-    setDirty(true);
   }
   function startEditing(mode: 'new' | 'existing') {
     edit(mode);
     reveal(true);
   }
   function updateDraft(value?: CitationDraft) {
+    if (!value && !drafts.has(draftKey)) return;
     const next = new Map(drafts);
     if (value) next.set(draftKey, value);
     else next.delete(draftKey);
     setDrafts(next);
-    setDirty(modified.current || next.size > 0);
+    markChanged();
   }
   function cancelEditing() {
     updateDraft();
@@ -115,7 +165,7 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
     markChanged();
   }
   const fillSample = () => {
-    if (bureau !== '샘플' || draft || blocked) return;
+    if (bureau !== '샘플' || result || blocked) return;
     if ((citations.length || overall) && !confirm('작성 중인 내용을 연습용 결과로 바꿀까요?')) return;
     setOverall('## 조명 제어 장치 조사 결과\n\n연습용 자료입니다. 조도 센서로 밝기를 조절하는 기술을 비교했습니다.');
     setCitations([{
@@ -127,16 +177,18 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
     select(1);
   };
   const submit = () => run(async () => {
+    if (!await flush()) throw new Error('초안을 저장하지 못했습니다. 저장 상태를 확인하고 다시 납품해 주세요.');
     const payload: Omit<Payload, 'modelVersion' | 'methodVersion' | 'searchedAt'> = {
       model: job.model, claimSetId: job.claimSetId,
       overallReportMd: overall.trim() || undefined,
       citations: citations.map(c => ({ ...c, citationId: undefined, reportMd: c.reportMd?.trim() || undefined })),
     };
+    const data = { payload, draftRevision: revision.current };
     const saved = result
-      ? await call<Result>(bureau, '/results/' + result.resultId, 'PUT', { version: result.version, payload }, key)
-      : await call<Result>(bureau, '/jobs/' + job.jobId + '/results', 'POST', { leaseId: job.leaseId, payload }, key);
-    setDirty(false);
-    go({ page: 'read', resultId: saved.resultId, from: 'jobs', title: job.title, job: { ...job, version: saved.version } });
+      ? await call<Result>(bureau, '/results/' + result.resultId, 'PUT', { version: result.version, ...data }, key)
+      : await call<Result>(bureau, '/jobs/' + job.jobId + '/results', 'POST', { leaseId: job.leaseId, ...data }, key);
+    go({ page: 'read', resultId: saved.resultId, from: 'jobs', title: job.title,
+      job: { ...job, version: saved.version, hasDeliveryDraft: false } });
   }, result ? '수정본을 납품했습니다.' : '검색 결과를 납품했습니다.');
   function deliver() {
     if (blocked) return;
@@ -144,7 +196,6 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
     void submit();
   }
   return <>
-    <ReportContext job={job} title={label} back="AI 검색" onBack={() => go({ page: 'jobs' })} />
     <div className="pp-reader-stage pp-delivery">
       <div className="pp-reader-heading">
         <h1>{job.title}</h1>
@@ -164,7 +215,7 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
         <section className="pp-reader-references" aria-label="납품 문헌">
           <header className="pp-head">
             <h2>선행기술 <small>{citations.length} / {job.maxCitations}건</small></h2>
-            {bureau === '샘플' && !draft && <button type="button" className="pp-small pp-fill-example"
+            {bureau === '샘플' && !result && <button type="button" className="pp-small pp-fill-example"
               disabled={blocked} onClick={fillSample}>연습용 결과 채우기</button>}
             <div className="pp-row pp-delivery-tools">
               {!showImport && <button type="button" className="pp-small" disabled={busy} onClick={openImport}>
@@ -218,9 +269,22 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
                 onClick={() => pendingRank ? select(pendingRank) : startEditing('new')}>
                 {pendingRank ? '문헌 ' + pendingRank + ' 수정 계속' : '새 문헌 입력 계속'}
               </button>}
+              <div className="pp-delivery-save">
+                {error ? <SaveStatus state={state} error={error} flush={flush} /> : <small role="status">
+                  {state === 'saving' ? '초안 저장 중…' : state === 'draft' && updated ? <>
+                    <span className="pp-tick" aria-hidden="true" />
+                    {draft && updated === work.updated ? '초안 불러옴' : '초안 저장됨'}
+                    <time dateTime={updated} title={timeText(updated)}>{new Date(updated).toLocaleTimeString('ko-KR', {
+                      hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Seoul',
+                    })}</time>
+                  </> : '초안 자동 저장'}
+                </small>}
+                {state === 'draft' && <button type="button" disabled={busy} onClick={discardDraft}>초안 삭제</button>}
+              </div>
               <button type="button" onClick={deliver} disabled={blocked} className="pp-primary">
                 <span className="pp-tick" aria-hidden="true" />{label}
               </button>
+              <small className="pp-draft-hint">초안은 나만 볼 수 있습니다.</small>
             </aside>
           </div>
         </section>

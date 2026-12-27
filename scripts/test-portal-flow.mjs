@@ -394,6 +394,8 @@ async function checkRecall(pc, job, scope) {
   const claim = await pc(path + '/claim', 'POST', {});
   assert.deepEqual(Object.keys(claim).sort(), ['jobId', 'leaseId']);
   const { leaseId } = claim;
+  const work = { leaseId, version: 0, revision: null, draft: sampleDraft() };
+  await frontier(path + '/draft', 'PUT', work);
   const mine = await pc(path);
   assert.ok(mine.mine && !('expiresAt' in mine) && !('assignmentRevision' in mine));
   const status = await admin(path);
@@ -413,10 +415,64 @@ async function checkRecall(pc, job, scope) {
   await pc(path + '/results', 'POST', staleDelivery, 409);
   const next = await other(path + '/claim', 'POST', {});
   assert.ok(next.leaseId && next.leaseId !== leaseId);
+  assert.equal((await other(path + '/draft')).draft, null);
+  await frontier(path + '/draft', 'PUT', work, 403);
+  await other(path + '/draft', 'PUT', { ...work, leaseId: next.leaseId });
   await admin(recall, 'POST', version, 409);
   await pc(path + '/results', 'POST', staleDelivery, 409);
   await other(path + '/release', 'POST', { leaseId: next.leaseId });
   console.log('Passed persistent assignment, restricted recall and protection against stale changes.');
+}
+function sampleDraft() {
+  return {
+    citations: [{ rank: 1, kind: 'patent', documentNumber: 'KR1020200000012A', title: '예시 문헌',
+      reportMd: '## 문헌 보고서\n\n  작성 중  \n', relatedClaims: [1] }],
+    overall: '  ## 비공개 납품 초안\n\n', source: '{"documents": [',
+    drafts: [
+      ['KR1020200000012A', { item: { kind: 'patent', rank: 1, title: '문헌 수정', documentNumber: 'KR10' }, claims: '1, ' }],
+      ['', { item: { kind: 'npl', rank: 2, title: '', authors: '가상 저자', url: 'https://' }, claims: '' }],
+    ],
+    rank: 1, importing: false, editing: 'new',
+  };
+}
+async function checkDeliveryDraft(pc, job, leaseId) {
+  const path = '/jobs/' + job.jobId;
+  const url = path + '/draft';
+  const draft = sampleDraft();
+  const input = { leaseId, version: 0, revision: null, draft };
+  assert.deepEqual(await frontier(url), { ...input, draft: null, updated: null });
+  for (const api of [examiner, admin, other, pc]) {
+    await api(url, 'GET', undefined, 403);
+    await api(url, 'PUT', input, 403);
+  }
+  await frontier(url, 'PUT', { ...input, leaseId: randomUUID() }, 409);
+  await frontier(url, 'PUT', { ...input, draft: { ...draft, rank: 2 } }, 400);
+  await frontier(url, 'PUT', { ...input, draft: { ...draft, drafts: [['missing', {}]] } }, 400);
+  const saved = await frontier(url, 'PUT', input);
+  assert.equal((await frontier(url, 'PUT', input)).revision, saved.revision);
+  const loaded = await frontier(url);
+  assert.deepEqual(loaded.draft, draft);
+  assert.equal(loaded.revision, saved.revision);
+  const mine = await frontier('/jobs?limit=80&q=' + encodeURIComponent(job.applicationNumber));
+  assert.ok(mine.items.find(item => item.jobId === job.jobId).hasDeliveryDraft);
+  assert.ok(!JSON.stringify(mine).includes('비공개 납품 초안'));
+  for (const api of [admin, other, pc])
+    assert.ok(!JSON.stringify(await api('/jobs')).includes('hasDeliveryDraft'));
+  const request = await examiner('/requests/' + job.requestId);
+  assert.ok(!request.jobs.some(item => item.resultId || item.hasDeliveryDraft || item.draftAt));
+  assert.ok(!JSON.stringify(request).includes('비공개 납품 초안'));
+  const concurrent = await Promise.all(['창 A', '창 B'].map(overall =>
+    frontier(url, 'PUT', { ...input, revision: saved.revision, draft: { ...draft, overall } }, [...success, 409])));
+  assert.equal(concurrent.filter(item => item.status === 409).length, 1);
+  const latest = await frontier(url);
+  assert.equal(latest.revision, concurrent.find(item => item.revision).revision);
+  await frontier(path + '/results', 'POST', { leaseId, payload: payload(job), draftRevision: saved.revision }, 409);
+  assert.deepEqual(await frontier(url), latest);
+  const reset = await frontier(url, 'PUT', { ...input, revision: latest.revision, draft: null });
+  assert.equal((await frontier(url)).draft, null);
+  await frontier(url, 'PUT', input, 409);
+  await frontier(url, 'PUT', { ...input, revision: reset.revision });
+  console.log('Passed draft recovery, unfinished fields, restricted access, concurrent edits, stale submission and reset.');
 }
 function payload(job) {
   return { claimSetId: job.claimSetId, model: job.model, modelVersion: 'sample-v1', methodVersion: 'sample-a',
@@ -890,6 +946,7 @@ try {
   await examiner(requestPath + '/cancel', 'POST', {}, 409);
   console.log('Passed competing claims, release, stale delivery denial and approved file access.');
 
+  await checkDeliveryDraft(pc, a, leaseId);
   const delivery = { leaseId, payload: payload(a) };
   await pc(job + '/results', 'POST', delivery, 400, null);
   await pc(job + '/results', 'POST', { leaseId, payload: { ...delivery.payload, model: b.model } }, 400);
@@ -905,7 +962,15 @@ try {
   assert.equal((await examiner(requestPath)).state, 'partial');
   const result = '/results/' + original.resultId;
   const changed = { version: original.version, payload: { ...delivery.payload, overallReportMd: '# 수정된 보고서' } };
-  const revision = await frontier(result, 'PUT', changed);
+  const correction = { leaseId: null, version: original.version, draft: sampleDraft(), revision: null };
+  assert.equal((await frontier(job + '/draft')).revision, null);
+  await frontier(job + '/draft', 'PUT', { ...correction, leaseId, version: 0 }, 409);
+  const edited = await frontier(job + '/draft', 'PUT', correction);
+  assert.equal((await examiner(result)).payload.overallReportMd, delivery.payload.overallReportMd);
+  await frontier(result, 'PUT', { ...changed, draftRevision: null }, 409);
+  const revision = await frontier(result, 'PUT', { ...changed, draftRevision: edited.revision });
+  assert.equal((await frontier(job + '/draft')).draft, null);
+  await frontier(job + '/draft', 'PUT', correction, 409);
   assert.equal(revision.version, 2);
   assert.equal((await examiner(result + '?version=1')).payload.overallReportMd, delivery.payload.overallReportMd);
   const current = await examiner(result);
@@ -924,7 +989,10 @@ try {
   await pc(evaluate, 'GET', undefined, 403);
   await other(evaluate, 'PUT', rating, 403);
   await examiner(evaluate, 'PUT', { ...rating, resultVersionId: original.resultVersionId }, 409);
+  await frontier(job + '/draft', 'PUT', { ...correction, version: revision.version });
   await examiner(evaluate, 'PUT', rating);
+  await frontier(job + '/draft', 'GET', undefined, 409);
+  await frontier(job + '/draft', 'PUT', { ...correction, version: revision.version }, 409);
   assert.equal((await examiner(evaluate)).evaluation.ratings[0].cited, null);
   const scope = '/stats/monthly?examiner=' + encodeURIComponent(examinerLogin);
   const partial = await admin(scope);
@@ -962,11 +1030,14 @@ try {
 
   await checkRecall(pc, b, scope);
   const assignment = await other(second + '/claim', 'POST', {});
+  assert.equal((await other(second + '/draft')).revision, null);
+  await other(second + '/draft', 'PUT', { leaseId: assignment.leaseId, version: 0, revision: null, draft: sampleDraft() });
   await other(second + '/failure', 'POST', { leaseId: assignment.leaseId, reason: '테스트 재배정' });
   await checkJobStates(request);
   await other('/admin' + second + '/retry', 'POST', {}, 403);
   await admin('/admin' + second + '/retry', 'POST', {});
   const retry = await frontier(second + '/claim', 'POST', {});
+  assert.equal((await frontier(second + '/draft')).revision, null);
   const noMatch = await frontier(second + '/results', 'POST', { leaseId: retry.leaseId, payload: {
     ...payload(b), citations: [], shortfallReason: '검색 범위 내 관련 문헌 없음',
   } });

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { isRated } from '@/app/lib/portal/request-evaluation';
 import { call, usePortal } from './common';
-import { useEvaluationSave } from './evaluation-autosave';
+import { useAutosave } from './autosave';
 import type { Evaluation, Rating, Result } from './types';
 
 type PartialRating = Omit<Rating, 'score'> & { score: number | null };
@@ -39,7 +39,7 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
   });
   const submitted = !!work?.evaluation;
   const revision = useRef(work?.revision ?? null);
-  const { state, error, flush, save, queue } = useEvaluationSave<Draft>(
+  const { state, error, flush, save, queue } = useAutosave<Draft>(
     resultVersionId, work?.draft ? 'draft' : work?.evaluation ? 'saved' : 'clean',
     async snapshot => {
       const response = await call<{ revision: string; hasDraft: boolean }>(bureau, path + '?draft=1', 'PUT',

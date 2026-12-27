@@ -130,10 +130,19 @@ export const MANUAL_UTILIZATION = [
   )`,
 ];
 
+// Changes to the assignment or published version invalidate its private working copy.
+export const DELIVERY_DRAFTS = [
+  `CREATE TABLE IF NOT EXISTS portal_delivery_drafts (
+    job_id TEXT PRIMARY KEY REFERENCES portal_jobs(id) ON DELETE CASCADE,
+    author TEXT NOT NULL, revision TEXT NOT NULL, updated TEXT NOT NULL, draft TEXT
+  )`,
+];
+
 let initialized: Promise<void> | undefined;
 export async function initPortal(db: D1Database) {
   initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS, ...BUREAU_NOTICES, ...UTILIZATION_SCHEMA,
-    ...NOTICE_CHECKS, ...PC_ASSIGNMENTS, ...EVALUATION_WORK, ...REQUEST_MEMOS, ...MANUAL_UTILIZATION].map(sql => db.prepare(sql)))
+    ...NOTICE_CHECKS, ...PC_ASSIGNMENTS, ...EVALUATION_WORK, ...REQUEST_MEMOS, ...MANUAL_UTILIZATION,
+    ...DELIVERY_DRAFTS].map(sql => db.prepare(sql)))
     .then(() => undefined).catch(error => { initialized = undefined; throw error; });
   await initialized;
 }

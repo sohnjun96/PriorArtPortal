@@ -6,7 +6,7 @@ import { citationText } from '@/app/lib/portal/citations';
 import { isRated, type EvaluationProgress } from '@/app/lib/portal/request-evaluation';
 import { dateText, modelText, numberText, problem, useData, usePortal } from './common';
 import { useEvaluation, type EvaluationWork, type Review } from './use-evaluation';
-import { SaveStatus, type ReviewState } from './evaluation-autosave';
+import { SaveStatus, type ReviewState } from './autosave';
 import EvaluationResults from './evaluation-results';
 import type { Citation, Go, Job, Result, View } from './types';
 
@@ -294,7 +294,7 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
       {Array.from({ length: latest - 1 }, (_, i) => <option key={i} value={latest-1-i}>v{latest-1-i}</option>)}
     </select>}
     {canEdit && <button className="pp-small" disabled={busy}
-      onClick={() => go({ page: 'deliver', job, result })}>결과 수정</button>}
+      onClick={() => go({ page: 'deliver', job, result })}>{job.hasDeliveryDraft ? '수정 이어서 작성' : '결과 수정'}</button>}
   </div>;
   const delivery = <div className="pp-reader-delivery">
     <strong>{modelText(job.model)}</strong><time dateTime={result.deliveredAt}>{dateText(result.deliveredAt)} 납품</time>
@@ -400,7 +400,7 @@ export function ReportContext({ job, back, title, onBack }: {
 }
 
 export function Read({ view, go }: { view: Reader; go: Go }) {
-  const { bureau, dataPrefix, busy, flushEvaluations } = usePortal();
+  const { bureau, dataPrefix, busy, flushSaves } = usePortal();
   const back = view.from === 'requests' ? '내 의뢰' : 'AI 검색';
   const [active, setActive] = useState(view.resultId);
   const [opened, setOpened] = useState([view.resultId]);
@@ -432,7 +432,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   const pendingHint = waiting.length ? waiting.map(job => modelText(job.model)).join(', ') + ' 검색 결과를 기다리고 있습니다.'
     : view.from === 'jobs' ? '내 의뢰에서 모든 모델의 평가를 함께 제출할 수 있습니다.' : undefined;
   async function showResults(citationId?: string) {
-    if ((await flushEvaluations())?.includes(false)) return;
+    if ((await flushSaves())?.includes(false)) return;
     setTarget(citationId);
     setSummary(true);
     window.scrollTo(0, 0);
@@ -441,7 +441,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     setSubmitted(true);
   }
   async function openDocument(id = active, citationId = target) {
-    if ((await flushEvaluations())?.includes(false)) return;
+    if ((await flushSaves())?.includes(false)) return;
     setTarget(citationId);
     setActive(id);
     setOpened([id]);
@@ -453,7 +453,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   }
   function switchModel(id: string) {
     if (active === id) return;
-    void flushEvaluations();
+    void flushSaves();
     if (!opened.includes(id)) setOpened([...opened, id]);
     setActive(id);
   }

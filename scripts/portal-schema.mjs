@@ -46,3 +46,5 @@ verify('migrations/0015_request_memos.sql', 'Keep a private overall memo for eac
   statements('REQUEST_MEMOS', 'app/lib/portal/schema.ts'));
 verify('migrations/0016_manual_utilization.sql', 'Store request-level utilization decisions separately from automatic assessments.',
   statements('MANUAL_UTILIZATION', 'app/lib/portal/schema.ts'));
+verify('migrations/0017_delivery_drafts.sql', 'Keep private delivery drafts separate from published result versions.',
+  statements('DELIVERY_DRAFTS', 'app/lib/portal/schema.ts'));

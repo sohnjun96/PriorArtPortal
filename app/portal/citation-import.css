@@ -87,7 +87,19 @@
 .pp .pp-delivery-submit .pp-delivery-overall span { display: inline-flex; gap: 3px; align-items: center; color: var(--pp-blue); font-weight: 600; }
 .pp .pp-delivery-overall .pp-tick { color: var(--pp-good); width: 16px; height: 16px; }
 .pp .pp-delivery-submit .pp-delivery-overall:is([aria-pressed=true],:hover:enabled) { background: var(--pp-light); color: var(--pp-blue); }
-.pp .pp-delivery-submit .pp-primary { width: 100%; margin-top: 15px; gap: 6px; }
+.pp .pp-delivery-submit .pp-primary { width: 100%; margin-top: 8px; gap: 6px; }
+.pp .pp-delivery-save {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--pp-line); min-height: 46px;
+}
+.pp .pp-delivery-save small { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; }
+.pp .pp-delivery-save .pp-tick { color: var(--pp-good); width: 14px; height: 14px; }
+.pp .pp-delivery-save time { font-variant-numeric: tabular-nums; }
+.pp .pp-delivery-save > button {
+  background: transparent; border: 0; padding: 4px 0; min-height: 36px; font-size: 13px; color: var(--pp-muted);
+}
+.pp .pp-delivery-save > button:hover:enabled { color: var(--pp-error); text-decoration: underline; }
+.pp .pp-delivery-submit .pp-draft-hint { display: block; margin-top: 8px; text-align: center; font-size: 13px; }
 .pp .pp-delivery-submit button.pp-import-warning {
   border: none; min-height: 40px; width: 100%; padding: 6px; margin-top: 8px;
   color: var(--pp-error); background: var(--pp-error-bg); font-size: 14px;

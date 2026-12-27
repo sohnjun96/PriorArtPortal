@@ -3,8 +3,7 @@ import { ReportMarkdown } from './report-reader';
 import { normalizeLiteratureDocuments } from '@/app/lib/evaluation';
 import { bibliographyFields, citationKey, citationText, hasStructuredData, normalizeCitation, type Citation } from '@/app/lib/portal/citations';
 import { problem, usePortal } from './common';
-
-export type CitationDraft = { item: Citation; claims: string };
+import type { CitationDraft } from '@/app/lib/portal/delivery-drafts';
 
 export function CitationEditor({ rank, entries, limit, value, changeDraft, close, commit }: {
   rank: number; entries: Citation[]; limit: number; value?: CitationDraft; changeDraft: (draft: CitationDraft) => void;
@@ -23,7 +22,8 @@ export function CitationEditor({ rank, entries, limit, value, changeDraft, close
     original.bibliography !== citationText(original);
   function change(patch: Partial<Citation>, nextClaims = claims) {
     setError('');
-    changeDraft({ item: { ...item, ...patch }, claims: nextClaims });
+    // The report is edited independently on the list entry. Do not send it twice.
+    changeDraft({ item: { ...item, ...patch, reportMd: undefined, relatedClaims: undefined }, claims: nextClaims });
   }
   function save() {
     try {

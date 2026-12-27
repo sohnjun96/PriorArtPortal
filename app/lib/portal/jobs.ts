@@ -1,5 +1,6 @@
 import { conflict, id, required, value } from './common';
 import { jobStates } from './job-states';
+import { deliveryDraft } from './delivery-drafts';
 import { getJob, jobSelect, jobView, listPagination, notFound, type Ctx, type JobRow } from './store';
 import { publicationPdf } from './kipris';
 
@@ -15,7 +16,7 @@ export async function listJobs(c:Ctx) {
     ${states.length ? `AND j.state IN (${states.map(() => '?').join(',')})` : ''}
     ${q ? "AND (instr(lower(r.title),lower(?))>0 OR (?<>'' AND instr(replace(r.number,'-',''),?)>0))" : ''}`;
   const args = [c.bureau,model,model,...states,...(q ? [q,number,number] : [])];
-  const rows = await c.all<JobRow>(jobSelect() + filter + `
+  const rows = await c.all<JobRow>(jobSelect({ includeDeliveryDraft: c.manager }) + filter + `
     AND (?='' OR r.created||j.id>?) ORDER BY r.created,j.id LIMIT ? OFFSET ?`,...args,cursor,cursor,size+1,offset);
   let pages: number | undefined;
   if (numbered) {
@@ -61,7 +62,8 @@ export async function changeJob(c:Ctx, jobId:string, action:string) {
     if (recall && c.body.assignmentRevision !== row.revision) throw conflict();
     await c.commit([
       c.sql(`UPDATE portal_jobs SET state='queued',assignee=NULL,lease=NULL,expires=NULL,failure=NULL,revision=revision+1
-        WHERE id=? AND revision=? AND state=?`,jobId,row.revision,recall ? 'in_progress' : 'failed'), c.guard(),c.event(jobId),
+        WHERE id=? AND revision=? AND state=?`,jobId,row.revision,recall ? 'in_progress' : 'failed'), c.guard(),
+      c.sql('DELETE FROM portal_delivery_drafts WHERE job_id=?',jobId),c.event(jobId),
     ]);
     return {jobId,state:'queued'};
   }
@@ -72,7 +74,7 @@ export async function changeJob(c:Ctx, jobId:string, action:string) {
     c.sql(`UPDATE portal_jobs SET state=?,assignee=NULL,lease=NULL,expires=NULL,failure=?,revision=revision+1
       WHERE id=? AND revision=? AND state='in_progress' AND lease=?`,
       state,reason,jobId,row.revision,row.lease),
-    c.guard(),c.event(jobId,reason || ''),
+    c.guard(),c.sql('DELETE FROM portal_delivery_drafts WHERE job_id=?',jobId),c.event(jobId,reason || ''),
   ]);
   return {jobId,state};
 }
@@ -111,6 +113,7 @@ export async function jobDetails(c:Ctx,jobId:string,part?:string) {
 }
 
 export async function jobRoute(c:Ctx,jobId:string,part?:string) {
+  if (part==='draft' && ['GET','PUT'].includes(c.method)) return deliveryDraft(c,jobId);
   if (c.method==='GET' && (!part || part==='publication' || part==='claims')) return jobDetails(c,jobId,part);
   if (c.method==='POST' && part==='claim') return claim(c, jobId);
   if (c.method==='POST' && part && ['release','failure'].includes(part)) return changeJob(c,jobId,part);

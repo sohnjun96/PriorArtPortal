@@ -6,7 +6,7 @@ import AppIcon from '@/app/components/app-icon';
 import { bureauPath, managedBureaus, parseBureau, SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import { quotaPeriod } from '@/app/lib/portal/quota';
 import SignIn from './sign-in';
-import { ApiError, call, PortalContext, problem, useData, type FlushEvaluation } from './common';
+import { ApiError, call, PortalContext, problem, useData, type FlushSave } from './common';
 import type { Actor, View } from './types';
 import { Accounts, Profile } from './management';
 import { Administration } from './administration';
@@ -77,17 +77,17 @@ export default function Portal({ bureau }: { bureau: string }) {
   const pending = useRef(false);
   const unsaved = useRef(false);
   const setDirty = (dirty: boolean) => { unsaved.current = dirty; };
-  const evaluations = useRef(new Map<string, FlushEvaluation>());
-  const trackEvaluation = useCallback((id: string, flush?: FlushEvaluation) => {
-    if (flush) evaluations.current.set(id, flush);
-    else evaluations.current.delete(id);
+  const pendingSaves = useRef(new Map<string, FlushSave>());
+  const trackSave = useCallback((id: string, flush?: FlushSave) => {
+    if (flush) pendingSaves.current.set(id, flush);
+    else pendingSaves.current.delete(id);
   }, []);
-  const flushEvaluations = useCallback(() => {
-    const saves = [...evaluations.current.values()];
+  const flushSaves = useCallback(() => {
+    const saves = [...pendingSaves.current.values()];
     if (saves.length) return Promise.all(saves.map(save => save()));
   }, []);
   const discard = () => {
-    if (evaluations.current.size && !confirm('아직 저장되지 않은 평가가 있습니다. 저장하지 않고 이동할까요?')) return false;
+    if (pendingSaves.current.size && !confirm('아직 저장되지 않은 내용이 있습니다. 저장하지 않고 이동할까요?')) return false;
     if (unsaved.current && !confirm('저장하지 않은 내용이 사라집니다. 이동할까요?')) return false;
     setDirty(false);
     return true;
@@ -102,7 +102,7 @@ export default function Portal({ bureau }: { bureau: string }) {
   };
   const main = useRef<HTMLElement>(null);
   const go = async (next: View) => {
-    const saving = flushEvaluations();
+    const saving = flushSaves();
     if (saving) await saving;
     if (!discard()) return;
     if (next.page === 'requests' && !['requests', 'read', 'lookup'].includes(view.page)) setFilters(initialFilters);
@@ -127,7 +127,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       if (success) setNotice({ text: success, failed: false });
     } catch (e) {
       const expired = e instanceof ApiError && e.status === 401 && actor;
-      const dirty = unsaved.current || evaluations.current.size > 0;
+      const dirty = unsaved.current || pendingSaves.current.size > 0;
       if (expired && !dirty && !onError) reload();
       const message = expired && dirty ? '로그인 시간이 지났습니다. 작성 내용을 따로 보관하고 다시 로그인하세요.' : problem(e);
       if (onError) onError(message);
@@ -137,19 +137,20 @@ export default function Portal({ bureau }: { bureau: string }) {
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (unsaved.current || evaluations.current.size) {
+      if (unsaved.current || pendingSaves.current.size) {
         event.preventDefault();
         event.returnValue = true;
+        void flushSaves();
       }
     };
-    const hide = () => { if (document.hidden) void flushEvaluations(); };
+    const hide = () => { if (document.hidden) void flushSaves(); };
     window.addEventListener('beforeunload', warn);
     document.addEventListener('visibilitychange', hide);
     return () => {
       window.removeEventListener('beforeunload', warn);
       document.removeEventListener('visibilitychange', hide);
     };
-  }, [flushEvaluations]);
+  }, [flushSaves]);
 
   useEffect(() => {
     if (!notice || notice.failed) return;
@@ -168,12 +169,12 @@ export default function Portal({ bureau }: { bureau: string }) {
     reload();
   };
   const signOut = async () => {
-    const saving = flushEvaluations();
+    const saving = flushSaves();
     if (saving) await saving;
     if (!discard()) return;
     run(async () => {
       await call(bureau, '/auth/logout', 'POST', {});
-      evaluations.current.clear();
+      pendingSaves.current.clear();
       go({ page: 'requests' });
       reload();
     });
@@ -206,7 +207,7 @@ export default function Portal({ bureau }: { bureau: string }) {
     }
   }
   return <PortalContext.Provider value={{ bureau: activeBureau, bureaus, selectBureau,
-    run, busy, revision, refresh, setDirty, discard, trackEvaluation, flushEvaluations, dataPrefix }}>
+    run, busy, revision, refresh, setDirty, discard, trackSave, flushSaves, dataPrefix }}>
     <div className={actor ? 'pp pp-workspace' : 'pp pp-guest'}>
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}

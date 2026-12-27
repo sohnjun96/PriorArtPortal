@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { requestMemoLimit, type EvaluationPreview, type RequestMemo } from '@/app/lib/portal/request-evaluation';
 import { call, Data, modelText, usePortal } from './common';
-import { useEvaluationSave, SaveStatus } from './evaluation-autosave';
+import { useAutosave, SaveStatus } from './autosave';
 
 type OpenDocument = (jobId: string, citationId?: string) => void;
 
@@ -12,7 +12,7 @@ function OverallMemo({ path, data, children }: {
   const { bureau, busy } = usePortal();
   const [memo, setMemo] = useState(data.memo);
   const revision = useRef(data.revision);
-  const { state, error, save, flush } = useEvaluationSave<{ memo: string }>(
+  const { state, error, save, flush } = useAutosave<{ memo: string }>(
     path, data.revision ? 'saved' : 'clean', async snapshot => {
       const response = await call<{ revision: string }>(bureau, path, 'PUT', { ...snapshot, revision: revision.current });
       revision.current = response.revision;
@@ -92,7 +92,7 @@ function ResultsTable({ models, openDocument }: {
 function ConfirmEvaluation({ path, models, onSubmitted }: {
   path: string; models: EvaluationPreview['models']; onSubmitted: () => void;
 }) {
-  const { bureau, busy, run, flushEvaluations } = usePortal();
+  const { bureau, busy, run, flushSaves } = usePortal();
   const [confirmed, setConfirmed] = useState(false);
   const [key] = useState(() => crypto.randomUUID());
   const editing = models.every(model => model.submitted);
@@ -103,7 +103,7 @@ function ConfirmEvaluation({ path, models, onSubmitted }: {
   }
   function finish() {
     run(async () => {
-      if ((await flushEvaluations())?.includes(false)) throw new Error('전체 메모를 저장한 뒤 다시 시도해 주세요.');
+      if ((await flushSaves())?.includes(false)) throw new Error('전체 메모를 저장한 뒤 다시 시도해 주세요.');
       const versions = models.map(({ resultVersionId, revision }) => ({ resultVersionId, revision }));
       await call(bureau, path, 'POST', { versions }, key);
       setConfirmed(true);
