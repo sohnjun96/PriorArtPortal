@@ -69,6 +69,11 @@ for (const remaining of [0, 1, 5]) {
   const parsed = parseResultImport(sample, existing, existing.length + remaining);
   assert.equal(parsed.citations.length, Math.min(remaining, 2));
   assert.match(parsed.overallReportMd, /^## 종합 보고서\n/);
+  assert(parsed.overallReportMd.length <= 300);
+  for (const item of parsed.citations) {
+    assert(item.reportMd.startsWith('**관련 청구항**'));
+    assert(item.reportMd.includes('| 청구항 구성 | 선행문헌 대응 내용 | 판단 | 근거 위치 |'));
+  }
 }
 for (const shape of [{}, {documents:[]}, {citations:[]}]) {
   const reportOnly = JSON.stringify({...shape, overallReportMd:'  ## 종합 보고서\n\n검토 결과  '});

@@ -124,7 +124,7 @@
 .pp .pp-work-dialog h2 { font-size: 19px; flex: 1; }
 .pp .pp-work-dialog .pp-head > button { border: 0; padding: 8px; min-height: 40px; }
 .pp .pp-work-options { margin-top: 16px; }
-.pp .pp-work-options button { flex: 1 1 134px; }
+.pp .pp-work-options button { flex: 1 1 134px; align-self: stretch; padding-inline: 8px; }
 .pp .pp-work-request { width: min(calc(100vw - 32px), 566px); }
 .pp .pp-work-request h3 { margin-top: 8px; font-size: 18px; }
 .pp .pp-work-request dl {

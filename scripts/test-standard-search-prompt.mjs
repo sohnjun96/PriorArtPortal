@@ -18,13 +18,23 @@ assert.equal(fs.readFileSync(skillPrompt, 'utf8').replaceAll('\r\n', '\n').trimE
 const instructions = fs.readFileSync(new URL('../frontier/portal-prior-art/SKILL.md', import.meta.url), 'utf8')
   .replaceAll('\r\n', '\n');
 // Both assistants can use this file on its own. The final JSON schema uses the PC fields.
-const methodology = STANDARD_SEARCH_PROMPT.split('\n').slice(0, 9).join('\n\n');
-assert(instructions.includes(methodology), 'The standalone instructions must include the full search procedure.');
+const { SEARCH_PROCEDURE, MANUAL_SEARCH_INSTRUCTIONS } = promptModule.exports;
+assert(STANDARD_SEARCH_PROMPT.startsWith(MANUAL_SEARCH_INSTRUCTIONS));
+assert(MANUAL_SEARCH_INSTRUCTIONS.includes(SEARCH_PROCEDURE));
+assert(instructions.includes(SEARCH_PROCEDURE), 'Both assistants must use the same search and comparison procedure as the site.');
 assert(!/pc_sync\.py|research\.py|\/api\/|업로드|다운로드|API 키/.test(instructions));
-assert.equal(STANDARD_SEARCH_PROMPT.split('\n').length, 14);
-assert(STANDARD_SEARCH_PROMPT.startsWith('당신은 한국 특허 심사관을 보조하는 선행기술 조사 전문가입니다.\n첨부된 특허문서 PDF를 직접 분석하고,'));
-assert(STANDARD_SEARCH_PROMPT.includes('문헌은 최대 5건, 중복 없이 반환합니다.'));
-assert(STANDARD_SEARCH_PROMPT.includes('마크다운 텍스트로 작성하세요(최대 1000자).'));
+assert(!/overallReportMd|relatedClaims/.test(STANDARD_SEARCH_PROMPT), 'The manual evaluation importer accepts only the legacy document fields.');
+const example = JSON.parse(instructions.match(/```json\n([\s\S]*?)\n```/)[1]);
+assert.deepEqual(Object.keys(example), ['documents', 'overallReportMd']);
+assert(example.overallReportMd.length > 0 && example.overallReportMd.length <= 300);
+for (const { relatedClaims, reportMarkdown } of example.documents) {
+  assert(reportMarkdown.length <= 1000);
+  const [line, table] = reportMarkdown.split('\n\n');
+  assert.deepEqual([...line.matchAll(/제(\d+)항/g)].map(m => Number(m[1])), relatedClaims);
+  const rows = table.split('\n').slice(2);
+  assert(rows.length >= 2);
+  assert.deepEqual([...new Set(rows.map(row => Number(row.match(/^\| (\d+)-/)[1])))], relatedClaims);
+}
 assert(STANDARD_SEARCH_PROMPT.endsWith(String.raw`JSON 문자열 안의 줄바꿈은 \n, 큰따옴표는 \"로 이스케이프하세요.`), 'The literal JSON escaping instructions must survive JavaScript parsing and copying.');
 const patentExample = STANDARD_SEARCH_PROMPT.match(/^특허: (\{.+\})\./m)?.[1];
 assert.deepEqual(JSON.parse(patentExample), { kind: 'patent', number: 'KR20100001234A', url: 'https://...', reportMarkdown: '마크다운 보고서' });

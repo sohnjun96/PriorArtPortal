@@ -119,6 +119,7 @@ function UploadExamples() {
       <ul>
         <li><code>documents</code>에 문헌을 추천 순서대로 넣으세요. 문헌 수는 <code>maxDocuments</code>를 넘을 수 없습니다. 특허는 <code>number</code>, 비특허는 <code>title</code>이 필요합니다.</li>
         <li>관련 청구항 <code>relatedClaims</code>, 문헌별 보고서 <code>reportMarkdown</code>, 종합 보고서 <code>overallReportMd</code>는 선택 사항입니다.</li>
+        <li>예약 조사에서는 각 문헌에 관련 청구항 요약과 구성대비표를 넣습니다. 종합보고서는 핵심 판단만 3문장, 300자 이내로 정리합니다.</li>
         <li><code>documents</code> 배열은 필수입니다. <strong>빈 배열을 보내도 납품이 완료됩니다.</strong> 조사를 마친 후 관련 문헌이 없을 때만 사용하세요.</li>
       </ul>
       {uploadExamples.map(({ file, label, code }) => <Example key={file} label={label} code={code.trim()} />)}

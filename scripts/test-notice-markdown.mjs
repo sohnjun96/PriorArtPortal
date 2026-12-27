@@ -178,6 +178,18 @@ const templateReport = renderToStaticMarkup(React.createElement(LiteratureReader
 assert(templateReport.includes('<table>'), 'The editor\'s inserted table template must be accepted by the actual shared renderer.');
 assert(templateReport.includes('구성요소 1'));
 assert(templateReport.includes('구성요소 2'));
+// Verify actual prompt and ZIP examples with the same Markdown renderer used by examiners.
+const skill = fs.readFileSync(new URL('../frontier/portal-prior-art/SKILL.md', import.meta.url), 'utf8').replaceAll('\r', '');
+const scheduled = JSON.parse(skill.match(/```json\n([\s\S]*?)\n```/)[1]);
+const uploaded = JSON.parse(fs.readFileSync(new URL('../frontier/examples/upload.json', import.meta.url), 'utf8'));
+for (const doc of [...evaluation.parseLiteratureImport(evaluation.LITERATURE_IMPORT_EXAMPLE), ...scheduled.documents, ...uploaded.documents]) {
+  const report = render(doc.reportMarkdown);
+  assert(report.includes('관련 청구항') && report.indexOf('관련 청구항') < report.indexOf('<table>'));
+  assert.deepEqual([...report.matchAll(/<th>(.*?)<\/th>/g)].map(match => match[1]),
+    ['청구항 구성', '선행문헌 대응 내용', '판단', '근거 위치']);
+  const rows = [...report.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].slice(1);
+  assert(rows.length >= 2 && rows.every(row => row[1].match(/<td>/g)?.length === 4));
+}
 const nonPatent = {
   kind: 'non-patent', number: 'fixture citation identifier', authors: 'Kim, J.', title: 'Retrieval', publication: 'Journal',
   publicationPlace: 'Seoul', publisher: 'Press', publicationDate: '2020-06', volume: 'Vol. 10', issue: 'No. 2', pages: 'pp. 101–115',

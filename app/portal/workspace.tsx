@@ -4,6 +4,8 @@ import { NoticePanel } from './notice';
 import { Pager } from './pager';
 import { jobStateNames, jobStates } from '@/app/lib/portal/job-states';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
+import { MANUAL_SEARCH_INSTRUCTIONS } from '@/app/lib/standard-search-prompt';
+import { resultImportPrompt } from './citation-import';
 import { BureauPicker, call, dateText, Download, Empty, Heading, modelText, numberText, problem, Status, timeText, useData, usePortal } from './common';
 import type { Actor, Go, Job, RequestRow } from './types';
 
@@ -242,9 +244,14 @@ export function Requests(props: ListProps<Filters>) {
 function JobActions({ job, act }: { job: Job; act: Action }) {
   const { busy, run } = usePortal();
   const content = job.prompt?.content;
+  const referenceDate = job.searchReferenceDate ? '검색 기준일은 ' + job.searchReferenceDate + '입니다.\n\n' : '';
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
   const close = () => dialog.current?.close();
+  const copyPrompt = (text: string) => run(async () => {
+    try { await navigator.clipboard.writeText(text); }
+    catch { throw new Error('클립보드 권한을 확인해 주세요.'); }
+  }, '프롬프트를 복사했습니다.');
   return <>
     <button type="button" className="pp-small" aria-haspopup="dialog" disabled={busy}
       onClick={() => dialog.current?.showModal()}>{job.state === 'in_progress' ? '작업 관리' : '자료 받기'}</button>
@@ -264,10 +271,11 @@ function JobActions({ job, act }: { job: Job; act: Action }) {
       }}>
         <Download path={'/jobs/' + job.jobId + '/publication'}>공개공보 PDF</Download>
         <Download path={'/jobs/' + job.jobId + '/claims'}>청구범위 JSON</Download>
-        {content && <button className="pp-small" type="button" disabled={busy} onClick={() => run(async () => {
-          try { await navigator.clipboard.writeText(content); }
-          catch { throw new Error('클립보드 권한을 확인해 주세요.'); }
-        }, '프롬프트를 복사했습니다.')}>프롬프트 복사</button>}
+        {content && <button className="pp-small" type="button" disabled={busy} onClick={() => copyPrompt(content)}>등록 프롬프트 복사</button>}
+        <button className="pp-small" type="button" disabled={busy}
+          onClick={() => copyPrompt(referenceDate + MANUAL_SEARCH_INSTRUCTIONS + '\n\n' + resultImportPrompt(Math.min(5, job.maxCitations)))}>
+          표준 검색 프롬프트 복사
+        </button>
       </div>
       {job.state === 'in_progress' && <div className="pp-work-options">
         {job.mine && job.leaseId ? <>

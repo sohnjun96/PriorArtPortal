@@ -24,7 +24,10 @@ export default function StandardSearchPromptButton({ prompt = STANDARD_SEARCH_PR
     {dialog && <AccessibleDialog key={dialog} labelledBy={titleId} className={`standard-search-prompt-dialog${dialog === 'success' ? ' standard-search-prompt-success' : ''}`} onClose={() => setDialog(null)} fallbackFocusRef={trigger}>
       {dialog === 'success' ? <>
         <header><span className="standard-search-prompt-success-icon" aria-hidden="true">✓</span><h2 id={titleId}>복사 완료 되었습니다.</h2></header>
-        <div className="standard-search-prompt-body"><p>AI에 공개공보를 첨부하고, <strong>컨트롤 + V</strong>로 프롬프트를 대화창에 붙여넣으세요.</p></div>
+        <div className="standard-search-prompt-body">
+          <p>AI에 공개공보를 첨부하고, <strong>컨트롤 + V</strong>로 프롬프트를 대화창에 붙여넣으세요.</p>
+          {prompt === STANDARD_SEARCH_PROMPT && <p>검색 기준일을 함께 적고, 보정 청구항이 있다면 해당 버전도 제공하세요.</p>}
+        </div>
         <footer><button type="button" className="krds-btn medium ev-button primary" data-dialog-autofocus onClick={() => setDialog(null)}>확인</button></footer>
       </> : <>
         <header><h2 id={titleId}>표준 검색 프롬프트</h2><button type="button" aria-label="표준 검색 프롬프트 닫기" onClick={() => setDialog(null)}>×</button></header>

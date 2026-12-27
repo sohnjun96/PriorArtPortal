@@ -317,17 +317,44 @@ function sameLiteratureDetails(previous: LiteratureDocument[], next: LiteratureD
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
-export const LITERATURE_REPORT_TABLE_TEMPLATE = '| 청구항 구성 | 선행문헌 대응 내용 | 근거 위치 |\n| --- | --- | --- |\n| 구성요소 1 | 대응 내용 | 문단·페이지 |\n| 구성요소 2 | 대응 내용 | 문단·페이지 |';
+export const LITERATURE_REPORT_TABLE_TEMPLATE = `| 청구항 구성 | 선행문헌 대응 내용 | 판단 | 근거 위치 |
+| --- | --- | --- | --- |
+| 1-A 구성요소 1 | 대응 내용 | 확인 | 문단·페이지 |
+| 1-B 구성요소 2 | 대응 내용과 차이점 | 일부 확인 | 문단·도면 |`;
 
-export const LITERATURE_IMPORT_EXAMPLE = JSON.stringify({ documents: [
-  { kind: 'patent', number: 'KR20100001234A', url: 'https://example.com/patent', reportMarkdown: `## 관련성\n핵심 구성과 대응 부분을 설명합니다.\n\n## 구성 대비표\n\n${LITERATURE_REPORT_TABLE_TEMPLATE}` },
-  { kind: 'non-patent', authors: '저자명', title: '논문명 또는 문서명', publication: '간행물명', publicationPlace: '발행장소', publisher: '발행처', publicationDate: '2020-03', volume: '제10권', issue: '제2호', pages: 'pp 101-110', acquiredDate: '', dateNote: '', url: 'https://example.com/paper', reportMarkdown: '## 관련성\n대상 발명과의 공통점과 차이점을 설명합니다.\n\n## 근거\n페이지·절 번호를 기재합니다.' },
-] }, null, 2);
+export const LITERATURE_EXAMPLE_DOCUMENTS = [
+  { kind: 'patent', number: 'KR20100001234A', url: 'https://example.com/patent', reportMarkdown: `**관련 청구항** 제1항(조도 측정과 밝기 제어)
+
+조도 센서를 이용한 조명 제어 장치 · 2010-02-01 공개
+
+| 청구항 구성 | 선행문헌 대응 내용 | 판단 | 근거 위치 |
+| --- | --- | --- | --- |
+| 1-A 조도 측정 | 센서로 주변 밝기를 측정 | 확인 | 문단 [0012] |
+| 1-B 재실 감지 | 재실 감지에 관한 기재를 찾지 못함 | 미확인 | — |
+| 1-C 재실 시 조도에 따라 출력 조절 | 조도에 따라 조절하나 재실 조건은 기재 없음 | 일부 확인 | 문단 [0016], 도 2 |
+
+조도에 따른 제어는 일치하나 재실 여부와 연동하는 조건은 확인되지 않았다.` },
+  { kind: 'non-patent', authors: '가상 조명 연구팀', title: '재실 감지 센서를 이용한 실내 조명 제어', publication: '조명 기술 연구', publicationPlace: '서울', publisher: '가상 연구회', publicationDate: '2020-03', volume: '제10권', issue: '제2호', pages: '15-22', acquiredDate: '', dateNote: '', url: 'https://example.com/paper', reportMarkdown: `**관련 청구항** 제1항(재실 조건)
+
+| 청구항 구성 | 선행문헌 대응 내용 | 판단 | 근거 위치 |
+| --- | --- | --- | --- |
+| 1-A 조도 측정 | 주변 밝기 측정에 관한 기재를 찾지 못함 | 미확인 | — |
+| 1-B 재실 감지 | 인체 감지 센서로 재실을 판별 | 확인 | 17쪽, 그림 2 |
+| 1-C 재실 시 조도에 따라 출력 조절 | 재실 감지 시 점등하나 조도에 따른 조절은 없음 | 일부 확인 | 18쪽, 그림 3 |
+
+재실 조건은 보완하지만 두 신호를 함께 쓰는 제어는 확인되지 않았다.` },
+];
+
+export const LITERATURE_IMPORT_EXAMPLE = JSON.stringify({ documents: LITERATURE_EXAMPLE_DOCUMENTS }, null, 2);
 
 export const LITERATURE_DOCUMENT_PROMPT = `특허: {"kind":"patent","number":"KR20100001234A","url":"https://...","reportMarkdown":"마크다운 보고서"}. number는 공백·하이픈 없이 국가코드+번호+공보종류 기호로 표기합니다.
 비특허: {"kind":"non-patent","authors":"저자명","title":"논문명·문서명","publication":"간행물명","publicationPlace":"발행장소","publisher":"발행처","publicationDate":"발행연월일","volume":"제10권 또는 Vol. 10","issue":"제2호 또는 No. 2","pages":"pp 101-110","acquiredDate":"입수일","dateNote":"발행일 불명 등 입수일 기재 사유","url":"https://...","reportMarkdown":"마크다운 보고서"}.
-비특허의 title은 필수이며 확인되지 않은 선택 필드는 빈 문자열로 두고 추측하지 마세요. 발행연월일은 간행물에 기재된 범위까지만 쓰고(예: 2020-03), 발행일이 불명하여 입수일을 대신 쓰면 acquiredDate와 dateNote에 그 사유를 기재하세요. 페이지는 통권페이지를 우선하고 불명하면 해당 호 페이지 앞에 pp를 붙이세요. 외국어 간행물은 원어 표기를 유지하세요.
-각 문헌의 url은 확인한 원문·공보의 HTTP(S) 주소, reportMarkdown은 관련성·구성 대응·차이점과 청구항/문단/페이지 등 확인 가능한 근거를 담은 마크다운 텍스트로 작성하세요(최대 30,000자). 구성 대응은 GFM 마크다운 표로 작성할 수 있습니다. 예: | 청구항 구성 | 선행문헌 대응 내용 | 근거 위치 | 다음 줄에 | --- | --- | --- | 구분선을 넣고 각 구성의 행을 작성하세요. 표 앞뒤에는 빈 줄을 넣고 표를 코드 블록으로 감싸지 마세요. JSON 문자열 안의 줄바꿈은 \\n, 큰따옴표는 \\"로 이스케이프하세요.`;
+비특허의 title은 필수이며 확인되지 않은 선택 필드는 빈 문자열로 두고 추측하지 마세요. 발행연월일은 간행물에 기재된 범위까지만 쓰고(2020-03 등), 발행일이 불명하여 입수일을 대신 쓰면 acquiredDate와 dateNote에 그 사유를 기재하세요. 페이지는 통권페이지를 우선하고 불명하면 해당 호 페이지 앞에 pp를 붙이세요. 외국어 간행물은 원어 표기를 유지하세요.
+각 문헌의 url은 확인한 원문·공보의 HTTP(S) 주소입니다. 특허와 비특허 모두 reportMarkdown 첫 줄에 관련 청구항 번호와 핵심 한정을 짧게 적으세요. 빈 줄 뒤에 GFM 구성대비표를 넣으세요. 항별로 구성과 결합 조건을 나누고 한 행에 한 구성만 적으세요. 판단은 확인·일부 확인·미확인 중 하나로 쓰고 근거가 없으면 —로 표시하세요.
+
+${LITERATURE_REPORT_TABLE_TEMPLATE}
+
+표 뒤에 결정적인 차이 또는 보완점을 한 문장으로 쓰세요. 표 앞뒤에는 빈 줄을 넣고 코드 블록으로 감싸지 마세요. 문헌마다 1,000자 이내로 작성하세요. JSON 문자열 안의 줄바꿈은 \\n, 큰따옴표는 \\"로 이스케이프하세요.`;
 
 export const LITERATURE_FORMAT_PROMPT = `검색 결과는 설명 없이 다음 구조의 유효한 JSON 객체 하나로 출력하세요: {"documents":[...]}. 문헌은 최대 7건, 중복 없이 반환합니다.
 ${LITERATURE_DOCUMENT_PROMPT}`;
