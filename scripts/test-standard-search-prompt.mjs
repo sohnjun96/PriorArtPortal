@@ -12,6 +12,9 @@ const promptModule = { exports: {} };
 vm.runInNewContext(compile('../app/lib/standard-search-prompt.ts'), { module: promptModule, exports: promptModule.exports });
 const { STANDARD_SEARCH_PROMPT } = promptModule.exports;
 assert.equal(promptModule.exports.standardSearchPromptText({}), STANDARD_SEARCH_PROMPT);
+const skillPrompt = new URL('../frontier/portal-prior-art/references/standard-search-prompt.txt', import.meta.url);
+assert.equal(fs.readFileSync(skillPrompt, 'utf8').replaceAll('\r\n', '\n').trimEnd(), STANDARD_SEARCH_PROMPT,
+  'Keep the scheduled research skill in sync with the default prompt copied by the legacy workspace.');
 assert.equal(STANDARD_SEARCH_PROMPT.split('\n').length, 14);
 assert(STANDARD_SEARCH_PROMPT.startsWith('당신은 한국 특허 심사관을 보조하는 선행기술 조사 전문가입니다.\n첨부된 특허문서 PDF를 직접 분석하고,'));
 assert(STANDARD_SEARCH_PROMPT.includes('문헌은 최대 5건, 중복 없이 반환합니다.'));

@@ -58,13 +58,36 @@ def exclusive(folder):
         yield
 
 
-def check_result(result, source, model, key):
+def assignment_folder(root, row):
+    """Never reuse another assignment's files, even for the same application and model."""
+    aid = assignment_id(row['assignmentId'])
+    # Both 1020240000001 and 10-2024-0000001 use the same display format.
+    match = re.fullmatch(r'([0-9]{2})-?([0-9]{4})-?([0-9]{7})', row['applicationNumber'])
+    require(match, '출원번호를 확인하세요.')
+    number = '-'.join(match.groups())
+    main = root / number
+    repeat = root / 'repeat' / aid / number
+    if 'inputFile' in row:
+        # Only accept the two paths derived from validated server identifiers.
+        require(row['inputFile'] in (number + '/input.json', f'repeat/{aid}/{number}/input.json'),
+                '진행 목록의 입력 파일 경로를 확인하세요.')
+        folder = root / Path(row['inputFile']).parent
+    elif repeat.exists() or (main.exists() and not owns_folder(main, aid)):
+        folder = repeat
+    else:
+        folder = main
+    require(folder.resolve() == folder, '연결된 폴더는 작업 폴더로 사용할 수 없습니다.')
+    return folder
+
+
+def check_result(result, source, model, key=None):
     """Use the existing document checks without asking the AI to repeat job metadata."""
     require(isinstance(result, dict) and not set(result) - {'documents', 'overallReportMd'}
             and isinstance(result.get('documents'), list), 'documents 배열과 종합 보고서 형식을 확인하세요.')
     raw = encode(result)
     require(len(raw) <= 1_750_000, '납품 파일이 1,750,000바이트를 초과합니다.')
-    require(key.encode() not in raw, '결과에 포털 키가 들어 있습니다.')
+    require((key is None or key.encode() not in raw) and not re.search(rb'pk_[0-9a-f]{64}', raw),
+            '결과에 포털 키가 들어 있습니다.')
     citations = []
     for rank, doc in enumerate(result['documents'], 1):
         require(isinstance(doc, dict) and doc.get('kind') in ('patent', 'non-patent')
@@ -95,25 +118,7 @@ class Queue:
         self.outbox.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     def folder(self, row):
-        """Never reuse another assignment's files, even for the same application and model."""
-        aid = assignment_id(row['assignmentId'])
-        # Both 1020240000001 and 10-2024-0000001 use the same display format.
-        match = re.fullmatch(r'([0-9]{2})-?([0-9]{4})-?([0-9]{7})', row['applicationNumber'])
-        require(match, '출원번호를 확인하세요.')
-        number = '-'.join(match.groups())
-        main = self.root / number
-        repeat = self.root / 'repeat' / aid / number
-        if 'inputFile' in row:
-            # Only accept the two paths derived from validated server identifiers.
-            require(row['inputFile'] in (number + '/input.json', f'repeat/{aid}/{number}/input.json'),
-                    '진행 목록의 입력 파일 경로를 확인하세요.')
-            folder = self.root / Path(row['inputFile']).parent
-        elif repeat.exists() or (main.exists() and not owns_folder(main, aid)):
-            folder = repeat
-        else:
-            folder = main
-        require(folder.resolve() == folder, '연결된 폴더는 작업 폴더로 사용할 수 없습니다.')
-        return folder
+        return assignment_folder(self.root, row)
 
     def publication(self, item, folder):
         """Download once per assignment, even if several models use this publication."""

@@ -4,6 +4,8 @@
 
 PC 동기화 도구는 포털을 통해 공개공보를 `출원번호/publication.pdf`로 자동 저장합니다. `--no-pdf`를 붙이면 공보 링크만 받습니다. KIPRIS 키는 포털 서버에서만 사용합니다.
 
+Codex에서 조사까지 예약하려면 [스킬 설치와 실행 방법](PC_SYNC.md#codex에서-선행기술조사를-예약하려면)을 참고하세요. [조사 스킬](portal-prior-art/SKILL.md)은 로컬 진행 목록을 읽고 ChatGPT 결과를 저장합니다. 포털의 스킬 ZIP에는 공통 모듈 `client.py`와 `pc_sync.py`가 `scripts` 안에 함께 들어갑니다.
+
 ## 개별 작업 도구
 
 Python 3.10 이상에서 표준 라이브러리만 사용합니다. 아래 PowerShell 명령은 저장소 루트에서 실행합니다.

@@ -140,6 +140,59 @@ async function downloadSyncTool() {
   await writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
 
+async function downloadResearchSkill() {
+  const target = await chooseSaveFile('portal-prior-art.zip', 'application/zip', 'zip');
+  if (!target) return;
+  const [{ default: JSZip }, skill, metadata, prompt, research, client, sync] = await Promise.all([
+    import('jszip'), import('../../frontier/portal-prior-art/SKILL.md?raw'),
+    import('../../frontier/portal-prior-art/agents/openai.yaml?raw'),
+    import('../../frontier/portal-prior-art/references/standard-search-prompt.txt?raw'),
+    import('../../frontier/portal-prior-art/scripts/research.py?raw'),
+    import('../../frontier/client.py?raw'), import('../../frontier/pc_sync.py?raw'),
+  ]);
+  const zip = new JSZip();
+  const folder = zip.folder('portal-prior-art')!;
+  folder.file('SKILL.md', skill.default);
+  folder.file('agents/openai.yaml', metadata.default);
+  folder.file('references/standard-search-prompt.txt', prompt.default);
+  folder.file('scripts/research.py', research.default);
+  folder.file('scripts/client.py', client.default);
+  folder.file('scripts/pc_sync.py', sync.default);
+  await writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
+}
+
+function ResearchSkill() {
+  const { run, busy } = usePortal();
+  const [queue, setQueue] = useState('');
+  const path = queue.trim().replace(/^"|"$/g, '');
+  const instruction = `$portal-prior-art 실행. ${path ? '진행 목록은 "' + path + '"을 사용해. ' : ''}이 PC의 미완료 ChatGPT 의뢰를 접수순으로 조사하고 결과를 저장해 줘. 보류한 건은 이유를 알려 줘.`;
+  return <details>
+    <summary>Codex로 선행기술조사 예약하기</summary>
+    <div className="pp-stack">
+      <div className="pp-head">
+        <strong>ChatGPT 담당 의뢰 자동 조사</strong>
+        <button type="button" disabled={busy} onClick={() => run(downloadResearchSkill)}>
+          <AppIcon name="document-download" size={20} />조사 스킬 받기 (ZIP)
+        </button>
+      </div>
+      <p>Codex가 기존 평가 사이트의 표준 검색 프롬프트에 따라 공개공보와 청구항을 읽고 웹에서 선행문헌을 찾습니다.
+        결과를 <code>chatgpt.json</code>으로 저장하면 <strong>다음 PC 동기화 때 자동 납품됩니다.</strong></p>
+      <ol>
+        <li>공개공보 자동 저장을 켜고 PC 동기화 프로그램을 실행해 두세요. 스킬에 API 키를 입력할 필요는 없습니다.</li>
+        <li>ZIP 안의 <code>portal-prior-art</code> 폴더를 사용자 홈의 <code>.codex/skills</code>에 넣고 Codex를 다시 여세요.</li>
+        <li>Codex에서 동기화 폴더를 열고 로컬 예약 작업을 만드세요. 아래 지시문을 복사해 넣고 실행 주기를 정하세요.</li>
+      </ol>
+      <label>진행 목록 경로 (선택)
+        <input type="text" autoComplete="off" value={queue} onChange={event => setQueue(event.target.value)}
+          placeholder="동기화 프로그램에 표시된 queue.json 전체 경로" />
+      </label>
+      <p>기본 폴더에 진행 목록이 하나만 있으면 자동으로 찾습니다. 저장 폴더를 바꿨거나 목록이 여러 개라면 경로를 입력하세요.</p>
+      <Example label="예약 작업 지시문" code={instruction} />
+      <p>한 번에 최대 5건을 확인합니다. 이미 진행 중인 실행이 있으면 종료합니다. 공보나 문헌 원문을 확인할 수 없는 건은 보류합니다.</p>
+    </div>
+  </details>;
+}
+
 function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
   const { run, busy } = usePortal();
   const [includePdf, setIncludePdf] = useState(true);
@@ -171,6 +224,7 @@ function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
       공개 이후 보정된 청구항은 <code>input.json</code>을 기준으로 조사하세요.</p>
     <p>예를 들어 <code>10-2024-0000001</code> 폴더에 <code>chatgpt.json</code>과 <code>claude.json</code>을 각각 저장하면
       다음 동기화 때 완성된 결과부터 자동으로 납품됩니다. 접수증은 <code>chatgpt.receipt.json</code>처럼 같은 폴더에 생성됩니다.</p>
+    <ResearchSkill />
     <UploadExamples />
   </>;
 }

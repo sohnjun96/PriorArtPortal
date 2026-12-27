@@ -14,3 +14,4 @@ queue.json
 outbox/
 input.json
 .sync.lock
+.portal-prior-art/
