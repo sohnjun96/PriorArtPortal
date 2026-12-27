@@ -61,7 +61,8 @@
 .pp .pp-work-list thead th:nth-child(3) { width: 122px; }
 .pp .pp-work-list thead th:nth-child(4) { width: 118px; }
 .pp .pp-work-list[data-requests=false] thead th:last-child { width: 244px; text-align: right; }
-.pp .pp-work-list[data-requests=true] thead th:last-child { width: 143px; }
+.pp .pp-work-list[data-requests=true] thead th:last-child { width: 143px; text-align: center; }
+.pp .pp-work-list[data-requests=true]:not(:has(.pp-work-action button)) .pp-work-action { display: none; }
 .pp .pp-work-list tr > :is(:nth-child(3),:nth-child(4)) { text-align: center; }
 .pp .pp-work-row { height: 72px; transition: background-color var(--pp-speed); }
 .pp .pp-work-row:has(:focus-visible) { box-shadow: inset 3px 0 var(--pp-primary); }
@@ -92,6 +93,9 @@
 .pp .pp-work-state .pp-status { min-width: 88px; }
 .pp .pp-status[data-state=reviewing] { color: #6040aa; background: #f0eaff; }
 .pp .pp-work-action > div { justify-content: flex-end; }
+@container (min-width: 841px) {
+  .pp .pp-work-list[data-requests=true] .pp-work-action > div { justify-content: center; }
+}
 .pp .pp-demo-label { display: inline-block; margin-right: 7px; padding: 1px 6px; font-size: 13px; font-weight: 600; border-radius: 4px; background: var(--badge-violet); color: white; }
 .pp .pp-job-prompt { display: grid; gap: 4px; margin-top: 12px; overflow-wrap: anywhere; }
 .pp .pp-job-prompt p { white-space: pre-wrap; }

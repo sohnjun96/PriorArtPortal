@@ -59,7 +59,8 @@ function withJobs(row: RequestRow, jobs: ReturnType<typeof jobView>[]) {
     cpc:JSON.parse(row.cpc) as string[],versionLabel:row.version_label,
     claimSetId:row.claim_id,bureau:row.bureau,division:row.division,searchReferenceDate:row.reference_date,
     searchNotes:row.notes,state,jobs,
-    canCancel:state==='pending' && jobs.every(job=>job.untouched),
+    // A returned or recalled job can be queued again with a nonzero revision.
+    canCancel:state==='pending' && jobs.every(job=>job.state==='queued' && !job.resultId),
     evaluationState:evaluated === jobs.length ? 'complete' : reviewing ? 'reviewing'
       : evaluated ? 'partial' : delivered ? 'pending' : 'waiting' };
 }
@@ -228,12 +229,14 @@ export async function requests(c:Ctx, requestId?:string) {
 }
 
 export async function cancelRequest(c:Ctx, requestId:string) {
+  // Recheck every model in the write, in case a PC claimed the request after the list loaded.
   await c.commit([
     c.sql(`UPDATE portal_requests SET cancelled=? WHERE id=? AND bureau=? AND owner=? AND cancelled IS NULL
-      AND NOT EXISTS (SELECT 1 FROM portal_jobs WHERE request_id=? AND (state<>'queued' OR revision<>0))`,
-      iso(),requestId,c.bureau,c.actor.id,requestId), c.guard(),
+      AND EXISTS (SELECT 1 FROM portal_jobs WHERE request_id=portal_requests.id)
+      AND NOT EXISTS (SELECT 1 FROM portal_jobs WHERE request_id=portal_requests.id AND (state<>'queued' OR result_id IS NOT NULL))`,
+      iso(),requestId,c.bureau,c.actor.id), c.guard(),
     c.sql("UPDATE portal_jobs SET state='cancelled',revision=revision+1 WHERE request_id=?",requestId),c.event(requestId),
-  ]);
+  ], '모든 모델이 조사 대기 중일 때만 의뢰를 취소할 수 있습니다. 진행 상태를 확인해 주세요.');
   return {requestId,state:'cancelled'};
 }
 

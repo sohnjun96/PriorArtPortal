@@ -35,7 +35,7 @@ function CaseRow({ item, state, open, details, children }: {
     {request ? <td className="pp-work-date"><time dateTime={item.requestedAt} title={timeText(item.requestedAt)}>{dateText(item.requestedAt)}</time></td>
       : <td className="pp-work-summary">{modelText(item.model)}</td>}
     <td className="pp-work-state"><Status state={state} /></td>
-    {!request && <td className="pp-work-action"><div>{children ?? '—'}</div></td>}
+    <td className="pp-work-action"><div>{children ?? (request ? null : '—')}</div></td>
   </tr>;
 }
 
@@ -48,7 +48,7 @@ function WorkList({ requests = false, children, restore }: {
         <th scope="col">출원번호</th><th scope="col">발명의 명칭</th>
         <th scope="col">{requests ? '의뢰일' : 'AI 모델'}</th>
         <th scope="col">{requests ? '진행 상태' : '상태'}</th>
-        {!requests && <th scope="col">작업</th>}
+        <th className="pp-work-action" scope="col">{requests ? '의뢰 관리' : '작업'}</th>
       </tr></thead>
       <tbody>{children}</tbody>
     </table>
@@ -59,18 +59,22 @@ function openResult(go: Go, item: RequestRow, job: Job, showResults = false) {
   if (job.resultId) go({ page: 'read', from: 'requests', demo: item.demo, title: item.title, resultId: job.resultId, job, jobs: item.jobs, showResults });
 }
 
-function RequestItem({ item, go, showDetails }: { item: RequestRow; go: Go; showDetails: () => void }) {
+function RequestItem({ item, go, showDetails, cancelButton }: {
+  item: RequestRow; go: Go; showDetails: () => void; cancelButton: ReactNode;
+}) {
   const unfinished = item.jobs.filter(job => job.resultId && (!job.evaluated || job.draftAt != null));
   const next = unfinished.sort((a, b) => (b.draftAt ?? -1) - (a.draftAt ?? -1))[0]
     ?? item.jobs.find(job => job.resultId);
   const open = next ? () => openResult(go, item, next, item.evaluationState === 'complete' && !unfinished.length) : showDetails;
   const state = item.evaluationState === 'reviewing' ? 'reviewing' : next && !next.evaluated ? 'waiting'
-    : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'in_progress' : item.state;
-  return <CaseRow item={item} state={state} open={open} details={showDetails} />;
+    : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'queued' : item.state;
+  return <CaseRow item={item} state={state} open={open} details={showDetails}>{cancelButton}</CaseRow>;
 }
 
-function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go: Go; close: () => void; onCancelled: () => void }) {
-  const { busy, bureau, run } = usePortal();
+function RequestDetails({ item, go, close, cancelButton }: {
+  item: RequestRow; go: Go; close: () => void; cancelButton: ReactNode;
+}) {
+  const { busy } = usePortal();
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
   const number = numberText(item.applicationNumber);
@@ -79,14 +83,6 @@ function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go
     node.showModal();
     return () => node.close();
   }, []);
-  function cancel() {
-    if (!confirm([number, item.versionLabel].filter(Boolean).join(' · ') + '\n이 의뢰를 취소할까요?')) return;
-    close();
-    run(async () => {
-      await call(bureau, '/requests/' + item.requestId + '/cancel', 'POST', {});
-      onCancelled();
-    }, '의뢰를 취소했습니다.');
-  }
   return <dialog ref={dialog} aria-labelledby={label} className="pp-work-dialog pp-work-request" onCancel={close}>
     <div className="pp-head">
       <h2 id={label}>{number}</h2>
@@ -111,9 +107,7 @@ function RequestDetails({ item, go, close, onCancelled }: { item: RequestRow; go
         {job.evaluated ? '결과 보기' : job.draftAt != null ? '이어서 평가' : '결과 평가'}
       </button>}
     </div>)}
-    {item.canCancel && <div className="pp-work-options">
-      <button className="pp-danger pp-small" disabled={busy} onClick={cancel}>의뢰 취소</button>
-    </div>}
+    {cancelButton && <div className="pp-work-options">{cancelButton}</div>}
   </dialog>;
 }
 
@@ -162,7 +156,7 @@ function useWorkList<T extends ListFilters>({ filters, setFilters, returnTo }: L
 }
 
 const tabs = [
-  ['all', '전체'], ['waiting', '평가 대기'], ['reviewing', '평가 중'], ['searching', '조사 중'], ['evaluated', '평가 완료'],
+  ['all', '전체'], ['waiting', '평가 대기'], ['reviewing', '평가 중'], ['searching', '조사 단계'], ['evaluated', '평가 완료'],
 ] as const;
 type Tab = typeof tabs[number][0];
 type Filters = ListFilters & { tab: Tab; month: string };
@@ -175,7 +169,7 @@ type Overview = RequestQuota & {
 export function Requests(props: ListProps<Filters>) {
   const { go, actor, filters, setFilters } = props;
   const { search, setSearch, filter, reset, restore, changePage } = useWorkList(props);
-  const { busy, refresh, revision, bureau } = usePortal();
+  const { busy, refresh, revision, bureau, run } = usePortal();
   const canRequest = actor.bureau === bureau || actor.role === 'admin';
   const [selected, setSelected] = useState<RequestRow>();
   const { q, tab, month, page } = filters;
@@ -188,6 +182,27 @@ export function Requests(props: ListProps<Filters>) {
   const availability = canRequest && summary ? requestAvailability(summary) : undefined;
   const months = new Set([...(summary?.months ?? []), ...(month ? [month] : [])]);
   const filtered = q || month || tab !== 'all' || page > 1;
+  function cancelButton(item: RequestRow) {
+    if (!item.canCancel) return null;
+    const number = numberText(item.applicationNumber);
+    function cancel() {
+      if (!confirm([number, item.versionLabel].filter(Boolean).join(' · ') + '\n이 의뢰를 취소할까요?')) return;
+      setSelected(undefined);
+      run(async () => {
+        try {
+          await call(bureau, '/requests/' + item.requestId + '/cancel', 'POST', {});
+          if (page > 1 && data?.items.length === 1 && page === data.pages) {
+            setFilters({ ...filters, page: page - 1 });
+          }
+        } finally {
+          // A PC may have started the search while the confirmation was open.
+          refresh();
+        }
+      }, '의뢰를 취소했습니다.');
+    }
+    return <button type="button" className="pp-danger pp-small" disabled={busy}
+      aria-label={number + ' 의뢰 취소'} onClick={cancel}>의뢰 취소</button>;
+  }
   return <>
     <NoticePanel />
     <Heading title="내 의뢰">
@@ -225,19 +240,16 @@ export function Requests(props: ListProps<Filters>) {
         {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
           : !data ? <div role="status" className="pp-wait">불러오는 중</div>
           : data.items.length ? <WorkList requests restore={restore}>{data.items.map(item =>
-            <RequestItem key={item.requestId} item={item} go={go} showDetails={() => setSelected(item)} />)}</WorkList>
+            <RequestItem key={item.requestId} item={item} go={go} showDetails={() => setSelected(item)}
+              cancelButton={cancelButton(item)} />)}</WorkList>
           : <Empty>{filtered ? <>조건에 맞는 의뢰가 없습니다.
             <button className="pp-small" onClick={() => reset(initialFilters)}><AppIcon name="refresh" size={16} />전체 의뢰 보기</button>
           </> : '의뢰 내역이 없습니다.'}</Empty>}
       </div>
     </div>
     {data && <Pager label="내 의뢰" page={page} pages={data.pages} onChange={changePage} />}
-    {selected && <RequestDetails item={selected} go={go} close={() => setSelected(undefined)} onCancelled={() => {
-      if (page > 1 && data?.items.length === 1 && page === data.pages) {
-        setFilters({ ...filters, page: page - 1 });
-      }
-      refresh();
-    }} />}
+    {selected && <RequestDetails item={selected} go={go} close={() => setSelected(undefined)}
+      cancelButton={cancelButton(selected)} />}
   </>;
 }
 

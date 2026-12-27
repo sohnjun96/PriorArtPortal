@@ -175,8 +175,37 @@ try {
     const input = await owner('/v1/applications/lookup',{applicationNumber:'10-2024-'+String(n).padStart(7,'0')});
     return owner('/v1/requests',{lookupId:input.lookupId,claimSetId:input.claimSets[0].claimSetId});
   }
+  const requestPath = row => '/v1/requests/'+row.requestId;
   const cancelled = await submit(20);
-  await owner('/v1/requests/'+cancelled.requestId+'/cancel',{});
+  assert.equal(cancelled.canCancel,true);
+  await front(requestPath(cancelled)+'/cancel',{},409);
+  await owner(requestPath(cancelled)+'/cancel',{});
+  assert.equal((await owner(requestPath(cancelled))).canCancel,false);
+
+  // A stale list cannot cancel a PC's assignment, even after one of two models is recalled.
+  const queued = await submit(22);
+  const queueList = () => owner('/v1/requests?overview=1&status=searching');
+  const cancelPath = requestPath(queued)+'/cancel';
+  assert.equal((await queueList()).items[0].canCancel,true);
+  const [assigned] = (await a(sync,{limit:1})).items;
+  assert.equal(assigned.requestId,queued.requestId);
+  for (const model of assigned.models) {
+    const row = (await queueList()).items[0];
+    assert.equal(row.state,'in_progress');
+    assert.equal(row.canCancel,false);
+    await owner(cancelPath,{},409);
+    const {assignmentRevision} = await admin('/v1/jobs/'+model.jobId);
+    await admin('/v1/admin/jobs/'+model.jobId+'/recall',{assignmentRevision});
+  }
+  const returned = await owner(requestPath(queued));
+  assert.equal(returned.canCancel,true);
+  assert(returned.jobs.every(job=>job.state==='queued'));
+  await owner(cancelPath,{});
+  await owner(cancelPath,{},409);
+  assert.deepEqual((await a(sync,{})).items,[]);
+  assert.equal((await queueList()).used,0);
+  console.log('Passed owner cancellation before PC assignment, protection during search and cancellation after full recall.');
+
   const manual = await submit(21);
   await front('/v1/jobs/'+manual.jobs[0].jobId+'/claim',{});
   const requests = [];
@@ -270,6 +299,8 @@ try {
   const last = mixed.models[1].jobId;
   const {assignmentRevision}=await admin('/v1/jobs/'+last);
   await admin('/v1/admin/jobs/'+last+'/recall',{assignmentRevision});
+  assert.equal((await owner(requestPath(mixed))).canCancel,false);
+  await owner(requestPath(mixed)+'/cancel',{},409);
   const resumed = (await pcs[1](sync,{})).items.find(item=>item.requestId===mixed.requestId);
   assert.deepEqual(resumed.models.map(m=>[m.state,m.assigned]),[['delivered',false],['in_progress',true]]);
   await pcs[0](upload(mixed,1),{documents:[]},409);

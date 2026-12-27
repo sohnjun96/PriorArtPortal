@@ -927,7 +927,9 @@ try {
   assert.equal((await loser(job)).leaseId, undefined);
   await loser(job + '/claims', 'GET', undefined, 403);
   await winner(job + '/renew', 'POST', oldLease, 404);
+  assert.equal((await examiner(requestPath)).canCancel, false);
   await winner(job + '/release', 'POST', oldLease);
+  assert.equal((await examiner(requestPath)).canCancel, true);
   const claimKey = randomUUID();
   const { leaseId } = await pc(job + '/claim', 'POST', {}, success, claimKey);
   assert.ok((await pc(job + '/claim', 'POST', {}, success, claimKey)).leaseId === leaseId);
