@@ -100,7 +100,7 @@ assert(unsafe.includes('&lt;script&gt;escaped&lt;/script&gt;'));
 assert.equal((unsafe.match(/<a /g) || []).length, 1, 'Image alt text inside a link must not create nested links.');
 assert.equal(render('').includes('<div class="notice-markdown"></div>'), true);
 
-function loadComponent(relative, dependencies) {
+function loadComponent(relative, dependencies, name = 'default') {
   const componentPath = path.resolve(import.meta.dirname, relative);
   const compiled = ts.transpileModule(fs.readFileSync(componentPath, 'utf8'), {
     fileName: componentPath,
@@ -112,10 +112,37 @@ function loadComponent(relative, dependencies) {
     if (id.endsWith('.css')) return {};
     return require(id);
   } }, { filename: componentPath });
-  return componentRecord.exports.default;
+  return componentRecord.exports[name];
 }
 const AppIcon = loadComponent('../app/components/app-icon.tsx', {});
 const LiteratureLink = loadComponent('../app/components/literature-link.tsx', { '@/app/lib/literature-link': { literatureLink }, './app-icon': { __esModule: true, default: AppIcon } });
+const ReportMarkdown = loadComponent('../app/portal/report-reader.tsx', {
+  '@/app/components/notice-markdown': moduleRecord.exports,
+  '@/app/components/app-icon': {}, '@/app/components/literature-link': {},
+  '@/app/lib/portal/citations': {}, '@/app/lib/portal/request-evaluation': {},
+  './common': {}, './use-evaluation': {}, './autosave': {}, './evaluation-results': {},
+}, 'ReportMarkdown');
+const renderReport = (markdown, tableLabel) => renderToStaticMarkup(React.createElement(ReportMarkdown, { markdown, tableLabel }));
+const overall = renderReport(`청구항 1~3과 5~7을 비교합니다. ~~이전 해석~~
+
+| 항목 | 범위 |
+| --- | --- |
+| 온도 | 10~20℃ 및 30~40℃ |
+
+\`1~2\` [원문](https://example.test/~patent)`, '종합 보고서 표');
+assert(overall.includes('청구항 1~3과 5~7을 비교합니다.'), overall);
+assert(overall.includes('aria-label="종합 보고서 표"'));
+assert(overall.includes('<td>10~20℃ 및 30~40℃</td>'));
+assert(overall.includes('<code>1~2</code>'));
+assert(overall.includes('href="https://example.test/~patent"'));
+assert.deepEqual(overall.match(/<del>.*?<\/del>/g), ['<del>이전 해석</del>']);
+const facts = renderReport('**근거** 문단 [0010]~[0015], [0020]~[0025]\n\n**대비** 도 1~3 및 도 5~7', '문헌 1 보고서 표');
+assert(facts.includes('class="pp-reader-facts"'));
+assert(facts.includes('문단 [0010]~[0015], [0020]~[0025]'));
+assert(facts.includes('도 1~3 및 도 5~7'));
+assert(!facts.includes('<del>'));
+assert(render('~이전 공지~').includes('<del>이전 공지</del>'));
+
 const LiteratureReader = loadComponent('../app/evaluation/task/literature-reader.tsx', {
   '@/app/lib/evaluation': evaluation,
   '@/app/components/notice-markdown': { __esModule: true, default: NoticeMarkdown },
@@ -126,7 +153,7 @@ const reportTable = String.raw`## 구성 대비표
 | 청구항 구성 | 선행문헌 대응 내용 | 근거 위치 |
 | :--- | :---: | ---: |
 | **검색 단계** | 검색 \| 판별 후 *결과 출력* | 문단 12 |
-| 저장 단계 | [원문 근거](https://example.test/evidence) | 15쪽 |
+| 저장 단계 | [원문 근거](https://example.test/evidence) | 15~17쪽, 19~21쪽 |
 
 기존 보고서의 마지막 문단입니다.`;
 const document = { kind: 'patent', number: 'KR20100001234A', url: 'https://example.test/patent', reportMarkdown: reportTable };
@@ -141,6 +168,7 @@ for (const preview of [true, false]) {
   assert(rendered.includes('<strong>검색 단계</strong>'));
   assert(rendered.includes('검색 | 판별 후 <em>결과 출력</em>'), 'An escaped pipe must remain inside its table cell.');
   assert(rendered.includes('href="https://example.test/evidence"'));
+  assert(rendered.includes('15~17쪽, 19~21쪽'));
   assert(rendered.includes('role="region" aria-label="AI 검색 문헌 보고서 표" tabindex="0"'), 'Report tables must keep their own accessible scroll region label.');
   assert(rendered.includes('기존 보고서의 마지막 문단입니다.'));
   assert(!rendered.includes('| :--- |'), 'Markdown delimiter syntax must not leak into the report text.');
@@ -164,4 +192,4 @@ assert(bibliography.includes('<dl>'), 'Individual bibliography fields remain ava
 assert(!renderNonPatent(true).includes('class="tw-citation"'), 'The AI-side preview has no citation block.');
 const legacyReference = renderToStaticMarkup(React.createElement(LiteratureReader, { document: { kind: 'legacy', number: '기존에 입력한 논문 서지정보' } }));
 assert(!legacyReference.includes('aria-label="인용문 복사"'), 'Legacy references have no structured citation control.');
-console.log('Markdown passed: safe rendering, accessible report tables, and copyable non-patent citations in examiner view.');
+console.log('Markdown passed: literal report ranges, explicit strikethrough, safe rendering, accessible tables and non-patent citations.');

@@ -31,11 +31,11 @@ export const ReportMarkdown = memo(function ReportMarkdown({ markdown, tableLabe
     const pairs = lines.map(line => /^\*\*([^*\n]{1,8})\*\*\s+([^\n]+)$/.exec(line));
     if (pairs.every(pair => pair !== null)) return <dl className="pp-reader-facts">
       {pairs.map(([, label, text], i) => <Fragment key={i}>
-        <dt>{label}</dt><dd><NoticeMarkdown markdown={text} tableLabel={tableLabel} /></dd>
+        <dt>{label}</dt><dd><NoticeMarkdown variant="report" markdown={text} tableLabel={tableLabel} /></dd>
       </Fragment>)}
     </dl>;
   }
-  return <NoticeMarkdown markdown={markdown} tableLabel={tableLabel} />;
+  return <NoticeMarkdown variant="report" markdown={markdown} tableLabel={tableLabel} />;
 });
 
 function OverallReport({ markdown, delivery, jump }: { markdown: string; delivery: ReactNode; jump?: () => void }) {

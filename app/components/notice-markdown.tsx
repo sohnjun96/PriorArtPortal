@@ -24,9 +24,13 @@ const components: Components = {
   table: ({ children }) => <div className="notice-markdown-table" role="region" aria-label="공지사항 표" tabIndex={0}><table>{children}</table></div>,
 };
 
-export default function NoticeMarkdown({ markdown, tableLabel = '공지사항 표' }: { markdown: string; tableLabel?: string }) {
+export default function NoticeMarkdown({ markdown, tableLabel = '공지사항 표', variant = 'notice' }: {
+  markdown: string; tableLabel?: string; variant?: 'notice' | 'report';
+}) {
+  // Single tildes separate ranges in reports (e.g. 청구항 1~3, 5~7). Keep ~~deletions~~.
+  const singleTilde = variant === 'notice';
   return <div className="notice-markdown">
-    <Markdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={noticeUrlTransform} components={{ ...components,
+    <Markdown remarkPlugins={[[remarkGfm, { singleTilde }]]} skipHtml urlTransform={noticeUrlTransform} components={{ ...components,
       table: ({ children }) => <div className="notice-markdown-table" role="region" aria-label={tableLabel} tabIndex={0}><table>{children}</table></div>,
     }}
       remarkRehypeOptions={{ footnoteLabel: '각주', footnoteBackLabel: '본문으로 돌아가기' }}>

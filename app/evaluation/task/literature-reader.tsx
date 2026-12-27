@@ -56,6 +56,6 @@ export default function LiteratureReader({ document, preview = false }: { docume
         ['발행장소', document.publicationPlace], ['발행처', document.publisher], ['권수', document.volume], ['호수', document.issue], ['페이지', document.pages], ['입수일', document.acquiredDate], ['날짜 비고', document.dateNote],
       ].filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </details>}
-    <div className="tw-report">{document.reportMarkdown?.trim() ? <NoticeMarkdown markdown={document.reportMarkdown} tableLabel="AI 검색 문헌 보고서 표" /> : <p className="tw-empty">{preview ? '문헌별 보고서를 입력하세요.' : '등록된 문헌별 보고서가 없습니다.'}</p>}</div>
+    <div className="tw-report">{document.reportMarkdown?.trim() ? <NoticeMarkdown variant="report" markdown={document.reportMarkdown} tableLabel="AI 검색 문헌 보고서 표" /> : <p className="tw-empty">{preview ? '문헌별 보고서를 입력하세요.' : '등록된 문헌별 보고서가 없습니다.'}</p>}</div>
   </article>;
 }

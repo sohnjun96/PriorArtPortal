@@ -26,7 +26,7 @@ export default function LiteratureDetails({ document }: { document?: LiteratureD
     </a>}
     {document.reportMarkdown ? <details className="literature-report">
       <summary>보고서 보기</summary>
-      <NoticeMarkdown markdown={document.reportMarkdown} tableLabel="선행기술 문헌 보고서 표" />
+      <NoticeMarkdown variant="report" markdown={document.reportMarkdown} tableLabel="선행기술 문헌 보고서 표" />
     </details> : <span className="literature-no-report">보고서 미등록</span>}
   </div>;
 }
