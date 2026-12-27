@@ -4,7 +4,7 @@
 
 PC 동기화 도구는 포털을 통해 공개공보를 `출원번호/publication.pdf`로 자동 저장합니다. `--no-pdf`를 붙이면 공보 링크만 받습니다. KIPRIS 키는 포털 서버에서만 사용합니다.
 
-ChatGPT와 Claude에서 [공통 조사 지침](portal-prior-art/SKILL.md)을 사용합니다. [설치와 실행 방법](PC_SYNC.md#chatgpt와-claude로-선행기술조사-예약하기)에 따라 각 앱에서 따로 실행하거나 예약하세요. Python 동기화 프로그램이 의뢰와 PDF를 받고 `queue.json`에 모델별 작업 목록을 작성한 뒤 완성된 JSON을 자동 납품합니다. 조사 지침은 단독으로 읽을 수 있는 Markdown 문서입니다.
+ChatGPT와 Claude에서 [공통 조사 지침](portal-prior-art/SKILL.md)을 사용합니다. [예약 방법](PC_SYNC.md#3-chatgpt-또는-claude에서-조사-예약하기)에 따라 앱마다 예약을 하나씩 등록하세요. 의뢰가 여러 건이면 각 앱에서 건마다 별도 서브 에이전트가 조사합니다. Python 동기화 프로그램이 의뢰와 PDF를 받고 `queue.json`에 모델별 작업 목록을 작성한 뒤 완성된 JSON을 자동 납품합니다.
 
 ## 개별 작업 도구
 

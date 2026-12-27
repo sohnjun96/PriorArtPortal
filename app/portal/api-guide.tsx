@@ -126,7 +126,12 @@ function UploadExamples() {
   </details>;
 }
 
-const instructions = researchSkill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
+const instructions = researchSkill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim() + '\n';
+
+async function downloadInstructions() {
+  const target = await chooseSaveFile('RESEARCH.md', 'text/markdown', 'md');
+  if (target) await writeChosenFile(target, new Blob([instructions], { type: 'text/markdown;charset=utf-8' }));
+}
 
 export async function downloadPcKit(bureau: string, getKey: () => Promise<string>) {
   // Ask for a destination first. Cancelling the picker must not use up an API key.
@@ -141,7 +146,7 @@ export async function downloadPcKit(bureau: string, getKey: () => Promise<string
   zip.file('client.py', client.default);
   zip.file('pc_sync.py', sync.default);
   zip.file('PC_SYNC.md', guide.default);
-  zip.file('work/RESEARCH.md', instructions + '\n');
+  zip.file('work/RESEARCH.md', instructions);
   for (const { file, code } of uploadExamples) zip.file('examples/' + file, code);
   // Only the browser ever assembles the personalized ZIP. Keep credentials outside the AI project.
   const apiKey = await getKey();
@@ -159,22 +164,36 @@ async function downloadClientUpdate() {
 }
 
 function taskFor(model: 'chatgpt' | 'claude') {
+  const agent = model === 'claude' ? 'general-purpose 서브 에이전트' : '서브 에이전트';
   return '현재 작업 폴더의 RESEARCH.md를 읽고 queue.json의 research.' + model +
-    ' 목록만 접수순으로 조사해 줘. 두 파일 중 하나라도 없거나 목록이 비어 있으면 종료해. ' +
-    '결과는 각 건의 resultFile에 저장하고 이 폴더 밖의 파일은 열지 마.';
+    '만 확인해 줘. 두 파일 중 하나라도 없거나 목록이 비면 종료해. ' +
+    '조사할 건이 여러 건이면 접수순으로 의뢰마다 새 ' + agent + '를 하나씩 만들어 독립적으로 병렬 조사해. ' +
+    '각자 한 건만 맡아 지정된 resultFile에 저장하고, 모두 끝나면 건별 상태를 요약해 줘. 이 폴더 밖의 로컬 파일은 열지 마.';
 }
 
 function ScheduleHelp() {
+  const { run, busy } = usePortal();
   return <section className="pp-setup-step">
     <h3><span>3</span>ChatGPT 또는 Claude에서 조사 예약하기</h3>
     <p>사용하는 데스크톱 앱에서 <strong>압축을 푼 폴더 안의 <code>work</code>만</strong> 선택하세요.
       두 앱을 쓰면 같은 폴더를 각각 지정하세요. 웹 검색과 해당 폴더의 읽기·쓰기가 필요합니다.</p>
+    <p><strong>앱마다 예약 하나면 됩니다.</strong> 의뢰가 여러 건이면 각 앱이 접수순으로 건마다 새 서브 에이전트를 배정합니다.
+      동시에 실행할 수 있는 수만큼 병렬로 조사하고, 예약 대화에는 건별 처리 결과를 요약합니다.
+      서브 에이전트를 사용할 수 없는 환경에서는 새 대화마다 한 건씩 조사합니다.</p>
+    <details>
+      <summary>이미 예약했다면 조사 지침과 예약 문구 업데이트하기</summary>
+      <p>진행 중인 조사가 끝나면 아래 파일로 기존 <code>work/RESEARCH.md</code>를 교체하세요.
+        각 앱에서 기존 예약을 열고 아래의 새 문구로 바꿔 저장하세요. API 키는 그대로 사용합니다.</p>
+      <button type="button" className="pp-small" disabled={busy} onClick={() => run(downloadInstructions)}>
+        <AppIcon name="document-download" size={17} />RESEARCH.md 받기
+      </button>
+    </details>
     <div className="pp-schedule-prompts">
       <div>
         <h4>ChatGPT · Codex</h4>
         <ol>
           <li>ChatGPT 데스크톱 앱에서 <b>Codex</b>를 열고 <kbd>Ctrl+O</kbd>를 누르세요. 압축을 푼 위치에서 <code>work</code> 폴더를 선택하세요.</li>
-          <li>사이드바의 <b>예약(Scheduled)</b>에서 새 작업을 만들고 프로젝트로 <code>work</code>를 선택하세요.</li>
+          <li>사이드바의 <b>예약(Scheduled)</b>에서 매번 새 대화로 실행되는 독립 작업을 만들고 프로젝트로 <code>work</code>를 선택하세요.</li>
           <li>아래 문구를 붙여 넣고 반복 주기를 정해 저장하세요. 실행 위치를 묻는 경우 <b>로컬</b>을 선택하세요.</li>
         </ol>
         <Example label="ChatGPT 예약 문구" code={taskFor('chatgpt')} />

@@ -1,4 +1,4 @@
 interface:
   display_name: "포털 선행기술조사"
   short_description: "담당 의뢰의 청구항과 공보를 분석해 선행문헌을 찾고 모델별 조사 보고서를 저장합니다"
-  default_prompt: "$portal-prior-art 실행. 내 담당 의뢰를 접수순으로 조사하고 지정된 결과 파일에 저장해 줘."
+  default_prompt: "$portal-prior-art 실행. 담당 의뢰가 여러 건이면 접수순으로 건마다 새 서브 에이전트에 맡겨 독립적으로 조사하고, 각 결과를 저장한 뒤 모두 끝나면 요약해 줘."

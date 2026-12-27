@@ -31,14 +31,20 @@ work/               ← 앱에서 선택할 폴더
 
 사용하는 앱의 데스크톱 버전에서 웹 검색과 `work` 폴더의 읽기·쓰기를 허용하세요. **두 앱을 쓰면 같은 `work` 폴더에 각각 예약합니다.** 예약 시각에 PC가 깨어 있고 앱이 실행 중이어야 합니다. 메뉴 이름은 버전이나 조직 설정에 따라 달라질 수 있습니다.
 
+**앱마다 예약 하나면 됩니다.** 의뢰가 여러 건이면 각 앱의 예약 대화가 접수순으로 의뢰마다 새 서브 에이전트를 하나씩 배정합니다. 각 에이전트는 한 건만 조사하고 그 건의 결과 파일을 저장합니다. 동시에 실행할 수 있는 수만큼 병렬로 조사하므로 완료 순서는 다를 수 있습니다. 예약 대화에는 건별 저장 경로와 문헌 수 또는 보류 사유가 표시됩니다.
+
+- 예를 들어 두 모델에 같은 3건이 배정되면 [Codex](https://developers.openai.com/codex/subagents/)와 [Claude Code](https://code.claude.com/docs/en/sub-agents)가 각각 3개의 서브 에이전트에 조사를 맡깁니다. 각 의뢰 폴더에 `chatgpt.json`과 `claude.json`이 따로 생깁니다.
+- 서브 에이전트를 사용할 수 없는 환경에서는 새 대화마다 첫 한 건만 조사하고 나머지는 다음 실행에 맡깁니다.
+- **기존 예약을 업데이트하려면** 진행 중인 조사가 끝난 뒤 포털 **API 키 → 사용 방법 → 3단계**에서 **RESEARCH.md 받기**로 기존 `work/RESEARCH.md`를 교체하세요. 두 앱에서 사용하는 예약 문구도 아래 내용으로 바꾸세요. 키를 다시 발급할 필요는 없습니다.
+
 ### ChatGPT · Codex
 
 1. ChatGPT 데스크톱 앱에서 Codex를 열고 [Ctrl+O로 폴더 열기](https://learn.chatgpt.com/docs/reference/commands?shortcut-platform=windows&surface=app)를 실행하세요. 압축을 푼 위치에서 `work` 폴더를 선택하세요.
-2. 사이드바의 **예약(Scheduled)** 에서 새 작업을 만들고 프로젝트로 `work`를 선택하세요. 실행 위치를 묻는 경우 로컬을 선택합니다.
+2. 사이드바의 **예약(Scheduled)** 에서 매번 새 대화로 실행되는 독립 작업을 만들고 프로젝트로 `work`를 선택하세요. 실행 위치를 묻는 경우 로컬을 선택합니다.
 3. 아래 문구를 붙여 넣고 반복 주기를 매시간 등 원하는 간격으로 설정한 뒤 저장하세요. [ChatGPT 예약 도움말](https://developers.openai.com/codex/app/automations/)
 
 ```text
-현재 작업 폴더의 RESEARCH.md를 읽고 queue.json의 research.chatgpt 목록만 접수순으로 조사해 줘. 두 파일 중 하나라도 없거나 목록이 비어 있으면 종료해. 결과는 각 건의 resultFile에 저장하고 이 폴더 밖의 파일은 열지 마.
+현재 작업 폴더의 RESEARCH.md를 읽고 queue.json의 research.chatgpt만 확인해 줘. 두 파일 중 하나라도 없거나 목록이 비면 종료해. 조사할 건이 여러 건이면 접수순으로 의뢰마다 새 서브 에이전트를 하나씩 만들어 독립적으로 병렬 조사해. 각자 한 건만 맡아 지정된 resultFile에 저장하고, 모두 끝나면 건별 상태를 요약해 줘. 이 폴더 밖의 로컬 파일은 열지 마.
 ```
 
 ### Claude · Code
@@ -48,7 +54,7 @@ work/               ← 앱에서 선택할 폴더
 3. 아래 문구를 붙여 넣고 **Trigger**에서 반복 주기를 정한 뒤 **Create**를 누르세요. [Claude Code 예약 도움말](https://code.claude.com/docs/en/desktop-scheduled-tasks)
 
 ```text
-현재 작업 폴더의 RESEARCH.md를 읽고 queue.json의 research.claude 목록만 접수순으로 조사해 줘. 두 파일 중 하나라도 없거나 목록이 비어 있으면 종료해. 결과는 각 건의 resultFile에 저장하고 이 폴더 밖의 파일은 열지 마.
+현재 작업 폴더의 RESEARCH.md를 읽고 queue.json의 research.claude만 확인해 줘. 두 파일 중 하나라도 없거나 목록이 비면 종료해. 조사할 건이 여러 건이면 접수순으로 의뢰마다 새 general-purpose 서브 에이전트를 하나씩 만들어 독립적으로 병렬 조사해. 각자 한 건만 맡아 지정된 resultFile에 저장하고, 모두 끝나면 건별 상태를 요약해 줘. 이 폴더 밖의 로컬 파일은 열지 마.
 ```
 
 **Cowork를 사용한다면** **Scheduled → New task → Set up manually**에서 위 Claude 문구와 주기를 입력하세요. 폴더로 `work`를 선택하고 **Require this computer**가 켜졌는지 확인한 뒤 저장하세요. 로컬 폴더를 선택할 수 없다면 Code 탭을 사용하세요. [Cowork 예약 도움말](https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork)
