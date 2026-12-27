@@ -4,6 +4,7 @@ import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import fullUpload from '../../frontier/examples/upload.json?raw';
 import minimalUpload from '../../frontier/examples/upload-minimal.json?raw';
 import emptyUpload from '../../frontier/examples/upload-empty.json?raw';
+import researchSkill from '../../frontier/portal-prior-art/SKILL.md?raw';
 import { usePortal } from './common';
 
 const endpoints = [
@@ -143,52 +144,50 @@ async function downloadSyncTool() {
 async function downloadResearchSkill() {
   const target = await chooseSaveFile('portal-prior-art.zip', 'application/zip', 'zip');
   if (!target) return;
-  const [{ default: JSZip }, skill, metadata, prompt, research, client, sync] = await Promise.all([
-    import('jszip'), import('../../frontier/portal-prior-art/SKILL.md?raw'),
-    import('../../frontier/portal-prior-art/agents/openai.yaml?raw'),
-    import('../../frontier/portal-prior-art/references/standard-search-prompt.txt?raw'),
-    import('../../frontier/portal-prior-art/scripts/research.py?raw'),
-    import('../../frontier/client.py?raw'), import('../../frontier/pc_sync.py?raw'),
+  const [{ default: JSZip }, metadata] = await Promise.all([
+    import('jszip'), import('../../frontier/portal-prior-art/agents/openai.yaml?raw'),
   ]);
   const zip = new JSZip();
-  const folder = zip.folder('portal-prior-art')!;
-  folder.file('SKILL.md', skill.default);
-  folder.file('agents/openai.yaml', metadata.default);
-  folder.file('references/standard-search-prompt.txt', prompt.default);
-  folder.file('scripts/research.py', research.default);
-  folder.file('scripts/client.py', client.default);
-  folder.file('scripts/pc_sync.py', sync.default);
+  zip.file('portal-prior-art/SKILL.md', researchSkill);
+  zip.file('portal-prior-art/agents/openai.yaml', metadata.default);
   await writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
+
+const instructions = researchSkill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
 
 function ResearchSkill() {
   const { run, busy } = usePortal();
   const [queue, setQueue] = useState('');
   const path = queue.trim().replace(/^"|"$/g, '');
-  const instruction = `$portal-prior-art 실행. ${path ? '진행 목록은 "' + path + '"을 사용해. ' : ''}이 PC의 미완료 ChatGPT 의뢰를 접수순으로 조사하고 결과를 저장해 줘. 보류한 건은 이유를 알려 줘.`;
+  const location = path ? `진행 목록은 "${path}"을 사용해. ` : '';
+  const task = '담당 의뢰를 접수순으로 조사하고 지정된 결과 파일에 저장해 줘. 보류한 건은 이유를 알려 줘.';
   return <details>
-    <summary>Codex로 선행기술조사 예약하기</summary>
+    <summary>ChatGPT와 Claude로 선행기술조사 예약하기</summary>
     <div className="pp-stack">
       <div className="pp-head">
-        <strong>ChatGPT 담당 의뢰 자동 조사</strong>
+        <strong>공통 조사 지침</strong>
         <button type="button" disabled={busy} onClick={() => run(downloadResearchSkill)}>
-          <AppIcon name="document-download" size={20} />조사 스킬 받기 (ZIP)
+          <AppIcon name="document-download" size={20} />조사 지침 받기 (ZIP)
         </button>
       </div>
-      <p>Codex가 기존 평가 사이트의 표준 검색 프롬프트에 따라 공개공보와 청구항을 읽고 웹에서 선행문헌을 찾습니다.
-        결과를 <code>chatgpt.json</code>으로 저장하면 <strong>다음 PC 동기화 때 자동 납품됩니다.</strong></p>
+      <p>PC 동기화 프로그램을 켜 두면 Python이 공보를 받고 모델별로 조사할 의뢰를 정리합니다.
+        두 AI는 같은 공보와 청구항을 읽고 각자 <code>chatgpt.json</code>과 <code>claude.json</code>을 작성합니다.
+        <strong> 완성된 결과는 다음 동기화 때 자동 납품됩니다.</strong></p>
       <ol>
-        <li>공개공보 자동 저장을 켜고 PC 동기화 프로그램을 실행해 두세요. 스킬에 API 키를 입력할 필요는 없습니다.</li>
-        <li>ZIP 안의 <code>portal-prior-art</code> 폴더를 사용자 홈의 <code>.codex/skills</code>에 넣고 Codex를 다시 여세요.</li>
-        <li>Codex에서 동기화 폴더를 열고 로컬 예약 작업을 만드세요. 아래 지시문을 복사해 넣고 실행 주기를 정하세요.</li>
+        <li>ZIP 안의 <code>portal-prior-art</code> 폴더를 사용자 홈의 Codex용 <code>.codex/skills</code> 또는 Claude Code용 <code>.claude/skills</code>에 넣으세요. 둘 다 사용하면 각각 설치하세요.</li>
+        <li>동기화 폴더를 열고 아래 모델별 문구로 실행하거나 각 앱에서 로컬 작업으로 예약하세요. 웹 검색과 로컬 파일 읽기·쓰기가 필요합니다.</li>
       </ol>
       <label>진행 목록 경로 (선택)
         <input type="text" autoComplete="off" value={queue} onChange={event => setQueue(event.target.value)}
           placeholder="동기화 프로그램에 표시된 queue.json 전체 경로" />
       </label>
-      <p>기본 폴더에 진행 목록이 하나만 있으면 자동으로 찾습니다. 저장 폴더를 바꿨거나 목록이 여러 개라면 경로를 입력하세요.</p>
-      <Example label="예약 작업 지시문" code={instruction} />
-      <p>한 번에 최대 5건을 확인합니다. 이미 진행 중인 실행이 있으면 종료합니다. 공보나 문헌 원문을 확인할 수 없는 건은 보류합니다.</p>
+      <p>저장 폴더를 바꿨거나 진행 목록이 여러 개라면 경로를 입력하세요.</p>
+      <Example label="ChatGPT · Codex 실행 문구" code={`$portal-prior-art 실행. ${location}ChatGPT ${task}`} />
+      <Example label="Claude Code 실행 문구" code={`/portal-prior-art ${location}Claude ${task}`} />
+      <details className="pp-research-text">
+        <summary>스킬 설치 없이 공통 지침 복사하기</summary>
+        <Example label="선행기술조사 지침" code={(location ? location + '\n\n' : '') + instructions} />
+      </details>
     </div>
   </details>;
 }
@@ -196,7 +195,9 @@ function ResearchSkill() {
 function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
   const { run, busy } = usePortal();
   const [includePdf, setIncludePdf] = useState(true);
-  const command = `python -X utf8 .\\pc_sync.py --url '${origin}' --bureau '${bureau}' --interval 60${includePdf ? '' : ' --no-pdf'}`;
+  const [checkReports, setCheckReports] = useState(false);
+  const command = `python -X utf8 .\\pc_sync.py --url '${origin}' --bureau '${bureau}' --interval 60` +
+    (includePdf ? '' : ' --no-pdf') + (checkReports ? ' --check-reports' : '');
   return <>
     <div className="pp-head">
       <h2>PC 자동 동기화</h2>
@@ -213,6 +214,10 @@ function PcSync({ origin, bureau }: { origin: string; bureau: string }) {
     <label className="pp-check">
       <input type="checkbox" checked={includePdf} onChange={event => setIncludePdf(event.target.checked)} />
       공개공보 PDF도 출원번호 폴더에 자동 저장
+    </label>
+    <label className="pp-check">
+      <input type="checkbox" checked={checkReports} onChange={event => setCheckReports(event.target.checked)} />
+      납품 전 AI 조사 지침에 따라 공개일, 원문 링크, 관련 청구항과 보고서도 검사
     </label>
     <Example label="PC 동기화 실행" code={command} />
     <p>실행 직후 의뢰가 배정됩니다. <code>queue.json</code>의 <code>inputFile</code> 경로를 따라 출원번호 폴더에서 <code>input.json</code>을 열면

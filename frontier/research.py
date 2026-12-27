@@ -1,4 +1,4 @@
-"""Coordinate one local research run with the PC queue. No API key or network access."""
+"""Optional local CLI for older Python integrations. The two AI clients use the worklists directly."""
 import argparse
 import hashlib
 import json
@@ -11,17 +11,9 @@ import time
 from datetime import date
 from pathlib import Path
 
-# The portal ZIP puts both shared helpers beside this file. In the source tree
-# they live in frontier/. Never import modules from a queue or application folder.
-HERE = Path(__file__).resolve().parent
-if not (HERE / 'pc_sync.py').is_file():
-    if HERE.parent.parent.name != 'frontier':
-        sys.exit('스킬 ZIP에서 scripts/client.py와 scripts/pc_sync.py도 함께 설치하세요.')
-    sys.path.insert(0, str(HERE.parent.parent))
-
-from client import PortalError, encode, field, identifier, read, require, write
+from client import PortalError, encode, identifier, read, require, write
 from pc_sync import (LOCAL_ERRORS, MAX_ACTIVE, PDF_FILE, assignment_folder, assignment_id,
-                     check_result, exclusive, result_name)
+                     check_report, check_result, exclusive, result_name)
 
 # Only hold the short OS lock for local state changes. A crashed research run
 # eventually expires, and its stale process can no longer publish a result.
@@ -114,25 +106,8 @@ def plan(index, name):
 
 def verify_report(data, source, model, no_matches):
     check_result(data, source, model)
-    docs = data['documents']
-    field(data, 'overallReportMd', 120000)
-    require(len(docs) <= 5, '표준 검색 프롬프트의 최대 문헌 수는 5건입니다.')
-    require(bool(docs) != no_matches, '조사를 마친 뒤 문헌이 없을 때만 --no-matches를 지정하세요.')
-    cutoff = date.fromisoformat(source['searchReferenceDate']).isoformat()
-    for doc in docs:
-        field(doc, 'title', 600)
-        field(doc, 'url', 2048)
-        field(doc, 'reportMarkdown', 1000)
-        require(doc.get('relatedClaims'), '관련 청구항 번호를 기재하세요.')
-        published = (doc.get('publicationDate') or '').strip()
-        if doc['kind'] == 'patent':
-            require(re.fullmatch(r'[A-Z]{2}[A-Z0-9]*[0-9][A-Z][0-9]?', doc['number']),
-                    '국가코드, 공개번호, 공보종류 기호를 붙여서 기재하세요.')
-        elif not published:
-            published = field(doc, 'acquiredDate', 10)
-            field(doc, 'dateNote', 2000)
-        # A year or month alone must establish that the entire period precedes the cutoff.
-        require(published and published < cutoff[:len(published)], '검색 기준일 전에 공개된 근거가 필요합니다.')
+    check_report(data, source)
+    require(bool(data['documents']) != no_matches, '조사를 마친 뒤 문헌이 없을 때만 --no-matches를 지정하세요.')
 
 
 def publish(target, data):

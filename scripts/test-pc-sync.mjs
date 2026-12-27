@@ -64,16 +64,17 @@ async function pythonClient(key, requests) {
     const page = await json(join(root,'queue.json'));
     assert(!JSON.stringify(page).includes(key));
     const counts = stdout.trim().split('\n').at(-1);
-    return {root,items:page.items,pdfs:JSON.parse(counts.slice(counts.indexOf('{'))).pdfs};
+    return {root,items:page.items,research:page.research,pdfs:JSON.parse(counts.slice(counts.indexOf('{'))).pdfs};
   };
   try {
     assert.deepEqual((await cycle(0)).items,[]);
     const links = await cycle(1,true);
     assert.equal(links.items[0].publicationFile,null);
     assert.equal(links.pdfs,0);
+    assert.deepEqual(links.research,{chatgpt:[],claude:[]});
     const beforeDownload = await readdir(dirname(join(links.root,links.items[0].inputFile)));
     assert(!beforeDownload.includes('publication.pdf'));
-    const {root,items,pdfs} = await cycle();
+    const {root,items,pdfs,research} = await cycle();
     assert.equal(pdfs,1);
     assert.equal(items.length,1);
     const item = items[0], folder = join(root,item.applicationNumber);
@@ -92,12 +93,18 @@ async function pythonClient(key, requests) {
     assert.equal(input.applicationNumber,requests[0].applicationNumber);
     assert(input.claims[0].text && input.maxDocuments);
     const [first,last]=input.models;
+    for (const model of [first,last]) {
+      assert.deepEqual(research[model.name],[{inputFile:item.inputFile,
+        publicationFile:item.applicationNumber+'/publication.pdf',
+        resultFile:item.applicationNumber+'/'+model.resultFile}]);
+    }
     await copyFile('frontier/examples/upload.json',join(folder,first.resultFile));
     await writeFile(join(folder,last.resultFile+'.tmp'),'{}');
     const partial = await cycle();
     assert.equal(partial.pdfs,0);
     assert.equal(partial.items[0].assignmentId,item.assignmentId);
     assert.deepEqual(partial.items[0].models.map(m=>m.assigned),[false,true]);
+    assert.deepEqual(partial.research,{chatgpt:[],claude:research.claude});
     assert.equal((await json(join(folder,'chatgpt.receipt.json'))).jobId,first.jobId);
     await copyFile('frontier/examples/upload-empty.json',join(folder,last.resultFile));
     const refilled = await cycle();

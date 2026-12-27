@@ -1,4 +1,4 @@
 interface:
   display_name: "포털 선행기술조사"
-  short_description: "PC 대기열에서 담당 의뢰를 찾아 공보와 청구항을 조사하고 결과를 저장합니다"
-  default_prompt: "$portal-prior-art 실행. 이 PC의 미완료 ChatGPT 의뢰를 접수순으로 조사하고 결과를 저장해 줘."
+  short_description: "담당 의뢰의 청구항과 공보를 분석해 선행문헌을 찾고 모델별 조사 보고서를 저장합니다"
+  default_prompt: "$portal-prior-art 실행. 내 담당 의뢰를 접수순으로 조사하고 지정된 결과 파일에 저장해 줘."

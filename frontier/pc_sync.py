@@ -8,9 +8,10 @@ import re
 import sys
 import time
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
-from client import (Client, KEY_ENV, NPL_FIELDS, PortalError, encode, identifier,
+from client import (Client, KEY_ENV, NPL_FIELDS, PortalError, encode, field, identifier,
                     read, require, validate, write)
 
 MAX_ACTIVE = 5
@@ -101,16 +102,39 @@ def check_result(result, source, model, key=None):
     validate({**job, 'citations': citations, 'overallReportMd': result.get('overallReportMd')}, job, source)
 
 
+def check_report(data, source):
+    """Check evidence and dates after the common portal JSON checks."""
+    docs = data['documents']
+    field(data, 'overallReportMd', 120000)
+    require(len(docs) <= 5, '표준 검색 프롬프트의 최대 문헌 수는 5건입니다.')
+    cutoff = date.fromisoformat(source['searchReferenceDate']).isoformat()
+    for doc in docs:
+        field(doc, 'title', 600)
+        field(doc, 'url', 2048)
+        field(doc, 'reportMarkdown', 1000)
+        require(doc.get('relatedClaims'), '관련 청구항 번호를 기재하세요.')
+        published = (doc.get('publicationDate') or '').strip()
+        if doc['kind'] == 'patent':
+            require(re.fullmatch(r'[A-Z]{2}[A-Z0-9]*[0-9][A-Z][0-9]?', doc['number']),
+                    '국가코드, 공개번호, 공보종류 기호를 붙여서 기재하세요.')
+        elif not published:
+            published = field(doc, 'acquiredDate', 10)
+            field(doc, 'dateNote', 2000)
+        # A year or month alone must establish that the entire period precedes the cutoff.
+        require(published and published < cutoff[:len(published)], '검색 기준일 전에 공개된 근거가 필요합니다.')
+
+
 def warn(item, error):
     detail = str(error) if isinstance(error, PortalError) else '파일 또는 응답 형식을 확인하세요.'
     print(f'[{item}] {detail}', file=sys.stderr, flush=True)
 
 
 class Queue:
-    def __init__(self, client, limit=MAX_ACTIVE, *, download_pdf=True):
+    def __init__(self, client, limit=MAX_ACTIVE, *, download_pdf=True, check_reports=False):
         self.client = client
         self.limit = limit
         self.download_pdf = download_pdf
+        self.check_reports = check_reports
         self.pdf_retries = {}
         self.root = client.output
         self.index = self.root / 'queue.json'
@@ -145,13 +169,31 @@ class Queue:
         item['publicationFile'] = PDF_FILE
         return True
 
+    def research_tasks(self, rows):
+        """Provide the two AIs with relative file paths in request order. No credentials or network work."""
+        tasks = {}
+        for row in rows:
+            folder = self.folder(row)
+            for model in row['models']:
+                jobs = tasks.setdefault(model['name'].casefold(), [])
+                if not (model['assigned'] and model.get('state') == 'in_progress' and row['publicationFile'] == PDF_FILE):
+                    continue
+                ready = folder / result_name(model['name'])
+                pending = self.outbox / (row['assignmentId'] + '_' + identifier(model['jobId']) + '.json')
+                if any(p.exists() or p.is_symlink() for p in (ready, ready.with_suffix('.receipt.json'), pending)):
+                    continue
+                jobs.append({'inputFile': row['inputFile'],
+                             'publicationFile': (folder / PDF_FILE).relative_to(self.root).as_posix(),
+                             'resultFile': ready.relative_to(self.root).as_posix()})
+        return tasks
+
     def stage(self, row):
         """Only the exact model filename for an assigned job triggers a submission."""
         aid = assignment_id(row['assignmentId'])
         folder = self.folder(row)
         errors = 0
         for model in row['models']:
-            if not model['assigned']:
+            if not model['assigned'] or model.get('state', 'in_progress') != 'in_progress':
                 continue
             job = identifier(model['jobId'])
             ready = folder / result_name(model['name'])
@@ -168,6 +210,8 @@ class Queue:
                         and model in source['models'], '배정 정보와 입력 자료가 일치하지 않습니다.')
                 data = read(ready)
                 check_result(data, source, model, self.client.key)
+                if self.check_reports:
+                    check_report(data, source)
                 # Freeze the exact body until the server acknowledges it, even on process restart.
                 write(pending, {'body': data, 'applicationNumber': row['applicationNumber'],
                                 'inputFile': row['inputFile'], 'model': model['name']})
@@ -281,7 +325,7 @@ class Queue:
             item['inputFile'] = path.relative_to(self.root).as_posix()
             item['inputDigest'] = hashlib.sha256(data).hexdigest()
         # Only this ordered list is authoritative. Old folders stay available for review.
-        write(self.index, {'items': items})
+        write(self.index, {'items': items, 'research': self.research_tasks(items)})
         return {'active': len(items), 'downloaded': downloaded, 'pdfs': pdfs, 'uploaded': uploaded, 'errors': errors}
 
 
@@ -295,13 +339,14 @@ def main():
     parser.add_argument('--interval', type=int, default=60, help='동기화 주기(초), 기본 60초')
     parser.add_argument('--once', action='store_true', help='한 번 동기화하고 종료')
     parser.add_argument('--no-pdf', action='store_true', help='공개공보 링크만 받고 PDF 자동 다운로드 생략')
+    parser.add_argument('--check-reports', action='store_true', help='AI 조사 지침의 공개일, 원문 근거, 종합 보고서도 검사')
     args = parser.parse_args()
     if not args.url or not args.bureau or args.interval < 10:
         parser.error('--url 포털주소 --bureau 심사국과 10초 이상의 동기화 주기를 지정하세요.')
     key = os.environ.get(KEY_ENV) or getpass.getpass('포털 자동화 API 키: ')
     client = Client(args.url, args.bureau, key, args.out, version='v2')
     with exclusive(client.output):
-        queue = Queue(client, args.limit, download_pdf=not args.no_pdf)
+        queue = Queue(client, args.limit, download_pdf=not args.no_pdf, check_reports=args.check_reports)
         print('진행 목록', queue.index, flush=True)
         while True:
             try:

@@ -1,19 +1,14 @@
-"""Local-only tests of the scheduled skill against the real PC sync file layout."""
+"""Tests for the model-specific worklists, direct JSON results and legacy local runner."""
 import hashlib
-import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import research
 from client import Client, PortalError, encode, read, write
 from pc_sync import Queue
-
-spec = importlib.util.spec_from_file_location(
-    'research', Path(__file__).parent / 'portal-prior-art' / 'scripts' / 'research.py')
-research = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(research)
 
 
 class ResearchTests(unittest.TestCase):
@@ -41,6 +36,58 @@ class ResearchTests(unittest.TestCase):
                            for j, name in enumerate(('ChatGPT', 'Claude'))],
                 'input': {'claimSetId': 'test', 'searchReferenceDate': '2024-01-02', 'maxDocuments': 2,
                           'claims': [{'number': 1, 'text': '청구항 본문'}]}}
+
+    def test_model_worklists_and_independent_direct_results(self):
+        work = read(self.sync.index)['research']
+        self.assertEqual(set(work), {'chatgpt', 'claude'})
+        for name, tasks in work.items():
+            self.assertEqual(tasks, [{'inputFile': '10-2024-0000001/input.json',
+                                      'publicationFile': '10-2024-0000001/publication.pdf',
+                                      'resultFile': '10-2024-0000001/' + name + '.json'}])
+        sync = Queue(self.pc, check_reports=True)
+        write(self.folder / 'chatgpt.tmp', self.report)
+        claude = self.pc.output / work['claude'][0]['resultFile']
+        write(claude, dict(self.report, overallReportMd='Claude 조사'))
+        first = self.item()
+        first['models'][1].update(state='delivered', assigned=False)
+        self.pc.api.side_effect = [{'jobId': '1' * 36, 'assignmentId': '1' * 32, 'deliveryId': 'first'},
+                                   {'items': [first]}]
+        self.assertEqual(sync.sync()['uploaded'], 1)
+        self.assertEqual(self.pc.api.call_args_list[-2].args[1]['overallReportMd'], 'Claude 조사')
+        self.assertTrue(claude.with_suffix('.receipt.json').is_file())
+        self.assertEqual(read(sync.index)['research'], {'chatgpt': work['chatgpt'], 'claude': []})
+        (self.folder / 'chatgpt.tmp').rename(self.output)
+        self.pc.api.side_effect = [{'jobId': '2' * 36, 'assignmentId': '1' * 32, 'deliveryId': 'second'},
+                                   {'items': []}]
+        self.assertEqual(sync.sync()['uploaded'], 1)
+        self.assertEqual(self.pc.api.call_args_list[-2].args[1], self.report)
+        self.assertEqual(read(sync.index)['research'], {})
+
+    def test_skip_unavailable_pdf_pending_files_and_repeated_requests(self):
+        self.pc.api.side_effect = [{'items': [self.item(), self.item(2)]}, b'%PDF-1.4\n%%EOF']
+        self.sync.sync()
+        index = read(self.sync.index)
+        second = 'repeat/' + '2' * 32 + '/10-2024-0000001/'
+        self.assertEqual([r['resultFile'] for r in index['research']['claude']],
+                         ['10-2024-0000001/claude.json', second + 'claude.json'])
+        write(self.sync.outbox / ('1' * 32 + '_' + '2' * 36 + '.json'), {})
+        write(self.folder / 'claude.receipt.json', {})
+        write(self.pc.output / (second + 'claude.json'), self.report)
+        work = self.sync.research_tasks(index['items'])
+        self.assertEqual(work['claude'], [])
+        self.assertEqual([r['resultFile'] for r in work['chatgpt']], [second + 'chatgpt.json'])
+        index['items'][1]['publicationFile'] = None
+        self.assertEqual(self.sync.research_tasks(index['items']), {'chatgpt': [], 'claude': []})
+
+    def test_report_check_blocks_undated_evidence_but_accepts_valid_sibling(self):
+        sync = Queue(self.pc, check_reports=True)
+        write(self.output, dict(self.report, documents=[dict(self.document, publicationDate='2024-01-02')]))
+        write(self.folder / 'claude.json', self.report)
+        with patch('pc_sync.warn') as warn:
+            self.assertEqual(sync.stage(read(sync.index)['items'][0]), 1)
+            self.assertIn('기준일', str(warn.call_args.args[1]))
+        self.assertEqual([p.name for p in sync.outbox.iterdir()], ['1' * 32 + '_' + '1' * 36 + '.json'])
+        self.assertTrue(self.output.exists())
 
     def call(self, command, run='', job='', no_matches=False):
         args = SimpleNamespace(command=command, model='chatgpt', run=run, job=job, no_matches=no_matches)

@@ -15,6 +15,12 @@ assert.equal(promptModule.exports.standardSearchPromptText({}), STANDARD_SEARCH_
 const skillPrompt = new URL('../frontier/portal-prior-art/references/standard-search-prompt.txt', import.meta.url);
 assert.equal(fs.readFileSync(skillPrompt, 'utf8').replaceAll('\r\n', '\n').trimEnd(), STANDARD_SEARCH_PROMPT,
   'Keep the scheduled research skill in sync with the default prompt copied by the legacy workspace.');
+const instructions = fs.readFileSync(new URL('../frontier/portal-prior-art/SKILL.md', import.meta.url), 'utf8')
+  .replaceAll('\r\n', '\n');
+// Both assistants can use this file on its own. The final JSON schema uses the PC fields.
+const methodology = STANDARD_SEARCH_PROMPT.split('\n').slice(0, 9).join('\n\n');
+assert(instructions.includes(methodology), 'The standalone instructions must include the full search procedure.');
+assert(!/pc_sync\.py|research\.py|\/api\/|업로드|다운로드|API 키/.test(instructions));
 assert.equal(STANDARD_SEARCH_PROMPT.split('\n').length, 14);
 assert(STANDARD_SEARCH_PROMPT.startsWith('당신은 한국 특허 심사관을 보조하는 선행기술 조사 전문가입니다.\n첨부된 특허문서 PDF를 직접 분석하고,'));
 assert(STANDARD_SEARCH_PROMPT.includes('문헌은 최대 5건, 중복 없이 반환합니다.'));

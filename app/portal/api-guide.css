@@ -22,6 +22,7 @@
 .pp .pp-api-example button.pp-small { min-height: 40px; font-size: 14px; padding: 6px 12px; border-color: var(--krds-gray-40); }
 .pp .pp-api-example pre { margin: 0; padding: 16px; overflow: auto; background: var(--pp-navy); white-space: pre; }
 .pp .pp-api-example pre:focus-visible { outline-offset: -3px; outline-color: #93c6ff; }
+.pp .pp-research-text pre { max-height: 52vh; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pp .pp-api-example code { color: #f1f6ff; }
 .pp .pp-api .pp-table { border: 1px solid var(--pp-line); border-radius: 12px; }
 .pp .pp-api .pp-table table { table-layout: auto; }
