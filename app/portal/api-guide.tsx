@@ -149,6 +149,15 @@ export async function downloadPcKit(bureau: string, getKey: () => Promise<string
   return writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
 
+async function downloadClientUpdate() {
+  const target = await chooseSaveFile('PriorArtPortal-PC-update.zip', 'application/zip', 'zip');
+  if (!target) return;
+  const [{ default: JSZip }, client] = await Promise.all([import('jszip'), import('../../frontier/client.py?raw')]);
+  const zip = new JSZip();
+  zip.file('client.py', client.default);
+  await writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
+}
+
 function taskFor(model: 'chatgpt' | 'claude') {
   return '현재 작업 폴더의 RESEARCH.md를 읽고 queue.json의 research.' + model +
     ' 목록만 접수순으로 조사해 줘. 두 파일 중 하나라도 없거나 목록이 비어 있으면 종료해. ' +
@@ -231,6 +240,7 @@ function PcSync({ children }: { children: ReactNode }) {
 }
 
 export function ApiGuide({ bureau, children }: { bureau: string; children: ReactNode }) {
+  const { run, busy } = usePortal();
   const [reference, setReference] = useState(false);
   // Accounts is only mounted after the browser receives a valid signed-in identity.
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
@@ -281,7 +291,13 @@ $list | ConvertTo-Json -Depth 6`;
         <ul>
           <li><b>400</b> 심사국, 필수 헤더, JSON 형식과 문헌 정보를 확인하세요.</li>
           <li><b>401</b> 인증 헤더의 Bearer 뒤 공백, 키 발급 심사국과 폐기 여부를 확인하세요.</li>
-          <li><b>403</b> 지원 경로와 조사 권한을 확인하세요. 청구항과 공개공보는 현재 맡은 작업만 받을 수 있습니다.</li>
+          <li><b>403</b> 포털에서 거부했다면 키를 발급한 심사국과 조사 권한을 확인하세요.
+            구버전에서 “담당 권한을 확인하세요”가 뜨면 먼저 동기화를 멈추고 아래 ZIP의 <code>client.py</code>만
+            기존 파일과 교체한 뒤 <code>start.cmd</code>를 다시 실행하세요. 기존 키와 작업 폴더는 유지됩니다.
+            <div><button type="button" className="pp-small" disabled={busy} onClick={() => run(downloadClientUpdate)}>
+              <AppIcon name="document-download" size={17} />client.py 업데이트 받기 (ZIP)
+            </button></div>
+          </li>
           <li><b>409</b> 작업 상세에서 담당 여부와 버전을 확인하세요. 같은 재전송 키로 다른 본문을 보내도 충돌합니다.</li>
           <li><b>413</b> 요청 본문을 1,750,000바이트 이하로 줄이세요.</li>
         </ul>

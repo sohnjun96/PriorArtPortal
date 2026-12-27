@@ -18,6 +18,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 KEY_ENV = 'PRIOR_ART_API_KEY'
+USER_AGENT = 'PriorArtPortal-PC/2.0'
 SAMPLE = '샘플'
 NPL_FIELDS = ('authors', 'publication', 'publicationPlace', 'publisher', 'volume', 'issue',
               'pages', 'acquiredDate', 'dateNote')
@@ -65,6 +66,28 @@ class NoRedirect(HTTPRedirectHandler):
         raise PortalError('주소가 변경된 요청을 중단했습니다. 포털 기본 주소를 확인하세요.')
 
 
+def forbidden_hint(error):
+    """Distinguish portal authorization failures from upstream blocks without printing response text."""
+    try:
+        raw = error.read(8192)
+    except (HTTPException, OSError):
+        raw = b''
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict):
+        data = {}
+    if data.get('code') == 'FORBIDDEN':
+        return '포털에서 요청을 거부했습니다. 키를 발급한 심사국과 담당 권한을 확인하세요.'
+    if (data.get('cloudflare_error') is True and str(data.get('error_code')) == '1010'
+            or error.headers.get('CF-Ray') and b'error code: 1010' in raw.lower()):
+        return 'Cloudflare 오류 1010으로 PC 프로그램의 요청이 차단됐습니다. client.py 버전을 확인하세요.'
+    if data.get('cloudflare_error') is True or error.headers.get('cf-mitigated') == 'challenge':
+        return 'Cloudflare에서 요청을 차단했습니다. 포털 관리자에게 문의하세요.'
+    return '요청이 거부됐습니다. 네트워크 접근 정책과 포털 권한을 확인하세요.'
+
+
 class Client:
     def __init__(self, origin, bureau, key, output, *, version='v1'):
         u = urlsplit(origin)
@@ -87,7 +110,9 @@ class Client:
 
     def api(self, path, body=None, *, pdf=False, query=None, replay=None, max_bytes=3_000_000, retry=True):
         url = self.api_url(path, query)
-        headers = {'Authorization': 'Bearer ' + self.key, 'Accept': 'application/pdf' if pdf else 'application/json'}
+        # Cloudflare Pages can reject the default Python-urllib identity before the portal sees the request.
+        headers = {'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.key,
+                   'Accept': 'application/pdf' if pdf else 'application/json'}
         if body is not None:
             headers.update({'Content-Type': 'application/json', 'Idempotency-Key': replay or str(uuid.uuid4())})
         req = Request(url, data=encode(body) if body is not None else None, headers=headers)
@@ -105,11 +130,13 @@ class Client:
                         return data
                     return json.loads(data)
             except HTTPError as exc:
-                exc.close()
-                if exc.code not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
-                    hint = {401: '키와 심사국을 확인하세요.', 403: '담당 권한을 확인하세요.',
-                            409: '작업 배정과 납품 상태를 확인하세요.', 400: '요청 형식을 확인하세요.'}
-                    raise PortalError(f'HTTP {exc.code} ' + hint.get(exc.code, '포털 요청이 거절되었습니다.'), exc.code) from None
+                with exc:
+                    if exc.code == 403:
+                        raise PortalError('HTTP 403 ' + forbidden_hint(exc), 403) from None
+                    if exc.code not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
+                        hint = {401: '키와 심사국을 확인하세요.', 409: '작업 배정과 납품 상태를 확인하세요.',
+                                400: '요청 형식을 확인하세요.'}
+                        raise PortalError(f'HTTP {exc.code} ' + hint.get(exc.code, '포털 요청이 거절되었습니다.'), exc.code) from None
             except (URLError, HTTPException, OSError):
                 if attempt == attempts - 1:
                     raise PortalError('포털 연결을 확인하세요. 납품은 같은 파일로 재시도할 수 있습니다.') from None

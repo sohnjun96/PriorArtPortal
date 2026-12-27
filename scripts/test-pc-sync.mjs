@@ -267,8 +267,9 @@ try {
   await pcs[0](upload(mixed,1),{documents:[]},409);
   await pcs[1](upload(resumed,1),{documents:[]},201);
   assert.deepEqual((await pcs[0](sync,{})).items,[]);
-  await pythonClient((await issue()).key,[await submit(16),await submit(17)],true);
-  console.log('Passed packaged PC sync with a fixed work folder, saved settings and no interactive input.');
+  const adminKey = await admin('/v1/me/api-keys',{},201);
+  await pythonClient(adminKey.key,[await submit(16),await submit(17)],true);
+  console.log('Passed packaged PC sync, PDF download and delivery with an administrator-issued key.');
   console.log('Passed Python download, restart, all three JSON examples, refill, simultaneous PCs and partial reassignment.');
   console.log('Passed FIFO request assignment, concurrent limits, PC isolation, frozen inputs, partial deliveries, replay, refill, recall and revocation.');
 } finally {

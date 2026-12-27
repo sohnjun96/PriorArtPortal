@@ -1,10 +1,12 @@
 import io
+import json
 import os
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from client import Client, KEY_ENV, NoRedirect, PortalError, SAMPLE, read, run_plugin, write
@@ -77,6 +79,37 @@ class ClientTest(unittest.TestCase):
                 self.assertEqual(result, {'jobId': self.job, 'state': state})
                 self.assertEqual(send.call_args.args[1]['leaseId'], self.lease)
 
+    def test_pc_client_identifies_itself_on_all_portal_requests(self):
+        client = Client('http://localhost:8790', SAMPLE, self.key, self.folder, version='v2')
+        pdf = io.BytesIO(b'%PDF-1.4')
+        pdf.headers = {}
+        with patch.object(client.http, 'open', side_effect=[io.BytesIO(b'{}'), pdf, io.BytesIO(b'{}')]) as send:
+            client.api('/assignments/sync', {'limit': 0})
+            client.api('/assignments/sample/publication', pdf=True)
+            client.api('/assignments/sample/jobs/sample/deliveries', {'documents': []})
+        for call in send.call_args_list:
+            request = call.args[0]
+            self.assertRegex(request.get_header('User-agent'), r'^PriorArtPortal-PC/\d+\.\d+$')
+            self.assertEqual(request.get_header('Authorization'), 'Bearer ' + self.key)
+            self.assertEqual(parse_qs(urlsplit(request.full_url).query)['bureau'], [SAMPLE])
+
+    def test_forbidden_distinguishes_edge_and_portal_without_echoing_responses(self):
+        cases = [
+            (json.dumps({'cloudflare_error': True, 'error_code': 1010, 'detail': self.key}).encode(), 'Cloudflare 오류 1010'),
+            (b'error code: 1010', 'Cloudflare 오류 1010'),
+            (json.dumps({'code': 'FORBIDDEN', 'error': self.key}).encode(), '담당 권한'),
+            (b'<html>' + self.key.encode() + b'</html>', '네트워크 접근 정책'),
+        ]
+        for payload, hint in cases:
+            with self.subTest(hint=hint):
+                error = HTTPError(self.pc.api_url('/jobs'), 403, 'Forbidden', {'CF-Ray': 'sample'}, io.BytesIO(payload))
+                with patch.object(self.pc.http, 'open', side_effect=error) as send, self.assertRaises(PortalError) as caught:
+                    self.pc.api('/jobs')
+                self.assertEqual(caught.exception.status, 403)
+                self.assertIn(hint, str(caught.exception))
+                self.assertNotIn(self.key, str(caught.exception))
+                send.assert_called_once()
+
     def test_retry(self):
         with patch.object(self.pc.http, 'open', side_effect=[TimeoutError(), io.BytesIO(b'{}'), io.BytesIO(b'{}')]) as send, patch('client.time.sleep'):
             self.pc.submit(self.job)
@@ -86,6 +119,7 @@ class ClientTest(unittest.TestCase):
                 req = call.args[0]
                 self.assertEqual(parse_qs(urlsplit(req.full_url).query)['bureau'], [SAMPLE])
                 self.assertEqual(req.get_header('Authorization'), 'Bearer ' + self.key)
+                self.assertTrue(req.get_header('User-agent').startswith('PriorArtPortal-PC/'))
                 self.assertNotIn(self.key, req.full_url)
                 tokens.add(req.get_header('Idempotency-key'))
             self.assertEqual(len(tokens), 1)
