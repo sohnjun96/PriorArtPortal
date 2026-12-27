@@ -81,6 +81,15 @@
 .pp .pp-util-ref td div + div { margin-top: 4px; }
 .pp .pp-util-ref td span { display: block; color: var(--pp-muted); }
 .pp .pp-util-ref strong { color: var(--pp-good); }
+.pp .pp-match-summary { text-align: left; padding: 2px 0 8px; font-weight: 600; color: var(--pp-good); }
+.pp .pp-match-summary span + span { margin-left: 14px; color: var(--pp-error); }
+.pp .pp-util-matches { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
+.pp .pp-util-matches > b {
+  min-width: 52px; padding: 2px 6px; border-radius: 5px; text-align: center; font-size: 13px;
+  white-space: nowrap; color: var(--pp-good); background: var(--pp-good-bg);
+}
+.pp .pp-util-matches > b[data-matched=false] { color: var(--pp-error); background: var(--pp-error-bg); }
+.pp .pp-util-matches > div { flex: 1 1 90px; min-width: 0; }
 @container (max-width: 530px) {
   .pp .pp-util-comparison :is(th,td) { padding: 7px 4px; font-size: 13px; }
   .pp .pp-util-comparison tr > :nth-child(2) { width: 72px; }

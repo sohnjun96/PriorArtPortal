@@ -9,31 +9,34 @@ type Choice = Pick<ManualDecision,'grade'|'basis'|'citationIds'>;
 function Document({doc}:{doc:ManualReference}) {
   return <span className="pp-manual-doc">
     <b>{doc.documentNumber || doc.title}</b>
-    {doc.documentNumber && doc.title && <span>{doc.title}</span>}
+    {doc.documentNumber && doc.title && doc.title !== doc.documentNumber && <span>{doc.title}</span>}
     <small>{doc.sources.map(s=>modelText(s.model)+' '+s.rank+'위').join(' · ')}</small>
   </span>;
 }
 
-function Selections({data}:{data:ManualState}) {
+function Selections({data,model}:{data:ManualState;model?:string}) {
   const docs = new Map(data.documents.map(doc=>[doc.citationId,doc]));
   return <ol className="pp-manual-list">
     {data.decision?.citationIds.map((key,i)=>{
       const doc = docs.get(key);
-      return doc && <li key={key}>
+      if (!doc) return null;
+      const sources = model ? doc.sources.filter(s=>s.model===model) : doc.sources;
+      if (!sources.length) return null;
+      return <li key={key}>
         <span className="pp-manual-order">{i===0 ? '1 · 주인용발명' : i+1}</span>
-        <Document doc={doc} />
+        <Document doc={{...doc,sources}} />
       </li>;
     })}
   </ol>;
 }
 
-export function ManualEvidence({bureau,path}:Source) {
+export function ManualEvidence({bureau,path,model}:Source & {model?:string}) {
   const {revision} = usePortal();
   const {data,error} = useData<ManualState>(bureau,path,revision);
   if (error) return <p role="alert">{problem(error)}</p>;
   if (!data) return <p role="status">인용발명 불러오는 중</p>;
   if (data.decision?.grade!=='partial') return <p>직권 판정이 변경되었습니다. 통계를 새로고침해 주세요.</p>;
-  return <Selections data={data} />;
+  return <Selections data={data} model={model} />;
 }
 
 function Editor({data,busy,cancel,save}:{

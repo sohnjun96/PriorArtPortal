@@ -422,6 +422,11 @@
 }
 .pp .pp-usage-evidence :is(.pp-util-notice,.pp-util-comparison) { margin: 0; }
 .pp .pp-usage-evidence .pp-util-notice > small { display: none; }
+.pp .pp-usage-manual .pp-manual-list { margin: 6px 0 12px; }
+.pp .pp-usage-manual .pp-manual-list > li { padding: 6px 10px; background: white; }
+.pp .pp-usage-manual .pp-manual-doc { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
+.pp .pp-usage-manual > p { font-size: 14px; }
+.pp .pp-usage-manual .pp-match-summary { padding-top: 6px; }
 .pp .pp-stat-dialog-body .pp-pager { margin: 12px 0; }
 .pp .pp-stat-total[data-score=true] { color: #7053c3; }
 .pp .pp-stat .pp-quality-details { padding-top: 0; }

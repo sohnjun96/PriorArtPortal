@@ -10,15 +10,16 @@ const grades = ['full','partial','none','unresolved'] as const;
 type Grade = typeof grades[number];
 type Selection = {model:string; reason:Grade|'basis'; total:number};
 
-function UsageCaseTable({ items, expanded, toggle }: {
-  items: NoticeCases['items']; expanded?: string; toggle: (id: string) => void;
+function UsageCaseTable({ items, model, expanded, toggle }: {
+  items: NoticeCases['items']; model?: string; expanded?: string; toggle: (id: string) => void;
 }) {
   return <table aria-label="의뢰별 활용 판정">
     <thead><tr>
       {['출원번호', '의뢰일', '판정 유형', '발송일 · 문서명'].map(label => <th key={label} scope="col">{label}</th>)}
     </tr></thead>
     <tbody>{items.map((item, i) => {
-      const id = item.category === 'fullMatch' ? item.requestId : null;
+      const partial = item.category === 'partial';
+      const id = partial || item.category === 'fullMatch' ? item.requestId : null;
       const open = !!id && expanded === id;
       return <Fragment key={id ?? i}>
         <tr>
@@ -33,7 +34,8 @@ function UsageCaseTable({ items, expanded, toggle }: {
           </div></td>
         </tr>
         {open && <tr><td colSpan={4} className="pp-usage-evidence">
-          <NoticeEvidence item={{ requestId: id, bureau: item.bureau, demo: item.demo }} />
+          <NoticeEvidence item={{ requestId: id, bureau: item.bureau, demo: item.demo, manual: partial ? item.manual : undefined }}
+            partial={partial} model={model} />
         </td></tr>}
       </Fragment>;
     })}</tbody>
@@ -124,7 +126,8 @@ export function NoticeCaseList({reason,model,total,filter,inspect=false}:{
       <button type="button" onClick={()=>setRetry(retry+1)}>다시 시도</button>
     </div> : !result ? <div className="pp-wait" role="status">불러오는 중</div> : <>
       {!result.items.length ? <p>현재 조건에 해당하는 건이 없습니다.</p>
-        : !inspect ? <UsageCaseTable items={result.items} expanded={evidence} toggle={toggleEvidence} />
+        : !inspect ? <UsageCaseTable items={result.items} model={model || params.get('model') || undefined}
+            expanded={evidence} toggle={toggleEvidence} />
         : <ul>{result.items.map(inspectionRow)}</ul>}
       <Pager label={noticeLabels[reason]} page={page} pages={detailPages(total,result)} onChange={changePage} />
     </>}

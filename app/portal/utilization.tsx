@@ -38,42 +38,73 @@ function Novelty({hit,grade}:{hit:boolean | null; grade:Grade}) {
   </span>;
 }
 
-function Notice({notice}:{notice:Assessment['notices'][number]}) {
+type AssessedNotice = Assessment['notices'][number];
+
+function MatchSummary({ findings }: Pick<AssessedNotice, 'findings'>) {
+  // A repeated citation or a hit from several models still counts as one document.
+  const keys = new Set(findings.map(ref => ref.key || ref.name));
+  const matched = new Set(findings.filter(ref => ref.matches.length).map(ref => ref.key || ref.name));
+  return <div className="pp-match-summary">
+    <span>일치 {matched.size}건</span>
+    <span>불일치 {keys.size - matched.size}건</span>
+  </div>;
+}
+
+function Notice({ notice, model, partial = false }: { notice: AssessedNotice; model?: string; partial?: boolean }) {
+  const findings = model ? notice.findings.map(ref => ({
+    ...ref, matches: ref.matches.filter(match => match.model === model),
+  })) : notice.findings;
   return <div className="pp-util-notice">
     <small>발송번호 {notice.event.sendNumber} · {notice.source==='pdf' && '통지서 PDF · '}{methods[notice.method]}
       {notice.kind==='cited' && notice.inventiveStep!=null && (notice.inventiveStep ? ' · 진보성 통지' : ' · 진보성 미통지')}
     </small>
-    {notice.findings.length > 0 && <table className="pp-util-comparison" aria-label="인용문헌 대조">
+    {partial && <MatchSummary findings={findings} />}
+    {findings.length > 0 && <table className="pp-util-comparison" aria-label="인용문헌 대조">
       <thead><tr>
         <th scope="col">통지서 인용문헌</th>
         <th scope="col">신규성 부정</th>
         <th scope="col">AI 납품 문헌 대조</th>
       </tr></thead>
-      <tbody>{notice.findings.map((ref,i) => <tr key={i} className="pp-util-ref">
+      <tbody>{findings.map((ref,i) => <tr key={i} className="pp-util-ref">
         <th scope="row"><div>
           <b>{ref.label || '인용문헌 ' + (i+1)}</b>
           <span>{ref.name}</span>
         </div></th>
         <td>{ref.novelty == null ? '미확인' : ref.novelty ? '해당' : '비해당'}</td>
-        <td>{ref.matches.length ? ref.matches.map(m => <div key={m.model + '/' + m.rank}>
-          <strong>{modelText(m.model)} {m.rank}위 일치</strong>
-          {m.name !== ref.name && <span>{m.name}</span>}
-        </div>) : '일치 없음'}</td>
+        <td><div className="pp-util-matches">
+          {partial && <b data-matched={ref.matches.length > 0}>{ref.matches.length ? '일치' : '불일치'}</b>}
+          {ref.matches.length ? <div>{ref.matches.map(m => <div key={m.model + '/' + m.rank}>
+            <strong>{modelText(m.model)} {m.rank}위{!partial && ' 일치'}</strong>
+            {m.name !== ref.name && <span>{m.name}</span>}
+          </div>)}</div> : !partial && '일치 없음'}
+        </div></td>
       </tr>)}</tbody>
     </table>}
   </div>;
 }
 
-export function NoticeEvidence({ item }: { item: Item & {manual?:number} }) {
+export function NoticeEvidence({ item, model, partial = false }: {
+  item: Item & {manual?:number}; model?: string; partial?: boolean;
+}) {
   const { bureau, revision } = usePortal();
   const scope = item.demo ? bureau : item.bureau;
-  const { data, error } = useData<ResponseData>(scope,item.manual ? '' : endpoint(item)+'?mode=after',revision);
-  if (item.manual) return <ManualEvidence bureau={scope} path={endpoint(item)+'/manual'} />;
-  if (error) return <p role="alert">{problem(error)}</p>;
-  if (!data) return <p role="status">판정 근거 불러오는 중</p>;
-  const first = data.assessment?.notices[0];
-  if (!first || data.stale) return <p>판정 자료가 변경되었습니다. 통계를 새로고침해 주세요.</p>;
-  return <Notice notice={first} />;
+  const path = endpoint(item);
+  const { data, error } = useData<ResponseData>(scope, item.manual && !partial ? '' : path+'?mode=after', revision);
+  const selected = item.manual ? <ManualEvidence bureau={scope} path={path+'/manual'} model={model} /> : null;
+  if (selected && !partial) return selected;
+  const first = data?.assessment?.notices[0];
+  const comparison = error ? <p role="alert">{problem(error)}</p>
+    : !data ? <p role="status">인용문헌 대조 결과를 불러오는 중</p>
+    : data.stale ? <p>납품본이 변경되어 기존 대조 결과를 표시할 수 없습니다.</p>
+    : !first?.findings.length ? <p>첫 통지서의 인용문헌 정보가 없어 대조할 수 없습니다.</p>
+    : <Notice notice={first} model={model} partial={partial} />;
+  if (!selected) return comparison;
+  return <div className="pp-usage-manual">
+    <b>직권 판정에서 선택한 문헌</b>
+    {selected}
+    <b>첫 통지서 자동 대조</b>
+    {comparison}
+  </div>;
 }
 
 function Outcome({data}:{data:Assessment}) {
