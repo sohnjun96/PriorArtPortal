@@ -1,4 +1,6 @@
 .pp {
+  /* KRDS adds a blue shadow to every focused element, including mouse clicks. */
+  --krds-box-shadow-outline: none;
   --krds-primary-5: #f1f6ff;
   --krds-primary-10: #e8f0ff;
   --krds-primary-20: #c9dcff;
@@ -95,8 +97,14 @@
 .pp button.pp-small, .pp .pp-upload { font-size: 15px; padding: 7px 13px; min-height: 40px; }
 .pp button.pp-danger { color: #aa2c2c; border-color: #e5bcbc; }
 .pp button.pp-danger:hover:not(:disabled) { background: #fff3f3; border-color: #be4848; color: #982424; }
+.pp :focus:not(:focus-visible) { outline: none; }
 .pp :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible,
-.pp .pp-upload:focus-within { outline: 3px solid var(--pp-blue); outline-offset: 2px; }
+.pp .pp-upload:has(:focus-visible) { outline: 3px solid var(--pp-blue); outline-offset: 2px; }
+/* Text fields match :focus-visible even when clicked. Keep the indicator inside the field. */
+.pp :is(input:not([type=checkbox],[type=radio],[type=file]),textarea):focus-visible {
+  outline: 2px solid var(--pp-muted); outline-offset: -2px;
+}
+.pp :is(input,textarea)[aria-invalid=true]:focus-visible { outline-color: var(--pp-error); }
 .pp .pp-eyebrow { display: inline-block; color: var(--pp-blue); font-size: 15px; font-weight: 700; letter-spacing: .015em; }
 .pp .pp-stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .pp .pp-sample { width: fit-content; font-size: 15px; gap: 8px; color: var(--krds-primary-70); margin-bottom: 16px; flex-wrap: nowrap; }
@@ -178,7 +186,6 @@
 .pp button:enabled:active { filter: brightness(.94); }
 .pp .pp-inner:focus { outline: none; }
 .pp .pp-inner :focus-visible { scroll-margin-block: 20px 84px; }
-.pp :is(input,select,textarea):focus-visible { box-shadow: 0 0 0 5px #2558e61a; }
 .pp :is(input,textarea)[aria-invalid=true] { border-color: var(--pp-error); }
 .pp :is(.pp-stat-panel,.pp-record-table,.pp-requests,.pp-reader-references,.pp-admin-panel) { box-shadow: var(--pp-panel-shadow); }
 .pp :is(input,select,textarea):enabled:hover { border-color: #9bb4df; }

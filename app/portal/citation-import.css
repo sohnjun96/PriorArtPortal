@@ -52,7 +52,6 @@
 .pp .pp-delivery .pp-import .pp-close-import { padding: 6px; min-width: 40px; border: 0; }
 .pp .pp-delivery .pp-report-editor button.pp-small { min-width: 78px; }
 .pp .pp-delivery .pp-report-editor button.pp-small:enabled { color: var(--pp-blue); border-color: var(--krds-primary-20); }
-.pp .pp-report-editor .pp-upload:focus-within { outline: 3px solid var(--pp-blue); outline-offset: 2px; }
 .pp .pp-report-editor .pp-upload:has(:disabled) { pointer-events: none; opacity: .7; }
 .pp .pp-delivery .pp-reader-paper textarea {
   display: block; padding: 15px 16px; border-color: var(--pp-field); border-radius: 10px;
