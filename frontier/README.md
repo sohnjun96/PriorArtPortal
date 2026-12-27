@@ -2,11 +2,13 @@
 
 담당 심사국의 의뢰를 접수순으로 최대 5건씩 받고 완료된 모델의 결과를 자동 납품하려면 [PC 동기화 안내](PC_SYNC.md)를 참고하세요. 포털의 **API 키** 화면에서 프로그램 ZIP과 실행 명령을 받을 수 있습니다. 직접 연동하는 경우 [PC API v2 명세](../docs/PORTAL_PC_V2.openapi.yaml)를 참고하세요.
 
-PC 동기화 도구는 포털을 통해 공개공보를 `출원번호/publication.pdf`로 자동 저장합니다. `--no-pdf`를 붙이면 공보 링크만 받습니다. KIPRIS 키는 포털 서버에서만 사용합니다.
+PC 동기화 도구는 포털을 통해 공개공보를 `출원번호/publication.pdf`로 자동 저장합니다. `-NoPdf`를 붙이면 공보 링크만 받습니다. KIPRIS 키는 포털 서버에서만 사용합니다.
 
-ChatGPT와 Claude에서 [공통 조사 지침](portal-prior-art/SKILL.md)을 사용합니다. [예약 방법](PC_SYNC.md#3-chatgpt-또는-claude에서-조사-예약하기)에 따라 앱마다 예약을 하나씩 등록하세요. 의뢰가 여러 건이면 각 앱에서 건마다 별도 서브 에이전트가 조사합니다. Python 동기화 프로그램이 의뢰와 PDF를 받고 `queue.json`에 모델별 작업 목록을 작성한 뒤 완성된 JSON을 자동 납품합니다.
+ChatGPT와 Claude에서 [공통 조사 지침](portal-prior-art/SKILL.md)을 사용합니다. [예약 방법](PC_SYNC.md#3-chatgpt-또는-claude에서-조사-예약하기)에 따라 앱마다 예약을 하나씩 등록하세요. 의뢰가 여러 건이면 각 앱에서 건마다 별도 서브 에이전트가 조사합니다. Windows PowerShell 5.1 동기화 프로그램이 의뢰와 PDF를 받고 `queue.json`에 모델별 작업 목록을 작성한 뒤 완성된 JSON을 자동 납품합니다.
 
-## 개별 작업 도구
+포털 ZIP은 `start.cmd`로 실행하며 `logs/sync-YYYY-MM-DD.log`에 날짜별로 기록합니다. Python 설치가 필요 없습니다.
+
+## 개발자용 개별 작업 도구 (기존 Python CLI)
 
 Python 3.10 이상에서 표준 라이브러리만 사용합니다. 아래 PowerShell 명령은 저장소 루트에서 실행합니다.
 

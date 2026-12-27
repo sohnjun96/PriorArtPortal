@@ -49,18 +49,22 @@ function client(key) {
   };
 }
 
-async function pythonClient(key, requests, packaged=false) {
+async function pcClient(key, requests, packaged=false) {
   const {origin, hostname} = await sandbox.ready;
   assert.equal(hostname,'127.0.0.1');
   const out = await mkdtemp(join(tmpdir(),'portal-pc-'));
   const kit = join(out,'조사 프로그램');
   const json = async path => JSON.parse(await readFile(path,'utf8'));
-  const cycle = async (limit=1, skipPdf=false) => {
-    const args = packaged ? [join(kit,'pc_sync.py'),'--pc']
-      : ['frontier/pc_sync.py','--url',origin,'--bureau',bureau,'--out',out];
-    const {stdout} = await promisify(execFile)('python',['-B','-X','utf8',...args,
-      '--once','--limit',String(limit),...(skipPdf ? ['--no-pdf'] : [])],
-    {env:{...process.env,PRIOR_ART_API_KEY:packaged?'ignored':key,NO_PROXY:hostname}});
+  const cycle = async (limit=1, skipPdf=false, checkReports=false) => {
+    const windows = process.platform === 'win32';
+    const command = packaged ? (windows ? 'powershell.exe' : 'pwsh') : 'python';
+    const args = packaged
+      ? ['-NoProfile','-NonInteractive','-File',join(kit,'pc_sync.ps1'),'-Once','-Limit',String(limit),
+        ...(skipPdf ? ['-NoPdf'] : []),...(checkReports ? ['-CheckReports'] : [])]
+      : ['-B','-X','utf8','frontier/pc_sync.py','--url',origin,'--bureau',bureau,'--out',out,
+        '--once','--limit',String(limit),...(skipPdf ? ['--no-pdf'] : [])];
+    const {stdout} = await promisify(execFile)(command,args,
+      {env:{...process.env,PRIOR_ART_API_KEY:packaged?'ignored':key,NO_PROXY:hostname},windowsHide:true});
     assert(!stdout.includes(key));
     const root = packaged ? join(kit,'work') : join(out,(await readdir(out))[0]);
     const page = await json(join(root,'queue.json'));
@@ -71,7 +75,7 @@ async function pythonClient(key, requests, packaged=false) {
   try {
     if (packaged) {
       await mkdir(join(kit,'work'),{recursive:true});
-      for (const file of ['pc_sync.py','client.py']) await copyFile('frontier/'+file,join(kit,file));
+      for (const file of ['pc_sync.ps1','start.cmd']) await copyFile('frontier/'+file,join(kit,file));
       await copyFile('frontier/portal-prior-art/SKILL.md',join(kit,'work','RESEARCH.md'));
       await writeFile(join(kit,'pc-settings.json'),JSON.stringify({url:origin,bureau,apiKey:key}));
     }
@@ -117,7 +121,7 @@ async function pythonClient(key, requests, packaged=false) {
     assert.equal(await readFile(live,'utf8'),'in progress');
     await copyFile('frontier/examples/upload.json',stale);
     await rename(stale,join(folder,first.resultFile));
-    const partial = await cycle();
+    const partial = await cycle(1,false,packaged);
     assert.equal(partial.pdfs,0);
     assert.equal(partial.items[0].assignmentId,item.assignmentId);
     assert.deepEqual(partial.items[0].models.map(m=>m.assigned),[false,true]);
@@ -145,6 +149,20 @@ async function pythonClient(key, requests, packaged=false) {
     assert.deepEqual(minimal.items[0].models.map(m=>m.assigned),[false,true]);
     assert.equal((await json(join(nextFolder,'chatgpt.receipt.json'))).jobId,model.jobId);
     assert.deepEqual(await readdir(join(root,'outbox')),[]);
+    if (packaged) {
+      const logs = join(kit,'logs');
+      const names = await readdir(logs);
+      assert(names.length && names.every(n => /^sync-\d{4}-\d\d-\d\d\.log$/.test(n)));
+      const log = (await Promise.all(names.map(n=>readFile(join(logs,n),'utf8')))).join('\n');
+      for (const event of ['의뢰 수신','공개공보 저장','전송 대기','납품 완료','임시 파일 정리','완료 폴더 이동','동기화']) {
+        assert(log.includes('['+event+']'),event);
+      }
+      assert(!log.includes('[ERROR]'));
+      const example = await json('frontier/examples/upload.json');
+      for (const value of [key,item.applicationNumber,input.claims[0].text,example.overallReportMd]) {
+        assert(value && !log.includes(value));
+      }
+    }
   } finally {
     assert.equal(dirname(resolve(out)),resolve(tmpdir()));
     await rm(out,{recursive:true,force:true});
@@ -287,7 +305,7 @@ try {
   await front('/v1/me/api-keys/'+second.id,{},200,'DELETE');
   await b(sync,{},401);
   await b(next.items[0].publicationUrl,undefined,401);
-  await pythonClient((await issue()).key,requests.slice(11));
+  await pcClient((await issue()).key,requests.slice(11));
   console.log('Passed scoped publication links, active assignment checks, PDF opt-out, download and reuse.');
   const remaining = [await submit(14),await submit(15)];
   const pcs = [client((await issue()).key),client((await issue()).key)];
@@ -307,8 +325,8 @@ try {
   await pcs[1](upload(resumed,1),{documents:[]},201);
   assert.deepEqual((await pcs[0](sync,{})).items,[]);
   const adminKey = await admin('/v1/me/api-keys',{},201);
-  await pythonClient(adminKey.key,[await submit(16),await submit(17)],true);
-  console.log('Passed packaged PC sync, PDF download and delivery with an administrator-issued key.');
+  await pcClient(adminKey.key,[await submit(16),await submit(17)],true);
+  console.log('Passed PowerShell sync, PDF download, delivery, archiving and daily logs with an administrator-issued key.');
   console.log('Passed Python download, restart, all three JSON examples, refill, simultaneous PCs and partial reassignment.');
   console.log('Passed FIFO request assignment, concurrent limits, PC isolation, frozen inputs, partial deliveries, replay, refill, recall and revocation.');
 } finally {

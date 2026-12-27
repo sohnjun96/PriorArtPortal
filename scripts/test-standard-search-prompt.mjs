@@ -22,7 +22,7 @@ const { SEARCH_PROCEDURE, MANUAL_SEARCH_INSTRUCTIONS } = promptModule.exports;
 assert(STANDARD_SEARCH_PROMPT.startsWith(MANUAL_SEARCH_INSTRUCTIONS));
 assert(MANUAL_SEARCH_INSTRUCTIONS.includes(SEARCH_PROCEDURE));
 assert(instructions.includes(SEARCH_PROCEDURE), 'Both assistants must use the same search and comparison procedure as the site.');
-assert(!/pc_sync\.py|research\.py|\/api\/|업로드|다운로드|API 키/.test(instructions));
+assert(!/pc_sync\.(?:py|ps1)|research\.py|\/api\/|업로드|다운로드|API 키/.test(instructions));
 assert(!/overallReportMd|relatedClaims/.test(STANDARD_SEARCH_PROMPT), 'The manual evaluation importer accepts only the legacy document fields.');
 const example = JSON.parse(instructions.match(/```json\n([\s\S]*?)\n```/)[1]);
 assert.deepEqual(Object.keys(example), ['documents', 'overallReportMd']);

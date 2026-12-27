@@ -134,19 +134,24 @@ async function downloadInstructions() {
   if (target) await writeChosenFile(target, new Blob([instructions], { type: 'text/markdown;charset=utf-8' }));
 }
 
-export async function downloadPcKit(bureau: string, getKey: () => Promise<string>) {
-  // Ask for a destination first. Cancelling the picker must not use up an API key.
-  const target = await chooseSaveFile('PriorArtPortal-PC.zip', 'application/zip', 'zip');
-  if (!target) return null;
-  const [{ default: JSZip }, client, sync, guide, launcher] = await Promise.all([
-    import('jszip'), import('../../frontier/client.py?raw'), import('../../frontier/pc_sync.py?raw'),
+async function programZip() {
+  const [{ default: JSZip }, sync, guide, launcher] = await Promise.all([
+    import('jszip'), import('../../frontier/pc_sync.ps1?raw'),
     import('../../frontier/PC_SYNC.md?raw'), import('../../frontier/start.cmd?raw'),
   ]);
   const zip = new JSZip();
   zip.file('start.cmd', launcher.default.replace(/\r?\n/g, '\r\n'));
-  zip.file('client.py', client.default);
-  zip.file('pc_sync.py', sync.default);
+  // Windows PowerShell 5.1 needs a BOM to recognize Korean strings in UTF-8 scripts.
+  zip.file('pc_sync.ps1', '\uFEFF' + sync.default.replace(/^\uFEFF/, '').replace(/\r?\n/g, '\r\n'));
   zip.file('PC_SYNC.md', guide.default);
+  return zip;
+}
+
+export async function downloadPcKit(bureau: string, getKey: () => Promise<string>) {
+  // Cancelling the picker must not use up an API key.
+  const target = await chooseSaveFile('PriorArtPortal-PC.zip', 'application/zip', 'zip');
+  if (!target) return null;
+  const zip = await programZip();
   zip.file('work/RESEARCH.md', instructions);
   for (const { file, code } of uploadExamples) zip.file('examples/' + file, code);
   // Only the browser ever assembles the personalized ZIP. Keep credentials outside the AI project.
@@ -155,15 +160,10 @@ export async function downloadPcKit(bureau: string, getKey: () => Promise<string
   return writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
 
-async function downloadProgramUpdate(file: 'client.py' | 'pc_sync.py') {
-  const filename = file === 'pc_sync.py' ? 'PriorArtPortal-PC-sync-update.zip' : 'PriorArtPortal-PC-update.zip';
-  const target = await chooseSaveFile(filename, 'application/zip', 'zip');
+async function downloadProgramUpdate() {
+  const target = await chooseSaveFile('PriorArtPortal-PC-PowerShell.zip', 'application/zip', 'zip');
   if (!target) return;
-  const [{ default: JSZip }, source] = await Promise.all([
-    import('jszip'), file === 'pc_sync.py' ? import('../../frontier/pc_sync.py?raw') : import('../../frontier/client.py?raw'),
-  ]);
-  const zip = new JSZip();
-  zip.file(file, source.default);
+  const zip = await programZip();
   await writeChosenFile(target, await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
 }
 
@@ -232,20 +232,34 @@ function PcSync({ children }: { children: ReactNode }) {
     <div>
       <h2>PC에서 선행기술조사 시작하기</h2>
       <p>Windows에서 <code>start.cmd</code>를 실행하고 ChatGPT 또는 Claude에 <code>work</code> 폴더를 연결하세요.
-        조사 지침은 폴더에 들어 있어 따로 설치할 필요가 없습니다.</p>
+        Windows 기본 PowerShell 5.1을 사용하므로 Python이나 별도 모듈을 설치할 필요가 없습니다.</p>
     </div>
     <section className="pp-setup-step">
       <h3><span>1</span>내 PC용 ZIP 받기</h3>
+      <details>
+        <summary>기존 PC는 새 키 발급 없이 PowerShell로 전환하기</summary>
+        <p>동기화 창에서 <kbd>Ctrl+C</kbd>로 기존 프로그램을 종료하세요. 아래 ZIP을 기존 <code>start.cmd</code>가 있는 폴더에 풀고
+          같은 이름의 파일을 교체한 뒤 <code>start.cmd</code>를 다시 실행하세요.</p>
+        <p>기존 <code>pc-settings.json</code>과 <code>work</code>는 그대로 두세요. 키와 배정, 전송 대기 결과, AI 예약을 유지합니다.</p>
+        <button type="button" className="pp-small" disabled={busy} onClick={() => run(downloadProgramUpdate)}>
+          <AppIcon name="document-download" size={17} />PowerShell 업데이트 받기 (ZIP)
+        </button>
+      </details>
       {children}
     </section>
     <section className="pp-setup-step">
       <h3><span>2</span>압축을 풀고 start.cmd 실행하기</h3>
       <ol>
-        <li>Python 3.10 이상이 설치된 PC에서 ZIP을 새 폴더에 모두 풀고 <strong>start.cmd</strong>를 더블클릭하세요.</li>
+        <li>처음 설치할 때는 ZIP을 새 폴더에 모두 풀고 <strong>start.cmd</strong>를 더블클릭하세요. 동기화 창은 켜 두세요.</li>
         <li>실행 창에 표시된 <strong>work</strong> 폴더에 <code>RESEARCH.md</code>와 <code>queue.json</code>이 있으면 예약할 준비가 된 것입니다.</li>
       </ol>
-      <p>Python은 바로 의뢰와 공개공보를 받고, 이후 60초마다 완료된 결과를 먼저 올립니다.
+      <p>PowerShell이 바로 의뢰와 공개공보를 받고, 이후 60초마다 완료된 결과를 먼저 올립니다.
         접수순으로 PC당 최대 5건을 유지합니다.</p>
+      <details>
+        <summary>Windows에서 스크립트 실행을 차단하는 경우</summary>
+        <p>포털에서 직접 받은 ZIP인지 확인한 뒤 파일 속성에 ‘차단 해제’가 있으면 선택하고 다시 압축을 푸세요.
+          조직 정책으로 차단되면 PC 관리자에게 문의하세요.</p>
+      </details>
     </section>
     <ScheduleHelp />
     <section className="pp-setup-step">
@@ -254,18 +268,12 @@ function PcSync({ children }: { children: ReactNode }) {
       <dl>
         <div><dt>의뢰 수신</dt><dd><code>input.json</code>에 청구항과 모델 목록이, <code>publication.pdf</code>에 공개공보가 저장됩니다.</dd></div>
         <div><dt>조사 중</dt><dd><code>chatgpt.tmp</code> 또는 <code>claude.tmp</code>가 3시간 이상 갱신되지 않으면 동기화 때 정리하고 다음 예약에서 다시 조사합니다.</dd></div>
-        <div><dt>조사 완료</dt><dd><code>chatgpt.json</code> 또는 <code>claude.json</code>이 생기면 Python이 다음 동기화 때 자동으로 납품합니다.</dd></div>
+        <div><dt>조사 완료</dt><dd><code>chatgpt.json</code> 또는 <code>claude.json</code>이 생기면 다음 동기화 때 자동으로 납품합니다.</dd></div>
         <div><dt>모델별 접수</dt><dd>포털이 접수하면 <code>chatgpt.receipt.json</code> 또는 <code>claude.receipt.json</code>이 생깁니다.</dd></div>
-        <div><dt>납품 완료</dt><dd>담당 모델이 모두 접수되면 Python이 출원번호 폴더를 통째로 <strong>work/완료된 건</strong>으로 옮깁니다. 일부만 접수된 건은 원래 위치에 남습니다.</dd></div>
+        <div><dt>납품 완료</dt><dd>담당 모델이 모두 접수되면 출원번호 폴더를 통째로 <strong>work/완료된 건</strong>으로 옮깁니다. 일부만 접수된 건은 원래 위치에 남습니다.</dd></div>
+        <div><dt>동기화 로그</dt><dd><code>start.cmd</code> 옆의 <strong>logs</strong> 폴더에서 <code>sync-YYYY-MM-DD.log</code>를 여세요.
+          수신·공보 저장·납품·완료 폴더 이동 내역과 오류를 날짜별로 확인할 수 있습니다. 오류는 <code>[ERROR]</code>로 표시됩니다.</dd></div>
       </dl>
-      <details>
-        <summary>기존 PC에 완료 폴더 자동 정리 기능 추가하기</summary>
-        <p>동기화 창에서 <kbd>Ctrl+C</kbd>를 누르고 아래 ZIP의 <code>pc_sync.py</code>만 기존 파일과 교체한 뒤{' '}
-          <code>start.cmd</code>를 다시 실행하세요. 기존 키와 설정은 유지됩니다. 이전에 납품한 건도 접수증을 확인해 정리합니다.</p>
-        <button type="button" className="pp-small" disabled={busy} onClick={() => run(() => downloadProgramUpdate('pc_sync.py'))}>
-          <AppIcon name="document-download" size={17} />pc_sync.py 업데이트 받기 (ZIP)
-        </button>
-      </details>
       <p>동기화를 멈추려면 <kbd>Ctrl+C</kbd>를 누르세요. 다시 시작할 때는 같은 폴더에서 <code>start.cmd</code>를 실행하세요.</p>
     </section>
     <UploadExamples />
@@ -273,7 +281,6 @@ function PcSync({ children }: { children: ReactNode }) {
 }
 
 export function ApiGuide({ bureau, children }: { bureau: string; children: ReactNode }) {
-  const { run, busy } = usePortal();
   const [reference, setReference] = useState(false);
   // Accounts is only mounted after the browser receives a valid signed-in identity.
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
@@ -325,11 +332,7 @@ $list | ConvertTo-Json -Depth 6`;
           <li><b>400</b> 심사국, 필수 헤더, JSON 형식과 문헌 정보를 확인하세요.</li>
           <li><b>401</b> 인증 헤더의 Bearer 뒤 공백, 키 발급 심사국과 폐기 여부를 확인하세요.</li>
           <li><b>403</b> 포털에서 거부했다면 키를 발급한 심사국과 조사 권한을 확인하세요.
-            구버전에서 “담당 권한을 확인하세요”가 뜨면 먼저 동기화를 멈추고 아래 ZIP의 <code>client.py</code>만
-            기존 파일과 교체한 뒤 <code>start.cmd</code>를 다시 실행하세요. 기존 키와 작업 폴더는 유지됩니다.
-            <div><button type="button" className="pp-small" disabled={busy} onClick={() => run(() => downloadProgramUpdate('client.py'))}>
-              <AppIcon name="document-download" size={17} />client.py 업데이트 받기 (ZIP)
-            </button></div>
+            구버전에서 “담당 권한을 확인하세요”가 뜨면 사용 방법 1단계에서 PowerShell 업데이트를 받고 다시 실행하세요.
           </li>
           <li><b>409</b> 작업 상세에서 담당 여부와 버전을 확인하세요. 같은 재전송 키로 다른 본문을 보내도 충돌합니다.</li>
           <li><b>413</b> 요청 본문을 1,750,000바이트 이하로 줄이세요.</li>

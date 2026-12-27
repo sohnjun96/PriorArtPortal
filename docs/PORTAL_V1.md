@@ -271,14 +271,16 @@ Cloudflare Pages에서 두 평가 모드를 검증하려면 `main` 커밋 제목
 
 신규 테이블과 인덱스는 API가 처음 실행될 때 필요한 범위부터 생성한다. [초기 D1 마이그레이션](../migrations/0005_portal.sql)과 [공유코드 로그인 마이그레이션](../migrations/0006_shared_login.sql) 이후 [소속별 로그인 이관](../migrations/0008_org_logins.sql)은 기존 계정의 내부 식별자를 유지해 현재 소속으로 연결한다. 중지 계정도 포함하며 기존 테이블을 삭제하거나 덮어쓰지 않는다. 운영 보존 기간과 PC 자료 삭제 절차는 기관에서 정한다. 실제 자료를 AI에 전송하기 전에 공개 여부와 이용 조건을 확인한다.
 
-아래 명령은 Node.js 22.13 이상과 Python 3.10 이상에서 실행한다. 로컬 검증 DB는 운영과 분리한다.
+개발자용 검증에는 Node.js 22.13 이상과 Python 3.10 이상을 사용한다. PC 동기화 검증은 Windows PowerShell 5.1을 사용하며 다른 OS에서는 `pwsh`가 필요하다. 포털에서 배포하는 PC용 ZIP은 Windows 기본 PowerShell만 사용한다. 로컬 검증 DB는 운영과 분리한다.
 
 ```powershell
 node scripts/portal-schema.mjs
 node scripts/test-portal-auth.mjs
 node scripts/test-portal-kipris.mjs
 python -X utf8 -B -m unittest discover -s frontier -v
+node scripts/test-pc-powershell.mjs
 npm.cmd run build:pages
+node scripts/test-pc-sync.mjs
 node scripts/test-portal-deliveries.mjs
 npx.cmd wrangler pages dev dist/pages --d1 DB --ip 127.0.0.1 --port 8796 --persist-to .wrangler/v1-pages-local
 ```
