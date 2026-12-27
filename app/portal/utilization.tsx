@@ -43,21 +43,24 @@ function Notice({notice}:{notice:Assessment['notices'][number]}) {
     <small>발송번호 {notice.event.sendNumber} · {notice.source==='pdf' && '통지서 PDF · '}{methods[notice.method]}
       {notice.kind==='cited' && notice.inventiveStep!=null && (notice.inventiveStep ? ' · 진보성 통지' : ' · 진보성 미통지')}
     </small>
-    {notice.findings.map((ref,i) => <div key={i} className="pp-util-ref">
-      <div>
-        <b>{ref.label || '인용문헌 ' + (i+1)}</b>
-        {ref.novelty === true && <span>제29조 제1항</span>}
-        {ref.novelty === null && <span>신규성 미확인</span>}
-      </div>
-      <div>{ref.name}</div>
-      {ref.matches.length ? ref.matches.map(m => <strong key={m.model + '/' + m.rank}>
-        {modelText(m.model)} {m.rank}위 일치{m.name !== ref.name && ' · ' + m.name}
-      </strong>) : <small>AI 제공 목록에 없음</small>}
-      <details>
-        <summary>통지서 근거</summary>
-        <blockquote>{ref.evidence}{ref.noveltyEvidence && <><br />{ref.noveltyEvidence}</>}</blockquote>
-      </details>
-    </div>)}
+    {notice.findings.length > 0 && <table className="pp-util-comparison" aria-label="인용문헌 대조">
+      <thead><tr>
+        <th scope="col">통지서 인용문헌</th>
+        <th scope="col">신규성 부정</th>
+        <th scope="col">AI 납품 문헌 대조</th>
+      </tr></thead>
+      <tbody>{notice.findings.map((ref,i) => <tr key={i} className="pp-util-ref">
+        <th scope="row"><div>
+          <b>{ref.label || '인용문헌 ' + (i+1)}</b>
+          <span>{ref.name}</span>
+        </div></th>
+        <td>{ref.novelty == null ? '미확인' : ref.novelty ? '해당' : '비해당'}</td>
+        <td>{ref.matches.length ? ref.matches.map(m => <div key={m.model + '/' + m.rank}>
+          <strong>{modelText(m.model)} {m.rank}위 일치</strong>
+          {m.name !== ref.name && <span>{m.name}</span>}
+        </div>) : '일치 없음'}</td>
+      </tr>)}</tbody>
+    </table>}
   </div>;
 }
 
@@ -104,7 +107,7 @@ function Outcome({data}:{data:Assessment}) {
         <small>{e.sendNumber}</small>
       </div>)}
     </details>
-    <small>평가 시각 {timeText(data.checked)} · 신규성은 제29조 제1항 기준</small>
+    <small>평가 시각 {timeText(data.checked)}</small>
   </div>;
 }
 
@@ -131,7 +134,6 @@ function AssessmentForm({bureau,path,mode,sample,change,standalone}:{
     finally { setLoading(false); }
   }
   const actions = <div className="pp-util-run">
-    {!sample && <small>필요 시 통지서의 거절이유·조문·첨부 목록을 OpenAI로 전송합니다.</small>}
     <button type="button" className="pp-primary pp-small" aria-live="polite" onClick={run} disabled={loading || (!current && !saved.error)}>
       {loading ? '분석 중…' : visible ? data.grade==='awaiting' ? '원문 다시 조회' : '다시 평가' : '자동평가 실행'}
     </button>

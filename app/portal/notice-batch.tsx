@@ -127,7 +127,7 @@ export function NoticeBatchButton({stats,batch}:BatchProps) {
 export function NoticeBatch({stats,batch}:BatchProps) {
   const {count,p,running}=batchInfo({stats,batch});
   const retry=p?.retry;
-  const actions = count > 0 || stats.retryable > 0 || !!retry;
+  const actions = (batch.sample && count > 0) || stats.retryable > 0 || !!retry;
   const showResult = p && (running || p.retrying || p.phase === 'stopped' || p.skipped > 0 || p.errors.length > 0);
   if (!actions && !showResult) return null;
   return <div className="pp-notice-batch">
@@ -136,11 +136,11 @@ export function NoticeBatch({stats,batch}:BatchProps) {
         onClick={()=>batch.start(retry.review,retry.targets)}>실패 {retry.targets.length}건만 재조회</button>}
       {stats.retryable>0 && <button type="button" className="pp-small" disabled={running || batch.busy}
         onClick={()=>batch.start(true)}>조회 오류 {stats.retryable}건 재조회</button>}
-      {batch.sample ? <label>가상 심사이력
+      {batch.sample && <label>가상 심사이력
         <select value={batch.example} disabled={batch.busy} onChange={e=>batch.setExample(e.target.value)}>
           {Object.entries(examples).map(([key,label])=><option key={key} value={key}>{label}</option>)}
         </select>
-      </label> : <small>필요 시 통지서의 거절이유·조문·첨부 목록을 OpenAI로 전송합니다.</small>}
+      </label>}
     </div>}
     {showResult && <div className="pp-batch-progress" role="status">
       <b>{progressLabel(p)}</b>

@@ -406,8 +406,8 @@
 .pp .pp-usage-filters button[aria-pressed=true] { font-weight: 700; }
 .pp .pp-usage-filters button:disabled { color: var(--pp-muted); }
 .pp .pp-usage-list { overflow-x: auto; }
-.pp .pp-usage-list table { table-layout: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pp .pp-usage-list tbody th { font-weight: 600; }
+.pp .pp-usage-list > table { table-layout: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pp .pp-usage-list > table > tbody > tr > th { font-weight: 600; }
 .pp .pp-usage-dispatch { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .pp .pp-usage-dispatch button {
   flex: none; white-space: nowrap; margin-block: -6px; min-height: 32px; padding: 0 2px; gap: 3px; border: 0;
@@ -420,14 +420,8 @@
 .pp .pp-usage-evidence > * {
   position: sticky; left: var(--inset); max-width: calc(100vw - 60px - 2 * var(--inset));
 }
-.pp .pp-usage-evidence .pp-util-notice { margin: 0; }
+.pp .pp-usage-evidence :is(.pp-util-notice,.pp-util-comparison) { margin: 0; }
 .pp .pp-usage-evidence .pp-util-notice > small { display: none; }
-.pp .pp-usage-evidence .pp-util-ref {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 4px 0;
-}
-.pp .pp-usage-evidence .pp-util-ref details { margin-left: auto; }
-.pp .pp-usage-evidence .pp-util-ref details[open] { flex-basis: 100%; }
-.pp .pp-usage-evidence .pp-util-ref summary { cursor: pointer; color: var(--pp-blue); font-size: 14px; }
 .pp .pp-stat-dialog-body .pp-pager { margin: 12px 0; }
 .pp .pp-stat-total[data-score=true] { color: #7053c3; }
 .pp .pp-stat .pp-quality-details { padding-top: 0; }
@@ -439,15 +433,15 @@
 .pp .pp-citation-tabs button:disabled { background: transparent; color: var(--pp-muted); }
 .pp .pp-stat-results { min-width: 0; }
 .pp .pp-stat-results:focus-visible { outline-offset: -3px; }
-.pp .pp-stat-results table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15px; }
-.pp .pp-stat-results :is(th,td) {
+.pp .pp-stat-results > table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15px; }
+.pp .pp-stat-results > table > * > tr > * {
   padding: 8px; text-align: left; vertical-align: middle; word-break: keep-all; border-bottom: 1px solid var(--stat-line);
 }
-.pp .pp-stat-results thead th {
+.pp .pp-stat-results > table > thead th {
   position: sticky; top: 0; z-index: 1; padding-block: 9px; color: var(--stat-text); font-size: 14px;
   background: var(--pp-head); font-weight: 500; border-top: 1px solid var(--stat-line);
 }
-.pp .pp-stat-results tbody tr:hover { background: #f7faff; }
+.pp .pp-stat-results > table > tbody > tr:hover { background: #f7faff; }
 .pp .pp-stat-results > p { padding-block: 32px; text-align: center; }
 .pp .pp-quality-list table { table-layout: fixed; }
 .pp .pp-quality-list tbody :is(th,td) { padding-block: 12px; }
