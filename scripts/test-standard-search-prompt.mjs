@@ -26,14 +26,25 @@ assert(!/pc_sync\.(?:py|ps1)|research\.py|\/api\/|업로드|다운로드|API 키
 assert(!/overallReportMd|relatedClaims/.test(STANDARD_SEARCH_PROMPT), 'The manual evaluation importer accepts only the legacy document fields.');
 const example = JSON.parse(instructions.match(/```json\n([\s\S]*?)\n```/)[1]);
 assert.deepEqual(Object.keys(example), ['documents', 'overallReportMd']);
-assert(example.overallReportMd.length > 0 && example.overallReportMd.length <= 300);
+assert(example.overallReportMd.length <= 300);
+assert.match(example.overallReportMd, /D1.*제1항/);
+assert.doesNotMatch(example.overallReportMd, /검색|종료|인용문헌까지/);
+// A dependent claim may be relevant without becoming a row of the claim 1 comparison.
+assert(example.documents.some(doc => doc.relatedClaims.some(n => n > 1)));
 for (const { relatedClaims, reportMarkdown } of example.documents) {
   assert(reportMarkdown.length <= 1000);
   const [line, table] = reportMarkdown.split('\n\n');
   assert.deepEqual([...line.matchAll(/제(\d+)항/g)].map(m => Number(m[1])), relatedClaims);
   const rows = table.split('\n').slice(2);
   assert(rows.length >= 2);
-  assert.deepEqual([...new Set(rows.map(row => Number(row.match(/^\| (\d+)-/)[1])))], relatedClaims);
+  assert(SEARCH_PROCEDURE.includes(table), 'The scheduled example must use the shared claim 1 table.');
+  assert(!table.includes('재개방 지연'));
+  const judgments = rows.map((row, index) => {
+    const [part, evidence, judgment, location] = row.slice(1,-1).split('|').map(s=>s.trim());
+    assert(part.startsWith((index+1)+'. ') && evidence && location);
+    return judgment;
+  });
+  assert.deepEqual(new Set(judgments), new Set(['동일', '실질적 동일', '일부 차이']));
 }
 assert(STANDARD_SEARCH_PROMPT.endsWith(String.raw`JSON 문자열 안의 줄바꿈은 \n, 큰따옴표는 \"로 이스케이프하세요.`), 'The literal JSON escaping instructions must survive JavaScript parsing and copying.');
 const patentExample = STANDARD_SEARCH_PROMPT.match(/^특허: (\{.+\})\./m)?.[1];

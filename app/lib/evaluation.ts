@@ -319,8 +319,9 @@ function sameLiteratureDetails(previous: LiteratureDocument[], next: LiteratureD
 
 export const LITERATURE_REPORT_TABLE_TEMPLATE = `| 청구항 구성 | 선행문헌 대응 내용 | 판단 | 근거 위치 |
 | --- | --- | --- | --- |
-| 1-A 구성요소 1 | 대응 내용 | 확인 | 문단·페이지 |
-| 1-B 구성요소 2 | 대응 내용과 차이점 | 일부 확인 | 문단·도면 |`;
+| 1. 구성요소 1 | 그대로 대응하는 구성과 작동 관계 | 동일 | 문단·페이지 |
+| 2. 구성요소 2 | 다른 방식으로 같은 작용을 하는 근거 | 실질적 동일 | 문단·도면 |
+| 3. 구성요소 3 | 다르거나 빠진 조건 | 일부 차이 | 문단·도면 |`;
 
 export const LITERATURE_EXAMPLE_DOCUMENTS = [
   { kind: 'patent', number: 'KR20100001234A', url: 'https://example.com/patent', reportMarkdown: `**관련 청구항** 제1항(조도 측정과 밝기 제어)
@@ -329,20 +330,20 @@ export const LITERATURE_EXAMPLE_DOCUMENTS = [
 
 | 청구항 구성 | 선행문헌 대응 내용 | 판단 | 근거 위치 |
 | --- | --- | --- | --- |
-| 1-A 조도 측정 | 센서로 주변 밝기를 측정 | 확인 | 문단 [0012] |
-| 1-B 재실 감지 | 재실 감지에 관한 기재를 찾지 못함 | 미확인 | — |
-| 1-C 재실 시 조도에 따라 출력 조절 | 조도에 따라 조절하나 재실 조건은 기재 없음 | 일부 확인 | 문단 [0016], 도 2 |
+| 1. 조도 센서 | 조도 센서로 주변 밝기를 측정 | 동일 | 문단 [0012] |
+| 2. 재실 센서 | 대응 구성 기재 없음 | 일부 차이 | — |
+| 3. 두 센서의 신호에 따른 조명 출력 제어 | 재실 신호 없이 조도만으로 출력을 조절 | 일부 차이 | 문단 [0016], 도 2 |
 
-조도에 따른 제어는 일치하나 재실 여부와 연동하는 조건은 확인되지 않았다.` },
+주변 밝기에 따라 조명을 조절하지만 재실 여부를 반영하지 않는다.` },
   { kind: 'non-patent', authors: '가상 조명 연구팀', title: '재실 감지 센서를 이용한 실내 조명 제어', publication: '조명 기술 연구', publicationPlace: '서울', publisher: '가상 연구회', publicationDate: '2020-03', volume: '제10권', issue: '제2호', pages: '15-22', acquiredDate: '', dateNote: '', url: 'https://example.com/paper', reportMarkdown: `**관련 청구항** 제1항(재실 조건)
 
 | 청구항 구성 | 선행문헌 대응 내용 | 판단 | 근거 위치 |
 | --- | --- | --- | --- |
-| 1-A 조도 측정 | 주변 밝기 측정에 관한 기재를 찾지 못함 | 미확인 | — |
-| 1-B 재실 감지 | 인체 감지 센서로 재실을 판별 | 확인 | 17쪽, 그림 2 |
-| 1-C 재실 시 조도에 따라 출력 조절 | 재실 감지 시 점등하나 조도에 따른 조절은 없음 | 일부 확인 | 18쪽, 그림 3 |
+| 1. 조도 센서 | 대응 구성 기재 없음 | 일부 차이 | — |
+| 2. 재실 센서 | 인체 감지기로 사람의 재실 여부를 판별 | 실질적 동일 | 17쪽, 그림 2 |
+| 3. 두 센서의 신호에 따른 조명 출력 제어 | 재실 시 점등하며 조도는 반영하지 않음 | 일부 차이 | 18쪽, 그림 3 |
 
-재실 조건은 보완하지만 두 신호를 함께 쓰는 제어는 확인되지 않았다.` },
+D1에 없는 재실 감지 기능을 보여 주지만 조도와 재실 여부를 함께 반영하지 않는다.` },
 ];
 
 export const LITERATURE_IMPORT_EXAMPLE = JSON.stringify({ documents: LITERATURE_EXAMPLE_DOCUMENTS }, null, 2);
@@ -350,7 +351,7 @@ export const LITERATURE_IMPORT_EXAMPLE = JSON.stringify({ documents: LITERATURE_
 export const LITERATURE_DOCUMENT_PROMPT = `특허: {"kind":"patent","number":"KR20100001234A","url":"https://...","reportMarkdown":"마크다운 보고서"}. number는 공백·하이픈 없이 국가코드+번호+공보종류 기호로 표기합니다.
 비특허: {"kind":"non-patent","authors":"저자명","title":"논문명·문서명","publication":"간행물명","publicationPlace":"발행장소","publisher":"발행처","publicationDate":"발행연월일","volume":"제10권 또는 Vol. 10","issue":"제2호 또는 No. 2","pages":"pp 101-110","acquiredDate":"입수일","dateNote":"발행일 불명 등 입수일 기재 사유","url":"https://...","reportMarkdown":"마크다운 보고서"}.
 비특허의 title은 필수이며 확인되지 않은 선택 필드는 빈 문자열로 두고 추측하지 마세요. 발행연월일은 간행물에 기재된 범위까지만 쓰고(2020-03 등), 발행일이 불명하여 입수일을 대신 쓰면 acquiredDate와 dateNote에 그 사유를 기재하세요. 페이지는 통권페이지를 우선하고 불명하면 해당 호 페이지 앞에 pp를 붙이세요. 외국어 간행물은 원어 표기를 유지하세요.
-각 문헌의 url은 확인한 원문·공보의 HTTP(S) 주소입니다. 특허와 비특허 모두 reportMarkdown 첫 줄에 관련 청구항 번호와 핵심 한정을 짧게 적으세요. 빈 줄 뒤에 GFM 구성대비표를 넣으세요. 항별로 구성과 결합 조건을 나누고 한 행에 한 구성만 적으세요. 판단은 확인·일부 확인·미확인 중 하나로 쓰고 근거가 없으면 —로 표시하세요.
+각 문헌의 url은 확인한 원문·공보의 HTTP(S) 주소입니다. 특허와 비특허 모두 reportMarkdown 첫 줄에 실제 관련 청구항 번호와 핵심 한정을 짧게 적으세요. 빈 줄 뒤에 제1항만 GFM 구성대비표로 비교하세요. 제1항의 구성과 결합 조건을 한 행에 하나씩 나누고, 모든 문헌에 같은 순번(1, 2, 3, …)을 쓰세요. 판단은 ‘동일’, ‘실질적 동일’, ‘일부 차이’ 중 하나로 쓰고 대응 내용에 근거와 차이를 명시하세요. 빠진 구성은 ‘일부 차이’로 표시하고 대응 내용에 ‘대응 구성 기재 없음’, 근거 위치에 ‘—’를 쓰세요. 제1항이 없으면 해당 사실을 밝히고 표를 생략하세요.
 
 ${LITERATURE_REPORT_TABLE_TEMPLATE}
 

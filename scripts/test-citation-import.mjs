@@ -69,6 +69,8 @@ for (const remaining of [0, 1, 5]) {
   const parsed = parseResultImport(sample, existing, existing.length + remaining);
   assert.equal(parsed.citations.length, Math.min(remaining, 2));
   assert.match(parsed.overallReportMd, /^## 종합 보고서\n/);
+  assert.match(parsed.overallReportMd, /D1.*제1항/);
+  assert.doesNotMatch(parsed.overallReportMd, /검색|종료/);
   assert(parsed.overallReportMd.length <= 300);
   for (const item of parsed.citations) {
     assert(item.reportMd.startsWith('**관련 청구항**'));

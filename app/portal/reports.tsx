@@ -167,11 +167,28 @@ function DeliveryEditor({ view, go, path, work, label }: {
   const fillSample = () => {
     if (bureau !== '샘플' || result || blocked) return;
     if ((citations.length || overall) && !confirm('작성 중인 내용을 연습용 결과로 바꿀까요?')) return;
-    setOverall('## 조명 제어 장치 조사 결과\n\n연습용 자료입니다. 조도 센서로 밝기를 조절하는 기술을 비교했습니다.');
+    // The sample amendment adds occupancy sensing to claim 1.
+    const amended = job.claimSetId.endsWith('-amendment-1');
+    const comparison = amended
+      ? '제1항은 재실 여부도 반영하지만 D1은 조도만 사용한다.'
+      : '제1항의 조도 측정과 출력 조절에서 차이가 확인되지 않는다.';
+    setOverall('## 조명 제어 장치 조사 결과\n\nD1은 제1항과 같이 조도 센서로 주변 밝기를 측정해 조명 출력을 조절한다. ' + comparison);
+    const rows = amended ? [
+      '| 2. 재실 센서 | 대응 구성 기재 없음 | 일부 차이 | — |',
+      '| 3. 두 센서의 신호에 따른 조명 출력 제어 | 조도만으로 출력을 조절 | 일부 차이 | 5쪽 |',
+    ] : [
+      '| 2. 조도에 따른 조명 출력 제어 | 측정한 밝기에 따라 출력을 조절 | 동일 | 5쪽 |',
+    ];
     setCitations([{
       rank: 1, kind: 'npl', title: '주변 밝기에 따른 조명 제어 실습',
       bibliography: '가상 조명 연구회, 학습 자료집 1권, 2022년 (연습용 문헌)', relatedClaims: [1],
-      reportMd: '### 청구항별 비교\n\n- **제1항** · 조도 센서의 측정값에 따라 밝기를 조절합니다.\n- 재실 여부는 감지하지 않습니다.',
+      reportMd: [
+        '**관련 청구항** 제1항(조도 측정과 밝기 제어)', '',
+        '| 청구항 구성 | 선행문헌 대응 내용 | 판단 | 근거 위치 |',
+        '| --- | --- | --- | --- |',
+        '| 1. 조도 센서 | 조도 센서로 주변 밝기를 측정 | 동일 | 4쪽 |',
+        ...rows, '', comparison,
+      ].join('\n'),
     }]);
     markChanged();
     select(1);
