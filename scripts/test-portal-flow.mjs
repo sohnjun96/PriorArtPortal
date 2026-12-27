@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomInt, randomUUID } from 'node:crypto';
 import JSZip from 'jszip';
+import { defaultJobStates } from '../app/lib/portal/job-states.ts';
 import { nextUnratedIndex } from '../app/lib/portal/request-evaluation.ts';
 
 const base = new URL(process.env.PORTAL_TEST_URL || 'http://invalid');
@@ -496,6 +497,9 @@ async function checkJobStates(request) {
   const path = '/jobs?' + new URLSearchParams({ q: request.applicationNumber });
   const { items } = await frontier(path + '&limit=80');
   assert.ok(items.some(job => job.state === 'delivered'));
+  assert.deepEqual(defaultJobStates, ['queued', 'in_progress', 'failed']);
+  const defaults = await frontier(path + '&state=' + defaultJobStates.join(',') + '&limit=80');
+  assert.deepEqual(defaults.items, items.filter(job => job.state !== 'delivered' && job.state !== 'cancelled'));
   const outstanding = items.filter(job => job.state !== 'delivered');
   assert.ok(outstanding.some(job => job.state === 'failed'));
   assert.ok(outstanding.some(job => job.state === 'cancelled'));

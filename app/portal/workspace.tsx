@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import AppIcon from '@/app/components/app-icon';
 import { NoticePanel } from './notice';
 import { Pager } from './pager';
-import { jobStateNames, jobStates } from '@/app/lib/portal/job-states';
+import { defaultJobStates, jobStateNames, jobStates } from '@/app/lib/portal/job-states';
 import { requestAvailability, type RequestQuota } from '@/app/lib/portal/quota';
 import { MANUAL_SEARCH_INSTRUCTIONS } from '@/app/lib/standard-search-prompt';
 import { resultImportPrompt } from './citation-import';
@@ -330,9 +330,8 @@ function JobItem({ job, go, admin, act }: { job: Job; go: Go; admin: boolean; ac
   </CaseRow>;
 }
 
-const frontierStates = jobStates.filter(state => state !== 'delivered');
-type JobFilters = ListFilters & { states?: string[]; model: string };
-export const initialJobFilters: JobFilters = { model: '', q: '', page: 1 };
+type JobFilters = ListFilters & { states: string[]; model: string };
+export const initialJobFilters: JobFilters = { states: defaultJobStates, model: '', q: '', page: 1 };
 
 function JobStateFilter({ states, onChange }: { states: string[]; onChange: (states: string[]) => void }) {
   const { busy } = usePortal();
@@ -358,9 +357,8 @@ export function Jobs(props: ListProps<JobFilters>) {
   const { go, actor, filters, setFilters } = props;
   const { run, busy, bureau, refresh, revision } = usePortal();
   const { search, setSearch, filter, reset, restore, changePage } = useWorkList(props);
-  const defaults = actor.role === 'frontier' ? frontierStates : jobStates;
-  const { states = defaults, model, q, page } = filters;
-  const statesChanged = states.length !== defaults.length || defaults.some(state => !states.includes(state));
+  const { states, model, q, page } = filters;
+  const statesChanged = states.length !== defaultJobStates.length || defaultJobStates.some(state => !states.includes(state));
   const allStates = states.length === jobStates.length;
   const query = new URLSearchParams({ includeModels: '1', page: String(page) });
   if (q.trim()) query.set('q', q.trim());

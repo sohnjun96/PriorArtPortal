@@ -3,3 +3,4 @@ export const jobStateNames: Record<string, string> = {
 };
 
 export const jobStates = Object.keys(jobStateNames);
+export const defaultJobStates = jobStates.filter(state => state !== 'delivered' && state !== 'cancelled');
