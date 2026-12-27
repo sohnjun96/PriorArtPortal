@@ -6,6 +6,7 @@ import type { Evaluation, Rating, Result } from './types';
 
 type PartialRating = Omit<Rating, 'score'> & { score: number | null };
 export type Review = PartialRating & { memo: string };
+export type ModelEntry = 'initial' | 'switch' | 'next' | 'hidden';
 export type EvaluationWork = {
   evaluation: Evaluation | null;
   draft: { ratings: PartialRating[]; comment: string; selectedCitationId?: string | null } | null;
@@ -24,7 +25,7 @@ function initialRatings(result: Result, work?: EvaluationWork): Review[] {
 }
 
 // Each mounted delivery owns one queue, including while its model is hidden.
-export function useEvaluation(result: Result, work: EvaluationWork | undefined, switched: boolean, initialCitationId?: string) {
+export function useEvaluation(result: Result, work: EvaluationWork | undefined, entry: ModelEntry, initialCitationId?: string) {
   const { bureau, dataPrefix, busy } = usePortal();
   const { resultVersionId } = result;
   const path = dataPrefix + '/results/' + result.resultId + '/evaluation';
@@ -61,13 +62,22 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
     if (work && !busy && (!submitted || state === 'draft' || state === 'saving')) save(snapshot(ratings, index));
   }
 
-  // An explicit model switch changes where to resume, even on its first document.
+  // Only reset the cursor on entry via Next. Rating a document must never advance it automatically.
+  const [previousEntry, setPreviousEntry] = useState<ModelEntry>('initial');
+  if (entry !== previousEntry) {
+    setPreviousEntry(entry);
+    if (entry === 'next') {
+      const first = ratings.findIndex(r => !isRated(r));
+      if (first >= 0) setSelected(first);
+    }
+  }
+
   const rememberModel = useEffectEvent(() => {
-    if (work && !submitted && ratings.length) queue(snapshot(ratings, selected));
+    if (work && ratings.length && (!submitted || state === 'draft')) queue(snapshot(ratings, selected));
   });
   useEffect(() => {
-    if (switched) rememberModel();
-  }, [switched]);
+    if (entry === 'switch' || entry === 'next') rememberModel();
+  }, [entry]);
 
   function update<K extends 'score' | 'cited' | 'memo'>(index: number, field: K, value: Review[K]) {
     if (!work || busy || ratings[index][field] === value) return;

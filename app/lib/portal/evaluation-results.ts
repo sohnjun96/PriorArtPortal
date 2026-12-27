@@ -107,8 +107,8 @@ export async function evaluationResults(c:Ctx, requestId:string) {
 
   if (c.method==='PUT') {
     const {revision:previous} = c.body;
-    required(previous===null || typeof previous==='string','메모 저장 버전을 확인해 주세요.');
-    required(typeof c.body.memo==='string','전체 메모를 확인해 주세요.');
+    required(previous===null || typeof previous==='string','전체 피드백 저장 버전을 확인해 주세요.');
+    required(typeof c.body.memo==='string','전체 피드백을 확인해 주세요.');
     const memo = value(c.body.memo,requestMemoLimit,true);
     const revision = id();
     await c.commit([
@@ -117,7 +117,7 @@ export async function evaluationResults(c:Ctx, requestId:string) {
         ON CONFLICT(request_id,owner) DO UPDATE SET revision=excluded.revision,memo=excluded.memo`,
         requestId,c.actor.id,revision,memo,requestId,c.actor.id,previous),
       c.guard(),
-    ],'다른 창에서 전체 메모를 변경했습니다. 작성한 내용을 복사한 뒤 의뢰를 다시 열어 주세요.');
+    ],'다른 창에서 전체 피드백을 변경했습니다. 작성한 내용을 복사한 뒤 의뢰를 다시 열어 주세요.');
     return {revision};
   }
 

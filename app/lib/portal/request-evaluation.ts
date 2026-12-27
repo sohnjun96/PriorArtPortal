@@ -4,8 +4,17 @@ export type EvaluatedDocument = {
   citationId:string; kind:'patent'|'npl'; title:string; documentNumber:string;
   score:number|null; cited:boolean|null;
 };
-export function isRated({score,cited}:Pick<EvaluatedDocument,'score'|'cited'>) {
+type Decision = Pick<EvaluatedDocument,'score'|'cited'>;
+export function isRated({score,cited}:Decision) {
   return score !== null && cited !== null;
+}
+// Wrap past skipped documents. Return the current one only if it is the last unfinished rating.
+export function nextUnratedIndex(ratings:Decision[], selected:number) {
+  for (let step = 1; step <= ratings.length; step++) {
+    const index = (selected + step) % ratings.length;
+    if (!isRated(ratings[index])) return index;
+  }
+  return -1;
 }
 export type EvaluationProgress = { completedJobIds:string[] };
 export type RequestMemo = { memo:string; revision:string|null };

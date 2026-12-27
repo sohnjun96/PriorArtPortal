@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomInt, randomUUID } from 'node:crypto';
 import JSZip from 'jszip';
+import { nextUnratedIndex } from '../app/lib/portal/request-evaluation.ts';
 
 const base = new URL(process.env.PORTAL_TEST_URL || 'http://invalid');
 assert.ok(base.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname) &&
@@ -10,6 +11,16 @@ const bureau = '샘플';
 const division = '샘플심사과';
 const policyPath = '/admin/bureaus/' + encodeURIComponent(bureau) + '/policy';
 const success = [200, 201, 204];
+
+// Both decisions count, including an explicit choice not to cite a document.
+const rated = { score: 4, cited: false };
+const missingScore = { score: null, cited: true };
+const missingChoice = { score: 5, cited: null };
+assert.equal(nextUnratedIndex([rated, rated, missingScore, missingChoice], 0), 2);
+assert.equal(nextUnratedIndex([missingChoice, rated, missingScore], 2), 0);
+assert.equal(nextUnratedIndex([rated, missingChoice], 1), 1);
+assert.equal(nextUnratedIndex([rated, { score: 1, cited: true }], 1), -1);
+assert.equal(nextUnratedIndex([], 0), -1);
 
 // vinext's development server injects client CSS dynamically. The built Pages
 // document must ship those styles in its initial response as well.
@@ -676,7 +687,7 @@ async function checkOptionalReports(pc) {
   await examiner(results, 'POST', { versions: [] }, 409);
   const scored = await examiner(lastWork, 'PUT', { ...lastForm, revision: undecided.revision });
   assert.deepEqual((await examiner(requestMemo)).scoredDrafts, [second.jobId]);
-  const draftMemo = '평가 제출 전 작성한 전체 메모';
+  const draftMemo = '평가 제출 전 작성한 전체 피드백';
   const firstNote = await examiner(requestMemo, 'PUT', { memo: draftMemo, revision: null });
   assert.deepEqual(await examiner(progressPath), { completedJobIds: [first.jobId, second.jobId] });
   assert.deepEqual(await examiner(requestMemo), { ...firstNote, memo: draftMemo, scoredDrafts: [second.jobId] });

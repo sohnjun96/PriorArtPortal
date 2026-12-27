@@ -21,13 +21,13 @@ function OverallMemo({ path, data, children }: {
     },
   );
 
-  return <section className="pp-overall-memo" aria-label="전체 메모">
+  return <section className="pp-overall-memo" aria-label="전체 피드백">
     <div>
-      <label htmlFor="pp-request-memo">전체 메모 <small>(선택)</small></label>
+      <label htmlFor="pp-request-memo">전체 피드백 <small>(선택)</small></label>
       <SaveStatus state={state} error={error} flush={flush} />
     </div>
     <textarea id="pp-request-memo" rows={3} maxLength={requestMemoLimit} value={memo} disabled={busy}
-      placeholder="이 의뢰에 대한 메모를 남겨 주세요. 나만 볼 수 있습니다."
+      placeholder="조사 결과 전반에 대한 의견을 남겨 주세요. 나만 볼 수 있습니다."
       onBlur={flush} onChange={event => {
         setMemo(event.target.value);
         save({ memo: event.target.value });
@@ -104,7 +104,7 @@ function ConfirmEvaluation({ path, models, onSubmitted }: {
   }
   function finish() {
     run(async () => {
-      if ((await flushSaves())?.includes(false)) throw new Error('전체 메모를 저장한 뒤 다시 시도해 주세요.');
+      if ((await flushSaves())?.includes(false)) throw new Error('전체 피드백을 저장한 뒤 다시 시도해 주세요.');
       const versions = models.map(({ resultVersionId, revision }) => ({ resultVersionId, revision }));
       await call(bureau, path, 'POST', { versions }, key);
       setConfirmed(true);
@@ -115,7 +115,7 @@ function ConfirmEvaluation({ path, models, onSubmitted }: {
     <p>{editing ? '수정한 내용을 확인해 주세요.' : '모든 모델의 평가를 한 번에 제출합니다.'}
       {models.some(model => model.documents.length > 0) && ' 선행기술 명을 누르면 평가를 수정할 수 있습니다.'}</p>
     <button type="button" className="pp-primary" disabled={busy} onClick={finish}>
-      <span className="pp-tick" aria-hidden="true" />{editing ? '수정 저장' : '평가 완료'}
+      <span className="pp-tick" aria-hidden="true" />{editing ? '수정 저장' : '평가 제출'}
     </button>
   </footer>;
 }

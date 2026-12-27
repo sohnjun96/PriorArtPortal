@@ -205,7 +205,8 @@
 .pp .pp-reader-evaluation .pp-reader-memo {
   padding-top: 16px; margin-top: 18px; border-top: 1px solid var(--pp-soft);
 }
-.pp .pp-reader-decision h3 { display: flex; align-items: center; justify-content: space-between; }
+.pp .pp-reader-evaluation h3 { display: flex; align-items: center; justify-content: space-between; }
+.pp .pp-reader-evaluation h3:has(+ :focus-within) small { color: var(--pp-error); }
 .pp .pp-reader-evaluation .pp-reader-memo { display: grid; gap: 10px; font-size: 16px; color: var(--pp-ink); font-weight: 700; }
 .pp .pp-reader-evaluation .pp-reader-memo textarea { width: 100%; padding: 10px 12px; resize: vertical; font-size: 15px; }
 .pp .pp-reader-autosave { display: block; font-size: 13px; text-align: right; }
@@ -233,6 +234,12 @@
 .pp .pp-reader-footer button { width: min(100%, 360px); padding-inline: 10px; scroll-margin-bottom: 20px; }
 .pp .pp-reader-footer .pp-reader-results { min-height: 54px; font-size: 18px; }
 .pp .pp-reader-references :focus-visible { scroll-margin-top: calc(var(--sticky-top) + 8px); }
+@media (max-height: 800px) {
+  .pp .pp-reader-evaluation { padding-block: 14px; }
+  .pp .pp-reader-evaluation :is(.pp-reader-decision,.pp-reader-memo) { padding-top: 10px; margin-top: 10px; }
+  .pp .pp-reader-evaluation .pp-reader-footer { margin-top: 8px; }
+  .pp .pp-reader-footer .pp-reader-results { min-height: 46px; font-size: 16px; }
+}
 @media (min-width: 1024px) {
   /* 문헌 길이가 달라져도 목록과 평가 버튼의 위치를 유지한다. */
   html:has(.pp-reader-stage) { scrollbar-gutter: stable; }
