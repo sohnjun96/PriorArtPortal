@@ -122,7 +122,7 @@ function Details({ stats, all, active, batch, filter, openModels }: {
   const { evaluation, distribution, usage } = detailTables(stats, all, active);
   return <>
     <section className="pp-stat-panel">
-      <header><h2>납품과 평가</h2></header>
+      <header><h2>의뢰 현황</h2></header>
       <Grid key={active} table={evaluation} openModels={openModels} />
     </section>
     <section className="pp-stat-panel">

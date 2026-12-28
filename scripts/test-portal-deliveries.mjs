@@ -70,10 +70,13 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.deepEqual(table.rows[1].slice(9,12), ['0 (0.0%)','1 (25.0%)','3 (75.0%)']);
   assert.deepEqual(table.total.slice(9,12), ['5 (55.6%)','1 (11.1%)','3 (33.3%)']);
   assert.deepEqual(table.rows[0].slice(17,20), ['—','—','—']);
-  const {distribution, usage} = report.detailTables({models,noticeStats:{models:[]}},false,'model');
-  assert.deepEqual(distribution.rows[0], ['A',0,'—','—','—','—']);
-  assert.deepEqual(distribution.rows[1], ['B',4,'0.0% (0건)','25.0% (1건)','75.0% (3건)','2.00점']);
-  assert.deepEqual(distribution.total, ['전체',9,'55.6% (5건)','11.1% (1건)','33.3% (3건)','3.11점']);
+  const {evaluation, distribution, usage} = report.detailTables({models,noticeStats:{models:[]}},false,'model');
+  assert.equal(evaluation.name, 'AI 모델별 의뢰 현황');
+  assert.deepEqual(evaluation.columns, ['AI 모델','조사 의뢰','납품 완료','납품률','평가 완료','평가율']);
+  assert.deepEqual(distribution.columns.slice(1,4), ['평가 문헌','인용률','인용 / 확정 문헌']);
+  assert.deepEqual(distribution.rows[0], ['A',0,'—','—','—','—','—','—']);
+  assert.deepEqual(distribution.rows[1], ['B',4,'0.0%','0 / 2','0.0% (0건)','25.0% (1건)','75.0% (3건)','2.00점']);
+  assert.deepEqual(distribution.total, ['전체',9,'50.0%','3 / 6','55.6% (5건)','11.1% (1건)','33.3% (3건)','3.11점']);
   assert.deepEqual(usage.rows[0].slice(2,5), ['—','—','—']);
   const shares = [['A','—'],['B','10.2% (1,020건)'],['C','60.0% (3건)'],['D','10.2% (5건)']];
   assert.deepEqual(report.rateParts(shares[1][1]), {value:'10.2%', sample:'1,020건'});
@@ -274,8 +277,8 @@ async function checkNoticeStats(admin, items, db) {
         assert.deepEqual(table.modelGroups.get(row),{kind:'cpc',cpc4:row[0]});
       }
     }
-    assert.deepEqual(evaluation.total,['전체',10,10,'100.0%',7,'70.0%','10 / 18','55.6%']);
-    assert.deepEqual(distribution.total,['전체',21,'47.6% (10건)','33.3% (7건)','19.0% (4건)','3.43점']);
+    assert.deepEqual(evaluation.total,['전체',10,10,'100.0%',7,'70.0%']);
+    assert.deepEqual(distribution.total,['전체',21,'55.6%','10 / 18','47.6% (10건)','33.3% (7건)','19.0% (4건)','3.43점']);
     assert.deepEqual(usage.total,['전체',7,'60.0% (3건)','20.0% (1건)','20.0% (1건)',2,1,1]);
     assert.equal(usage.rows.find(row=>row[0]==='X99Z')[3],'100.0% (1건)');
     await setCpc('[]');

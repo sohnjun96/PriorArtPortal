@@ -190,13 +190,14 @@ export function detailTables(s: Stats, all: boolean, group: Exclude<Breakdown, '
     });
     return { name: label + '별 ' + title, columns: [label, ...columns], rows: body, total: values(total), modelGroups };
   };
-  const evaluation = table('납품과 평가',
-    ['조사 의뢰', '납품 완료', '납품률', '평가 완료', '평가율', '인용 / 확정 문헌', '인용률'],
+  const evaluation = table('의뢰 현황',
+    ['조사 의뢰', '납품 완료', '납품률', '평가 완료', '평가율'],
     r => [r.name, r.applications, r.deliveredApplications, percent(r.deliveredApplications, r.applications),
-      r.evaluatedApplications, percent(r.evaluatedApplications, r.deliveredApplications), ratio(r.cited, r.confirmed),
-      percent(r.cited, r.confirmed)]);
-  const distribution = table('문헌 점수 분포', ['평가 문헌', ...bandColumns, '품질점수 평균'],
-    r => [r.name, r.ratings, ...bandValues(r, true), decimal(r.avgScore, '점')]);
+      r.evaluatedApplications, percent(r.evaluatedApplications, r.deliveredApplications)]);
+  const distribution = table('문헌 점수 분포',
+    ['평가 문헌', '인용률', '인용 / 확정 문헌', ...bandColumns, '품질점수 평균'],
+    r => [r.name, r.ratings, percent(r.cited, r.confirmed), ratio(r.cited, r.confirmed),
+      ...bandValues(r, true), decimal(r.avgScore, '점')]);
   const usage = table('통지서 활용',
     ['착수', '전부활용', '일부활용', '미활용', '미판정', '신규성 부정', '주인용발명'], r => {
       const n = r.notice;
