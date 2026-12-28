@@ -4,15 +4,25 @@ import type { NoticeOutcome, NoticePage, NoticeTarget } from '@/app/lib/portal/n
 import { ApiError, call, numberText, problem, usePortal } from './common';
 import type { Stats } from './statistics-report';
 
-type BatchMode = boolean | 'family';
+type NoticeStats = Stats['noticeStats'];
+type Task = NoticeTarget & {retry:''|'review'|'family'};
+type Resume = {targets:Task[]; onlyFailures:boolean};
 type Progress = {
   scope:string; phase:'loading'|'running'|'done'|'stopped';
   total:number; done:number; skipped:number; failed:number;
   errors:string[];
   retrying:boolean;
   family:boolean; changed:number; reviewCount:number;
-  retry?:{review:BatchMode; targets:NoticeTarget[]};
+  resume?:Resume;
 };
+
+function groups(stats:NoticeStats) {
+  return ([
+    {retry:'',label:'미확인·미착수',count:stats.targets},
+    {retry:'review',label:'조회 오류',count:stats.retryable},
+    {retry:'family',label:'패밀리 재판정',count:stats.familyTargets},
+  ] as const).filter(group=>group.count>0);
+}
 
 // Keep the result above Report so it survives the statistics reload.
 export function useNoticeBatch(filter:string) {
@@ -24,28 +34,27 @@ export function useNoticeBatch(filter:string) {
   const stop = useRef<AbortController | null>(null);
   useEffect(()=>()=>stop.current?.abort(),[scope]);
 
-  function start(review:BatchMode=false, retryTargets?:NoticeTarget[]) {
-    const family=review==='family';
-    const retry=family?'family':review?'review':'';
+  function start(stats:NoticeStats, resume?:Resume) {
     run(async ()=>{
       const controller = new AbortController();
       stop.current=controller;
       setStopping(false);
-      const p:Progress = {scope,phase:'loading',total:0,done:0,skipped:0,failed:0,errors:[],retrying:!!retryTargets,
-        family,changed:0,reviewCount:0};
+      const p:Progress = {scope,phase:'loading',total:0,done:0,skipped:0,failed:0,errors:[],retrying:!!resume?.onlyFailures,
+        family:false,changed:0,reviewCount:0};
       const update = () => setProgress({...p,errors:[...p.errors]});
-      const targets = retryTargets ?? [];
-      const failures:NoticeTarget[] = [];
+      const targets = resume?.targets ?? [];
+      const failures:Task[] = [];
       let next=0;
       // The server schedules individual KIPRIS calls. Bound browser work and allow in-flight saves to finish.
       async function worker() {
         while (!controller.signal.aborted && next<targets.length) {
           const item=targets[next++];
+          const {retry}=item;
           const path=(item.demo ? '/admin/deliveries' : '') + '/requests/' + encodeURIComponent(item.requestId)
             + '/utilization?mode='+(item.mode ?? 'after')+'&batch=1' + (retry ? '&retry='+retry : '');
           try {
             const {outcome,changed,review:check} = await call<{outcome:NoticeOutcome;changed?:boolean;review?:boolean}>(item.bureau,path,'POST',{
-              lastChecked:item.lastChecked,...(!family && (item.demo || bureau==='샘플') && {example}),
+              lastChecked:item.lastChecked,...(retry!=='family' && (item.demo || bureau==='샘플') && {example}),
             });
             if (outcome==='skipped') p.skipped++;
             if (changed) p.changed++;
@@ -62,20 +71,28 @@ export function useNoticeBatch(filter:string) {
       }
       update();
       try {
-        // A retry keeps the original targets and lastChecked values for the server's atomic check.
-        if (!retryTargets) {
-          const params = new URLSearchParams(filter);
-          params.set('detail','notice-targets');
-          if (retry) params.set('retry',retry);
-          do {
-            const page=await call<NoticePage>(bureau,'/stats/monthly?' + params);
-            if (controller.signal.aborted) return;
-            targets.push(...page.items);
-            if (!page.cursor) break;
-            params.set('cursor',page.cursor);
-          } while (!controller.signal.aborted);
+        // Collect every list before writing so a newly evaluated case cannot be picked up again.
+        if (!resume) {
+          const seen=new Set<string>();
+          for (const {retry} of groups(stats)) {
+            const params = new URLSearchParams(filter);
+            params.set('detail','notice-targets');
+            if (retry) params.set('retry',retry);
+            do {
+              const page=await call<NoticePage>(bureau,'/stats/monthly?' + params);
+              if (controller.signal.aborted) return;
+              for (const item of page.items) {
+                if (seen.has(item.requestId)) continue;
+                seen.add(item.requestId);
+                targets.push({...item,retry});
+              }
+              if (!page.cursor) break;
+              params.set('cursor',page.cursor);
+            } while (!controller.signal.aborted);
+          }
         }
         p.total=targets.length;
+        p.family=targets.some(t=>t.retry==='family');
         p.phase='running';
         update();
         await Promise.all(Array.from({length:Math.min(2,targets.length)},worker));
@@ -84,9 +101,10 @@ export function useNoticeBatch(filter:string) {
         controller.abort();
       } finally {
         p.phase=controller.signal.aborted ? 'stopped' : 'done';
-        // On an interrupted retry, untouched items still belong to the original failure list.
-        const remaining=retryTargets ? failures.concat(targets.slice(next)) : failures;
-        if (remaining.length) p.retry={review,targets:remaining};
+        // Keep the original mode and timestamp for each task. Never resume a partially loaded list.
+        if (p.total && (failures.length || next<p.total)) {
+          p.resume={targets:failures.concat(targets.slice(next)),onlyFailures:p.retrying || next===p.total};
+        }
         stop.current=null;
         update();
         refresh();
@@ -103,56 +121,44 @@ export function useNoticeBatch(filter:string) {
     progress:progress?.scope===scope ? progress : undefined};
 }
 
-type BatchProps = {stats:Stats['noticeStats']; batch:ReturnType<typeof useNoticeBatch>};
-export function pendingNotices(stats:Stats['noticeStats']) {
-  return stats.targets;
-}
-
-function batchInfo({stats,batch}:BatchProps) {
-  const count=pendingNotices(stats);
-  const p=batch.progress;
-  const running=p?.phase==='running' || p?.phase==='loading';
-  return {count,p,running};
+type BatchProps = {stats:NoticeStats; batch:ReturnType<typeof useNoticeBatch>};
+function isRunning(p?:Progress) {
+  return p?.phase==='running' || p?.phase==='loading';
 }
 
 function progressLabel(p:Progress) {
   if (p.phase==='loading') return '대상 확인 중';
-  const action=p.family ? '패밀리 재판정' : p.retrying ? '실패 건 재조회' : '조회';
+  const action=p.retrying ? '실패 건 재조회' : '일괄 조회';
   return action + (p.phase==='running' ? ' 중' : p.phase==='done' ? ' 완료' : ' 중지');
 }
 
 export function NoticeBatchButton({stats,batch}:BatchProps) {
-  const {running,count}=batchInfo({stats,batch});
-  if (!running && !count) return null;
-  return running
-    ? <button type="button" className="pp-small" disabled={batch.stopping} onClick={batch.cancel}>
-        {batch.stopping ? '중지 중…' : '조회 중지'}</button>
-    : <button type="button" className="pp-primary pp-small" onClick={()=>batch.start()} disabled={batch.busy}
-        aria-label={'심사이력 일괄 조회 ' + count + '건'}><span>심사이력</span>일괄 조회 {count}건</button>;
+  if (isRunning(batch.progress)) return <button type="button" className="pp-small" disabled={batch.stopping} onClick={batch.cancel}>
+    {batch.stopping ? '중지 중…' : '조회 중지'}</button>;
+  const resume=batch.progress?.resume;
+  const list=groups(stats);
+  const count=resume?.targets.length ?? list.reduce((sum,group)=>sum+group.count,0);
+  if (!count) return null;
+  const title=resume ? undefined : list.map(g=>g.label+' '+g.count+'건').join(' · ');
+  const label=resume?.onlyFailures ? '실패 '+count+'건만 재조회' : (resume ? '이어서 조회 ' : '일괄 조회 ')+count+'건';
+  return <button type="button" className="pp-primary pp-small" onClick={()=>batch.start(stats,resume)}
+    disabled={batch.busy} title={title}>{label}</button>;
 }
 
 export function NoticeBatch({stats,batch}:BatchProps) {
-  const {count,p,running}=batchInfo({stats,batch});
-  const retry=p?.retry;
-  const actions = (batch.sample && count > 0) || stats.retryable > 0 || stats.familyTargets>0 || !!retry;
-  const showResult = p && (p.family || running || p.retrying || p.phase === 'stopped' || p.skipped > 0 || p.errors.length > 0);
-  if (!actions && !showResult) return null;
+  const p=batch.progress;
+  const running=isRunning(p);
+  const showExample=batch.sample && (p?.resume ? p.resume.targets.some(t=>t.retry!=='family') : stats.targets>0 || stats.retryable>0);
+  if (!showExample && !p) return null;
   return <div className="pp-notice-batch">
-    {actions && <div className="pp-stat-notice-summary">
-      {retry && <button type="button" className="pp-small" disabled={batch.busy}
-        onClick={()=>batch.start(retry.review,retry.targets)}>실패 {retry.targets.length}건만 재조회</button>}
-      {stats.retryable>0 && <button type="button" className="pp-small" disabled={running || batch.busy}
-        onClick={()=>batch.start(true)}>조회 오류 {stats.retryable}건 재조회</button>}
-      {stats.familyTargets>0 && <button type="button" className="pp-small" disabled={running || batch.busy}
-        title="현재 조건의 일부활용·미활용 중 직권 판정과 패밀리 확인 완료 건은 제외합니다."
-        onClick={()=>batch.start('family')}>패밀리 반영 재판정 {stats.familyTargets}건</button>}
-      {batch.sample && (count>0 || stats.retryable>0) && <label>가상 심사이력
+    {showExample && <div className="pp-stat-notice-summary">
+      <label>가상 심사이력
         <select value={batch.example} disabled={batch.busy} onChange={e=>batch.setExample(e.target.value)}>
           {Object.entries(examples).map(([key,label])=><option key={key} value={key}>{label}</option>)}
         </select>
-      </label>}
+      </label>
     </div>}
-    {showResult && <div className="pp-batch-progress" role="status">
+    {p && <div className="pp-batch-progress" role="status">
       <b>{progressLabel(p)}</b>
       {p.total>0 && <> {p.done} / {p.total}건</>}
       {p.family && <> · 등급 변경 {p.changed}건</>}

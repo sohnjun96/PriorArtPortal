@@ -243,7 +243,6 @@
 .pp .pp-stat-history:not(:empty) { display: flex; gap: 12px; align-items: center; padding: 0 var(--stat-pad) 14px; flex-wrap: wrap; }
 .pp .pp-stat-history:has(.pp-batch-progress details) { align-items: flex-start; }
 .pp .pp-stat-history .pp-notice-batch { padding: 0; }
-.pp .pp-stat-history button.pp-small { gap: 4px; min-height: 44px; }
 .pp .pp-stat-analysis > summary {
   display: flex; align-items: center; gap: 7px; cursor: pointer; list-style: none; min-height: 44px;
   justify-content: space-between; padding: 0 var(--stat-pad); font-weight: 600;
@@ -260,6 +259,7 @@
 .pp .pp-stat-panel > header > span:not(.pp-stat-picker) { color: var(--stat-text); font-size: 14px; }
 .pp .pp-stat-panel h2 { font-size: 18px; letter-spacing: -.035em; }
 .pp .pp-stat-panel h2 small { color: var(--stat-text); font-size: 14px; font-weight: 500; margin-left: 4px; white-space: nowrap; }
+.pp .pp-stat-notices > header h2 { flex: 1 1 6em; }
 .pp .pp-stat-switch { display: inline-flex; padding: 3px; border-radius: 9px; background: #eef2f8; }
 .pp .pp-stat-switch button {
   padding: 4px 12px; min-height: 38px; border: 0; border-radius: 7px;
