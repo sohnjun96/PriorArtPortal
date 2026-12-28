@@ -84,6 +84,24 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.deepEqual(report.sortRows(shares,{index:1,direction:'descending'}).map(row=>row[0]), ['C','B','D','A']);
   assert.deepEqual(report.sortRows(shares,{index:1,direction:'ascending'}).map(row=>row[0]), ['B','D','C','A']);
   assert.equal(report.classified({full:0,partial:0,none:0,unresolved:3,started:3}),0);
+
+  // Each chart and its table cover the same subclasses, including measured zeros.
+  const cpcPerformance = [
+    {...models[0], cpc4:'A01B', notice:{full:0,partial:0,none:0,unresolved:1}},
+    {...models[1], cpc4:'B02C', notice:{full:0,partial:0,none:2}},
+    {...models[2], cpc4:'C03D', notice:{full:1,partial:1,none:1,unresolved:4}},
+    {...models[1], cpc4:'D04E', confirmed:0},
+    {...models[2], cpc4:'미분류'},
+  ];
+  const [scores, citations, used] = report.cpcMetrics({models, cpcPerformance, noticeStats:{}});
+  assert.deepEqual(scores.bars.map(b=>[b.cpc4,b.value]), [['C03D','4.00점'],['B02C','2.00점'],['D04E','2.00점']]);
+  assert.deepEqual(citations.bars.map(b=>[b.cpc4,b.value]), [['C03D','75.0%'],['B02C','0.0%']]);
+  assert.deepEqual(used.bars.map(b=>[b.cpc4,b.value]), [['C03D','66.7%'],['B02C','0.0%']]);
+  assert.equal(used.table.rows[0][1], '66.7% (2건)');
+  for (const metric of [scores,citations,used]) {
+    assert.deepEqual(metric.table.rows.map(row=>row[0]),metric.bars.map(b=>b.cpc4));
+    assert.ok(metric.bars.every(b=>b.fraction>=0 && b.fraction<=1));
+  }
 }
 
 function checkReport(stats) {
@@ -108,11 +126,12 @@ function checkReport(stats) {
   assert.equal(full.distribution.total[1], '10 (47.6%)');
   assert.deepEqual(full.accounts.total.slice(2),[10,10,3,7,'70.0%',10,10,7]);
   const exported = report.exportTables(stats, false);
-  for (const name of ['AI 종류별 성과','심사과별 성과','CPC 앞 4자리별 성과','심사국별 성과']) {
+  for (const name of ['AI 종류별 성과','심사과별 성과','CPC 서브클래스별 성과','심사국별 성과']) {
     assert.ok(exported.some(table => table.name===name));
   }
   assert.ok(exported.every(table => !table.columns.includes('출원번호')));
-  const detailed = ['model','division','cpc'].flatMap(key => Object.values(report.detailTables(stats,false,key)));
+  const detailed = ['model','division'].flatMap(key => Object.values(report.detailTables(stats,false,key)));
+  detailed.push(...report.cpcMetrics(stats).map(metric=>metric.table));
   for (const table of [...Object.values(screen), ...exported, ...detailed]) {
     for (const row of report.tableRows(table)) assert.equal(row.length, table.columns.length, table.name);
   }
@@ -271,19 +290,22 @@ async function checkNoticeStats(admin, items, db) {
     await admin(path+'?cpc4=H05','GET',undefined,400);
     const cpc=report.performanceTable(changed,false,'cpc');
     assert.deepEqual(cpc.total,sheet.total);
-    const {evaluation,distribution,usage}=report.detailTables(changed,false,'cpc');
-    for (const table of [evaluation,distribution,usage]) {
+    const [scoresTable,citations,usage]=report.cpcMetrics(changed).map(metric=>metric.table);
+    for (const table of [scoresTable,citations,usage]) {
       for (const row of report.sortRows(table.rows,{index:0,direction:'descending'})) {
         assert.deepEqual(table.modelGroups.get(row),{kind:'cpc',cpc4:row[0]});
       }
     }
-    assert.deepEqual(evaluation.total,['전체',10,10,'100.0%',7,'70.0%']);
-    assert.deepEqual(distribution.total,['전체',21,'55.6%','10 / 18','47.6% (10건)','33.3% (7건)','19.0% (4건)','3.43점']);
-    assert.deepEqual(usage.total,['전체',7,'60.0% (3건)','20.0% (1건)','20.0% (1건)',2,1,1]);
+    assert.deepEqual(scoresTable.total,['전체','3.43점',21,'47.6% (10건)','33.3% (7건)','19.0% (4건)']);
+    assert.deepEqual(citations.total,['전체','55.6%','10 / 18',21]);
+    assert.deepEqual(usage.total,['전체','80.0% (4건)','60.0% (3건)','20.0% (1건)','20.0% (1건)',7,2,1,1]);
     assert.equal(usage.rows.find(row=>row[0]==='X99Z')[3],'100.0% (1건)');
     await setCpc('[]');
     const missing=(await admin(path)).cpcPerformance.find(row=>row.cpc4==='미분류');
     assert.ok(missing.notice.partial);
+    const bySubclass=report.cpcMetrics(await admin(path));
+    assert.ok(bySubclass.every(metric=>metric.bars.every(b=>b.cpc4!=='미분류')));
+    assert.equal(bySubclass.find(m=>m.key==='usage').table.total[0], '전체 (미분류 포함)');
     const unclassified=await admin(path+'?cpc4='+encodeURIComponent('미분류'));
     assert.equal(unclassified.applications,missing.applications);
     assert.deepEqual(unclassified.noticeStats.total,missing.notice);

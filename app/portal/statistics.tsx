@@ -4,7 +4,7 @@ import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook'
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
-import { bureauLabel, detailTables, exportTables, percent, rateParts, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
+import { breakdownLabels, bureauLabel, cpcMetrics, detailTables, exportTables, percent, rateParts, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
 import type { Actor } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
@@ -18,7 +18,7 @@ function Grid({ table, openModels }: { table: Table; openModels?: OpenModels }) 
   const { busy } = usePortal();
   if (!table.rows.length) return <Empty>집계 자료가 없습니다.</Empty>;
   const styles = table.columns.map(name =>
-    ['CPC 앞 4자리', '심사과', '심사관 ID', 'AI 모델', '비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(name) ? 'pp-stat-label'
+    [breakdownLabels.cpc, '심사과', '심사관 ID', 'AI 모델', '비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(name) ? 'pp-stat-label'
       : ['평가율', '납품률', '인용률', '인용 의뢰 비율', '확정분 인용률', '완료율'].includes(name) ? 'pp-stat-rate' : undefined);
   function renderRow(row: Row, index: number) {
     const group = table.modelGroups?.get(row);
@@ -66,14 +66,14 @@ async function download(s: Stats, scope: string, all: boolean) {
     ['납품 완료', s.deliveredApplications], ['평가 완료', s.evaluatedApplications],
     ['의뢰 완료율', percent(s.evaluatedApplications, s.applications)], ['납품 후 평가율', percent(s.evaluatedApplications, s.deliveredApplications)],
     ['납품 문헌', s.documents], ['AI 작업', s.jobs], ['조사 중인 작업', s.inProgress], ['실패한 작업', s.failed],
-    ['CPC 집계 기준', '출원별로 서로 다른 앞 네 자리에 한 번씩 포함하고 전체 건수에서 중복 제외'],
+    ['CPC 집계 기준', '출원별로 서로 다른 CPC 서브클래스에 한 번씩 포함하고 전체 건수에서 중복 제외'],
     ['활용률 기준', '전부활용·일부활용·미활용으로 판정된 건의 합계'],
   ] }];
   for (const table of exportTables(s, all)) if (table.rows.length) sheets.push({ name: table.name, rows: tableRows(table) });
   await writeChosenFile(destination, await createWorkbookBlob(sheets));
 }
 
-const sections = { model: 'AI 모델별', division: '심사과별', cpc: 'CPC 앞 4자리별', notices: '통지서 점검' };
+const sections = { model: 'AI 모델별', division: '심사과별', cpc: breakdownLabels.cpc, notices: '통지서 점검' };
 type Section = keyof typeof sections;
 const modelViews = {
   performance: '인용 성과', versions: '프롬프트 버전별', paired: '동일 의뢰 비교',
@@ -105,6 +105,34 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
   </details>;
 }
 
+function CpcDetails({ stats, openModels }: { stats: Stats; openModels: OpenModels }) {
+  const { busy } = usePortal();
+  const metrics = cpcMetrics(stats).filter(metric => metric.bars.length);
+  if (!metrics.length) return <Empty>표시할 CPC 서브클래스 통계가 없습니다.</Empty>;
+  return <>
+    <div className="pp-cpc-charts">
+      {metrics.map(({ key, title, basis, bars }) =>
+        <section key={key} className="pp-stat-panel pp-cpc-chart" data-metric={key} aria-label={'CPC 서브클래스별 ' + title + ' 그래프'}>
+          <header><h2>{title}</h2><span>{basis}</span></header>
+          <div className="pp-cpc-bars">
+            {bars.map(({ cpc4, fraction, value }) =>
+              <button key={cpc4} type="button" disabled={busy} onClick={() => openModels({ kind: 'cpc', cpc4 })}
+                aria-label={cpc4 + ' ' + title + ' ' + value + ' AI 모델별 통계 보기'}>
+                <span>{cpc4}</span>
+                <span className="pp-cpc-track" aria-hidden="true"><span style={{ width: fraction * 100 + '%' }} /></span>
+                <strong>{value}</strong>
+              </button>)}
+          </div>
+        </section>)}
+    </div>
+    {metrics.map(({ key, title, table }) =>
+      <section key={key} className="pp-stat-panel pp-cpc-table">
+        <header><h2>{title}</h2></header>
+        <Grid table={table} openModels={openModels} />
+      </section>)}
+  </>;
+}
+
 function Details({ stats, all, active, batch, filter, openModels }: {
   stats: Stats; all: boolean; active: Section; batch: ReturnType<typeof useNoticeBatch>; filter: string; openModels: OpenModels;
 }) {
@@ -119,6 +147,7 @@ function Details({ stats, all, active, batch, filter, openModels }: {
       <NoticeTable key={filter} stats={notices} table={reportTables(stats, all, 'screen').notices} filter={filter} />
     </section>;
   }
+  if (active === 'cpc') return <CpcDetails stats={stats} openModels={openModels} />;
   const { evaluation, distribution, usage } = detailTables(stats, all, active);
   return <>
     <section className="pp-stat-panel">

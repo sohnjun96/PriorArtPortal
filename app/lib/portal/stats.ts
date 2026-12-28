@@ -73,7 +73,7 @@ export async function monthlyStats(c:Ctx) {
     const codes = `SELECT 1 FROM json_each(r.cpc) code WHERE ${validCpc}`;
     if (cpc4 === '미분류') filters.push(`NOT EXISTS(${codes})`);
     else {
-      required(/^[A-Z][0-9]{2}[A-Z]$/.test(cpc4),'CPC 앞 네 자리를 확인해 주세요.');
+      required(/^[A-Z][0-9]{2}[A-Z]$/.test(cpc4),'CPC 서브클래스를 확인해 주세요.');
       filters.push(`EXISTS(${codes} AND ${cpcPrefix}=?)`);
       args.push(cpc4);
     }

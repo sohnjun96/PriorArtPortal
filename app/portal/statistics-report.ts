@@ -112,7 +112,7 @@ export function scoreTotals(models: Stats['models']) {
 type Performance = ApplicationCounts & Count & Scores & { notice?: NoticeCounts };
 export type PerformanceRow = Performance & { name: string; model?: string; bureau?: string; modelGroup?: ModelGroup };
 export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') ? '데모' : bureau;
-export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 앞 4자리' };
+export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 서브클래스' };
 export type Breakdown = keyof typeof breakdownLabels;
 
 // Drill down with the original identifiers, not the labels shown in the report.
@@ -177,36 +177,80 @@ export function performanceTable(s: Stats, all: boolean, group: Breakdown): Tabl
   };
 }
 
-export function detailTables(s: Stats, all: boolean, group: Exclude<Breakdown, 'bureau'>) {
+function groupedTable(label: string, title: string, columns: string[], entries: { row: PerformanceRow; cells: Row }[], total?: Row): Table {
+  // Keep the original identifiers with each row through sorting, independent of its display label.
+  const modelGroups = new Map<Row, ModelGroup>();
+  const rows = entries.map(({ row, cells }) => {
+    const result = [row.name, ...cells];
+    if (row.modelGroup) modelGroups.set(result, row.modelGroup);
+    return result;
+  });
+  return { name: label + '별 ' + title, columns: [label, ...columns], rows, total, modelGroups };
+}
+
+export function detailTables(s: Stats, all: boolean, group: 'model' | 'division') {
   const { rows, total } = performanceRows(s, all, group);
   const label = group === 'model' ? 'AI 모델' : breakdownLabels[group];
-  const table = (title: string, columns: string[], values: (row: PerformanceRow) => Row): Table => {
-    // Keep the original identifiers with each row through sorting, independent of its display label.
-    const modelGroups = new Map<Row, ModelGroup>();
-    const body = rows.map(r => {
-      const row = values(r);
-      if (r.modelGroup) modelGroups.set(row, r.modelGroup);
-      return row;
-    });
-    return { name: label + '별 ' + title, columns: [label, ...columns], rows: body, total: values(total), modelGroups };
-  };
+  const table = (title: string, columns: string[], cells: (row: PerformanceRow) => Row) =>
+    groupedTable(label, title, columns, rows.map(row => ({ row, cells: cells(row) })), [total.name, ...cells(total)]);
   const evaluation = table('의뢰 현황',
     ['조사 의뢰', '납품 완료', '납품률', '평가 완료', '평가율'],
-    r => [r.name, r.applications, r.deliveredApplications, percent(r.deliveredApplications, r.applications),
+    r => [r.applications, r.deliveredApplications, percent(r.deliveredApplications, r.applications),
       r.evaluatedApplications, percent(r.evaluatedApplications, r.deliveredApplications)]);
   const distribution = table('문헌 점수 분포',
     ['평가 문헌', '인용률', '인용 / 확정 문헌', ...bandColumns, '품질점수 평균'],
-    r => [r.name, r.ratings, percent(r.cited, r.confirmed), ratio(r.cited, r.confirmed),
+    r => [r.ratings, percent(r.cited, r.confirmed), ratio(r.cited, r.confirmed),
       ...bandValues(r, true), decimal(r.avgScore, '점')]);
   const usage = table('통지서 활용',
     ['착수', '전부활용', '일부활용', '미활용', '미판정', '신규성 부정', '주인용발명'], r => {
       const n = r.notice;
       const count = classified(n);
       const grade = (v = 0) => share(v, count);
-      return [r.name, n?.started ?? 0, grade(n?.full), grade(n?.partial), grade(n?.none),
+      return [n?.started ?? 0, grade(n?.full), grade(n?.partial), grade(n?.none),
         n?.unresolved ?? 0, n?.novelty ?? 0, n?.primaryMatch ?? 0];
     });
   return { evaluation, distribution, usage };
+}
+
+export function cpcMetrics(s: Stats) {
+  const { rows, total } = performanceRows(s, false, 'cpc');
+  function metric(key: string, title: string, basis: string, columns: string[],
+    measure: (row: PerformanceRow) => { fraction: number; value: string; cells: Row } | null) {
+    // Filter each metric independently. A measured zero is a valid result.
+    const readings = rows.flatMap(row => {
+      const result = measure(row);
+      return result ? [{ row, ...result }] : [];
+    });
+    const entries = readings.filter(r => r.row.name !== '미분류').sort((a, b) => b.fraction - a.fraction);
+    const bars = entries.map(({ row, fraction, value }) => ({ cpc4: row.name, fraction, value }));
+    const overall = measure(total);
+    const caption = entries.length === readings.length ? '전체' : '전체 (미분류 포함)';
+    const table = groupedTable(breakdownLabels.cpc, title, [title, ...columns], entries,
+      overall ? [caption, ...overall.cells] : undefined);
+    return { key, title, basis, bars, table };
+  }
+  return [
+    metric('score', '품질점수 평균', '5점 만점', ['평가 문헌', ...bandColumns], r => {
+      if (!r.ratings || r.avgScore == null) return null;
+      const value = decimal(r.avgScore, '점');
+      return { fraction: r.avgScore / 5, value, cells: [value, r.ratings, ...bandValues(r, true)] };
+    }),
+    metric('citation', '인용률', '인용 / 확정 문헌', ['인용 / 확정 문헌', '평가 문헌'], r => {
+      if (!r.confirmed) return null;
+      const value = percent(r.cited, r.confirmed);
+      return { fraction: r.cited / r.confirmed, value, cells: [value, ratio(r.cited, r.confirmed), r.ratings] };
+    }),
+    metric('usage', '활용률', '전부활용률 + 일부활용률',
+      ['전부활용', '일부활용', '미활용', '착수', '미판정', '신규성 부정', '주인용발명'], r => {
+        const n = r.notice;
+        const count = classified(n);
+        if (!n || !count) return null;
+        const used = n.full + n.partial;
+        return { fraction: used / count, value: percent(used, count),
+          cells: [...[used, n.full, n.partial, n.none].map(v => rateText(v, count)),
+            n.started, n.unresolved, n.novelty, n.primaryMatch] };
+      }),
+  ];
 }
 
 export type Sort = { index: number; direction: 'ascending' | 'descending' };
