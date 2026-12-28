@@ -4,7 +4,7 @@ import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook'
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
-import { breakdownLabels, bureauLabel, cpcMetrics, detailTables, exportTables, percent, rateParts, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
+import { breakdownLabels, bureauLabel, cpcChartGroups, cpcMetrics, detailTables, exportTables, percent, rateParts, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
 import type { Actor } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
@@ -110,21 +110,32 @@ function CpcDetails({ stats, openModels }: { stats: Stats; openModels: OpenModel
   const metrics = cpcMetrics(stats).filter(metric => metric.bars.length);
   if (!metrics.length) return <Empty>표시할 CPC 서브클래스 통계가 없습니다.</Empty>;
   return <>
-    <div className="pp-cpc-charts">
-      {metrics.map(({ key, title, basis, bars }) =>
-        <section key={key} className="pp-stat-panel pp-cpc-chart" data-metric={key} aria-label={'CPC 서브클래스별 ' + title + ' 그래프'}>
-          <header><h2>{title}</h2><span>{basis}</span></header>
-          <div className="pp-cpc-bars">
-            {bars.map(({ cpc4, fraction, value }) =>
-              <button key={cpc4} type="button" disabled={busy} onClick={() => openModels({ kind: 'cpc', cpc4 })}
-                aria-label={cpc4 + ' ' + title + ' ' + value + ' AI 모델별 통계 보기'}>
-                <span>{cpc4}</span>
-                <span className="pp-cpc-track" aria-hidden="true"><span style={{ width: fraction * 100 + '%' }} /></span>
-                <strong>{value}</strong>
-              </button>)}
-          </div>
-        </section>)}
-    </div>
+    <section className="pp-stat-panel pp-cpc-chart" aria-label="CPC 서브클래스별 비교 그래프">
+      <header>
+        <h2>CPC 서브클래스별 비교</h2>
+        <div className="pp-dist-legend">
+          {metrics.map(({ key, title, basis }) =>
+            <span key={key} data-metric={key} title={basis}>
+              {title}{key === 'score' ? ' (5점 만점)' : key === 'usage' ? ' (전부 + 일부)' : ''}
+            </span>)}
+        </div>
+      </header>
+      <div className="pp-cpc-bars">
+        {cpcChartGroups(metrics).map(({ cpc4, bars }) =>
+          <button key={cpc4} type="button" disabled={busy} onClick={() => openModels({ kind: 'cpc', cpc4 })}
+            aria-label={[cpc4, ...bars.map(b => b.title + ' ' + b.value), 'AI 모델별 통계 보기'].join(', ')}>
+            <span className="pp-cpc-code">{cpc4}<AppIcon name="arrow-right" size={16} /></span>
+            <span className="pp-cpc-group">
+              {bars.map(({ key, title, fraction, value }) =>
+                <span key={key} className="pp-cpc-bar" data-metric={key}>
+                  <span>{key === 'score' ? '평균' : title}</span>
+                  <span className="pp-cpc-track"><span style={{ width: fraction * 100 + '%' }} /></span>
+                  <strong>{value}</strong>
+                </span>)}
+            </span>
+          </button>)}
+      </div>
+    </section>
     {metrics.map(({ key, title, table }) =>
       <section key={key} className="pp-stat-panel pp-cpc-table">
         <header><h2>{title}</h2></header>

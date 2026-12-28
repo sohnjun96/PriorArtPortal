@@ -85,7 +85,7 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.deepEqual(report.sortRows(shares,{index:1,direction:'ascending'}).map(row=>row[0]), ['B','D','C','A']);
   assert.equal(report.classified({full:0,partial:0,none:0,unresolved:3,started:3}),0);
 
-  // Each chart and its table cover the same subclasses, including measured zeros.
+  // Each series and its table cover the same subclasses, including measured zeros.
   const cpcPerformance = [
     {...models[0], cpc4:'A01B', notice:{full:0,partial:0,none:0,unresolved:1}},
     {...models[1], cpc4:'B02C', notice:{full:0,partial:0,none:2}},
@@ -102,6 +102,12 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
     assert.deepEqual(metric.table.rows.map(row=>row[0]),metric.bars.map(b=>b.cpc4));
     assert.ok(metric.bars.every(b=>b.fraction>=0 && b.fraction<=1));
   }
+  const grouped = report.cpcChartGroups([scores,citations,used]);
+  assert.deepEqual(grouped.map(g=>g.cpc4), ['B02C','C03D','D04E']);
+  assert.deepEqual(grouped[0].bars.map(b=>b.value), ['2.00점','0.0%','0.0%']);
+  assert.deepEqual(grouped[1].bars.map(b=>b.fraction), [4/5,3/4,2/3]);
+  assert.deepEqual(grouped[2].bars.map(b=>b.key), ['score']);
+  assert.deepEqual(report.cpcChartGroups([]), []);
 }
 
 function checkReport(stats) {

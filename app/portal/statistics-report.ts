@@ -253,6 +253,19 @@ export function cpcMetrics(s: Stats) {
   ];
 }
 
+export function cpcChartGroups(metrics: ReturnType<typeof cpcMetrics>) {
+  // The tables rank different sets of subclasses. Join the series by code, never by rank.
+  const groups = new Map<string, { key: string; title: string; fraction: number; value: string }[]>();
+  for (const { key, title, bars } of metrics) {
+    for (const { cpc4, fraction, value } of bars) {
+      const group = groups.get(cpc4) ?? [];
+      group.push({ key, title, fraction, value });
+      groups.set(cpc4, group);
+    }
+  }
+  return Array.from(groups, ([cpc4, bars]) => ({ cpc4, bars })).sort((a, b) => a.cpc4.localeCompare(b.cpc4));
+}
+
 export type Sort = { index: number; direction: 'ascending' | 'descending' };
 const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
 

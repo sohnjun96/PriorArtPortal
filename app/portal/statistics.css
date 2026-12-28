@@ -283,24 +283,28 @@
 }
 .pp .pp-stat-tabs button:focus-visible { outline-offset: -4px; }
 .pp .pp-stat-detail > header > .pp-stat-picker { width: 174px; }
-.pp .pp-cpc-charts {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 278px), 1fr)); gap: var(--stat-gap);
-}
-.pp .pp-cpc-chart { --cpc-bar: #3571dc; }
-.pp .pp-cpc-chart[data-metric=score] { --cpc-bar: #7755ce; }
-.pp .pp-cpc-chart[data-metric=usage] { --cpc-bar: #0b8b79; }
+.pp .pp-cpc-chart [data-metric=score] { --outcome: #7755ce; }
+.pp .pp-cpc-chart [data-metric=citation] { --outcome: #3571dc; }
+.pp .pp-cpc-chart [data-metric=usage] { --outcome: #0b8b79; }
 .pp .pp-cpc-chart > header { border-bottom: 1px solid var(--stat-line); }
-.pp .pp-cpc-bars { max-height: 336px; overflow: auto; padding: 6px 0; }
+.pp .pp-cpc-chart .pp-dist-legend { color: var(--stat-text); font-size: 14px; }
+.pp .pp-cpc-bars { max-height: 500px; overflow: auto; }
 .pp .pp-cpc-bars button {
-  display: grid; grid-template-columns: 44px 1fr 64px; align-items: center; gap: 10px;
-  width: 100%; min-height: 36px; padding: 4px var(--stat-pad); text-align: left; background: transparent;
-  border: none; border-radius: 0; font-size: 14px; font-weight: 600; color: var(--stat-blue);
+  display: grid; grid-template-columns: 80px 1fr; align-items: center; gap: 12px;
+  width: 100%; min-height: 44px; padding: 8px var(--stat-pad); text-align: left; background: transparent;
+  border: none; border-radius: 0; font-size: 15px; font-weight: 600; color: var(--stat-blue);
 }
+.pp .pp-cpc-bars button + button { border-top: 1px solid var(--stat-line); }
 .pp .pp-cpc-bars button:is(:hover,:focus-visible):enabled { background: var(--pp-light); outline-offset: -3px; }
-.pp .pp-cpc-bars button:is(:hover,:focus-visible):enabled > :first-child { text-decoration: underline; }
-.pp .pp-cpc-bars strong { text-align: right; color: var(--stat-ink); font-size: 15px; }
-.pp .pp-cpc-track { background: #edf1f7; height: 10px; border-radius: 5px; }
-.pp .pp-cpc-track > span { display: block; background: var(--cpc-bar); height: 100%; border-radius: inherit; }
+.pp .pp-cpc-bars button:is(:hover,:focus-visible):enabled .pp-cpc-code { text-decoration: underline; }
+.pp .pp-cpc-code { display: flex; align-items: center; gap: 7px; }
+.pp .pp-cpc-bar {
+  display: grid; grid-template-columns: 42px minmax(0, 1fr) 64px; gap: 12px; align-items: center;
+  text-align: right; font-size: 13px; line-height: 21px; font-weight: 500; color: var(--stat-text);
+}
+.pp .pp-cpc-bar strong { color: var(--stat-ink); font-size: 14px; }
+.pp .pp-cpc-track { background: #eef2f8; height: 11px; border-radius: 0 4px 4px 0; }
+.pp .pp-cpc-track > span { display: block; background: var(--outcome); height: 100%; border-radius: inherit; }
 .pp .pp-cpc-table .pp-stat-grid tr > :nth-child(2) { font-weight: 700; color: var(--stat-blue); }
 .pp .pp-stat-panel .pp-table { max-height: 500px; overflow: auto; font-variant-numeric: tabular-nums; }
 .pp .pp-stat-panel .pp-table table { table-layout: auto; }
@@ -589,8 +593,6 @@
   .pp .pp-stat-switch button { padding-inline: 9px; }
 }
 @container (max-width: 920px) {
-  .pp .pp-cpc-charts { grid-template-columns: 1fr; }
-  .pp .pp-cpc-bars button { min-height: 40px; }
   .pp .pp-stat-toolbar { gap: 8px; }
   .pp .pp-stat-period label > span:first-child { display: none; }
 }
@@ -628,6 +630,12 @@
 }
 
 @container (max-width: 650px) {
+  .pp .pp-cpc-chart > header { padding-block: 10px; }
+  .pp .pp-cpc-chart .pp-dist-legend { gap: 4px 10px; font-size: 12px; }
+  .pp .pp-cpc-bars button { grid-template-columns: 42px minmax(0, 1fr); gap: 6px; font-size: 14px; }
+  .pp .pp-cpc-code svg { display: none; }
+  .pp .pp-cpc-bar { grid-template-columns: 36px minmax(0, 1fr) 54px; gap: 6px; font-size: 12px; }
+  .pp .pp-cpc-bar strong { font-size: 13px; }
   .pp .pp-stat { --stat-pad: 14px; --stat-gap: 12px; }
   .pp .pp-stat-actions { gap: 6px; }
   .pp .pp-stat-actions button.pp-small { padding: 6px 10px; font-size: 14px; }
@@ -695,10 +703,12 @@
   .pp .pp-stat-drill, .pp .pp-stat-graph-toggle, .pp :is(.pp-stat-bureau,.pp-stat-group) button svg { display: none; }
   .pp :is(.pp-stat-bureau,.pp-stat-group) th button { color: inherit; min-height: 0; }
   .pp .pp-performance-chart { print-color-adjust: exact; }
-  .pp .pp-cpc-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); print-color-adjust: exact; }
+  .pp .pp-cpc-chart { print-color-adjust: exact; }
   .pp .pp-cpc-bars { max-height: none; overflow: visible; }
-  .pp .pp-cpc-bars button { break-inside: avoid; min-height: 0; padding: 3px; grid-template-columns: 34px 1fr 44px; }
-  .pp .pp-cpc-bars :is(button,strong) { font-size: 10px; }
+  .pp .pp-cpc-bars button { break-inside: avoid; min-height: 0; padding: 3px; grid-template-columns: 40px 1fr; }
+  .pp .pp-cpc-bars :is(button,strong,.pp-cpc-bar) { font-size: 10px; line-height: 14px; }
+  .pp .pp-cpc-code svg { display: none; }
+  .pp .pp-cpc-track { height: 8px; }
   .pp .pp-performance-chart table tr > :is(td,th) { padding: 5px; }
   .pp .pp-performance-chart .pp-dist-stack > button { min-height: 26px; }
   .pp .pp-performance-chart .pp-usage-link { min-height: 0; min-width: 0; margin: 0; color: inherit; text-decoration: none; font-size: inherit; }
