@@ -4,7 +4,7 @@ import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook'
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
-import { breakdownLabels, bureauLabel, cpcChartGroups, cpcMetrics, detailTables, exportTables, percent, rateParts, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
+import { breakdownLabels, bureauLabel, cpcChartGroups, cpcLinePath, cpcMetrics, detailTables, exportTables, percent, rateParts, reportTables, sortRows, tableRows, type ModelGroup, type Row, type Sort, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
 import type { Actor } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
@@ -105,10 +105,64 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
   </details>;
 }
 
-function CpcDetails({ stats, openModels }: { stats: Stats; openModels: OpenModels }) {
+type CpcGroups = ReturnType<typeof cpcChartGroups>;
+const cpcTicks = [0, 1, 2, 3, 4, 5];
+
+function CpcPlot({ groups, openModels }: { groups: CpcGroups; openModels: OpenModels }) {
   const { busy } = usePortal();
-  const metrics = cpcMetrics(stats).filter(metric => metric.bars.length);
+  const viewport = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const scroll = viewport.current;
+    if (!scroll || !scroll.clientWidth) return;
+    // Fit whole subclasses between the two axes, with space for a 100.0% label.
+    const observer = new ResizeObserver(([entry]) => {
+      const visible = Math.max(1, Math.floor(entry.contentRect.width / 78));
+      scroll.style.setProperty('--cpc-slot', 100 / visible + '%');
+    });
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, []);
+
+  function axis(percent: boolean) {
+    return <div className="pp-cpc-axis" aria-hidden="true">
+      {cpcTicks.map(tick => <span key={tick} style={{ bottom: tick * 20 + '%' }}>
+        {percent ? tick * 20 + '%' : tick + '점'}
+      </span>)}
+    </div>;
+  }
+  return <div className="pp-cpc-plot">
+    {axis(false)}
+    <div ref={viewport} className="pp-cpc-scroll">
+      <div className="pp-cpc-series" style={{ minWidth: 'calc(' + groups.length + ' * var(--cpc-slot, 78px))' }}>
+        {cpcTicks.map(tick => <span key={tick} className="pp-cpc-guide" style={{ bottom: tick * 20 + '%' }} />)}
+        <svg viewBox={'0 0 ' + groups.length + ' 1'} preserveAspectRatio="none" aria-hidden="true">
+          {(['citation', 'usage'] as const).map(key =>
+            <path key={key} data-metric={key} d={cpcLinePath(groups, key)} vectorEffect="non-scaling-stroke" />)}
+        </svg>
+        {groups.map(({ cpc4, points }) => {
+          const score = points.find(p => p.key === 'score');
+          const rates = points.filter(p => p.key !== 'score').sort((a, b) => b.fraction - a.fraction);
+          return <button key={cpc4} type="button" disabled={busy} onClick={() => openModels({ kind: 'cpc', cpc4 })}
+            aria-label={[cpc4, ...points.map(p => p.title + ' ' + p.value), 'AI 모델별 통계 보기'].join(', ')}>
+            {score && <span className="pp-cpc-column" style={{ height: score.fraction * 100 + '%' }} />}
+            {rates.map(({ key, fraction, value }, i) =>
+              <span key={key} data-metric={key} className="pp-cpc-point" style={{ bottom: fraction * 100 + '%' }}>
+                <strong data-below={i === 1 && rates[0].fraction - fraction < 0.16} data-low={fraction < 0.12}>{value}</strong>
+              </span>)}
+            <span className="pp-cpc-code">{cpc4}</span>
+            {score && <strong className="pp-cpc-score">{score.value}</strong>}
+          </button>;
+        })}
+      </div>
+    </div>
+    {axis(true)}
+  </div>;
+}
+
+function CpcDetails({ stats, openModels }: { stats: Stats; openModels: OpenModels }) {
+  const metrics = cpcMetrics(stats).filter(metric => metric.points.length);
   if (!metrics.length) return <Empty>표시할 CPC 서브클래스 통계가 없습니다.</Empty>;
+  const groups = cpcChartGroups(metrics);
   return <>
     <section className="pp-stat-panel pp-cpc-chart" aria-label="CPC 서브클래스별 비교 그래프">
       <header>
@@ -120,21 +174,11 @@ function CpcDetails({ stats, openModels }: { stats: Stats; openModels: OpenModel
             </span>)}
         </div>
       </header>
-      <div className="pp-cpc-bars">
-        {cpcChartGroups(metrics).map(({ cpc4, bars }) =>
-          <button key={cpc4} type="button" disabled={busy} onClick={() => openModels({ kind: 'cpc', cpc4 })}
-            aria-label={[cpc4, ...bars.map(b => b.title + ' ' + b.value), 'AI 모델별 통계 보기'].join(', ')}>
-            <span className="pp-cpc-code">{cpc4}<AppIcon name="arrow-right" size={16} /></span>
-            <span className="pp-cpc-group">
-              {bars.map(({ key, title, fraction, value }) =>
-                <span key={key} className="pp-cpc-bar" data-metric={key}>
-                  <span>{key === 'score' ? '평균' : title}</span>
-                  <span className="pp-cpc-track"><span style={{ width: fraction * 100 + '%' }} /></span>
-                  <strong>{value}</strong>
-                </span>)}
-            </span>
-          </button>)}
-      </div>
+      <CpcPlot groups={groups} openModels={openModels} />
+      {groups.length > 10 && <div className="pp-cpc-print">
+        {Array.from({ length: Math.ceil(groups.length / 10) }, (_, i) =>
+          <CpcPlot key={i} groups={groups.slice(i * 10, i * 10 + 10)} openModels={openModels} />)}
+      </div>}
     </section>
     {metrics.map(({ key, title, table }) =>
       <section key={key} className="pp-stat-panel pp-cpc-table">

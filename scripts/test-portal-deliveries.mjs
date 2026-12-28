@@ -94,20 +94,25 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
     {...models[2], cpc4:'미분류'},
   ];
   const [scores, citations, used] = report.cpcMetrics({models, cpcPerformance, noticeStats:{}});
-  assert.deepEqual(scores.bars.map(b=>[b.cpc4,b.value]), [['C03D','4.00점'],['B02C','2.00점'],['D04E','2.00점']]);
-  assert.deepEqual(citations.bars.map(b=>[b.cpc4,b.value]), [['C03D','75.0%'],['B02C','0.0%']]);
-  assert.deepEqual(used.bars.map(b=>[b.cpc4,b.value]), [['C03D','66.7%'],['B02C','0.0%']]);
+  assert.deepEqual(scores.points.map(b=>[b.cpc4,b.value]), [['C03D','4.00점'],['B02C','2.00점'],['D04E','2.00점']]);
+  assert.deepEqual(citations.points.map(b=>[b.cpc4,b.value]), [['C03D','75.0%'],['B02C','0.0%']]);
+  assert.deepEqual(used.points.map(b=>[b.cpc4,b.value]), [['C03D','66.7%'],['B02C','0.0%']]);
   assert.equal(used.table.rows[0][1], '66.7% (2건)');
   for (const metric of [scores,citations,used]) {
-    assert.deepEqual(metric.table.rows.map(row=>row[0]),metric.bars.map(b=>b.cpc4));
-    assert.ok(metric.bars.every(b=>b.fraction>=0 && b.fraction<=1));
+    assert.deepEqual(metric.table.rows.map(row=>row[0]),metric.points.map(b=>b.cpc4));
+    assert.ok(metric.points.every(b=>b.fraction>=0 && b.fraction<=1));
   }
   const grouped = report.cpcChartGroups([scores,citations,used]);
   assert.deepEqual(grouped.map(g=>g.cpc4), ['B02C','C03D','D04E']);
-  assert.deepEqual(grouped[0].bars.map(b=>b.value), ['2.00점','0.0%','0.0%']);
-  assert.deepEqual(grouped[1].bars.map(b=>b.fraction), [4/5,3/4,2/3]);
-  assert.deepEqual(grouped[2].bars.map(b=>b.key), ['score']);
+  assert.deepEqual(grouped[0].points.map(b=>b.value), ['2.00점','0.0%','0.0%']);
+  assert.deepEqual(grouped[1].points.map(b=>b.fraction), [4/5,3/4,2/3]);
+  assert.deepEqual(grouped[2].points.map(b=>b.key), ['score']);
   assert.deepEqual(report.cpcChartGroups([]), []);
+  // Zero is a point on the baseline, and an absent metric breaks the line.
+  assert.equal(report.cpcLinePath(grouped,'citation'), 'M0.5,1L1.5,0.25');
+  assert.equal(report.cpcLinePath([grouped[0],grouped[2],grouped[1]],'citation'), 'M0.5,1M2.5,0.25');
+  assert.equal(report.cpcLinePath([grouped[2]],'usage'), '');
+  assert.equal(report.cpcLinePath([grouped[0]],'usage'), 'M0.5,1');
 }
 
 function checkReport(stats) {
@@ -310,7 +315,7 @@ async function checkNoticeStats(admin, items, db) {
     const missing=(await admin(path)).cpcPerformance.find(row=>row.cpc4==='미분류');
     assert.ok(missing.notice.partial);
     const bySubclass=report.cpcMetrics(await admin(path));
-    assert.ok(bySubclass.every(metric=>metric.bars.every(b=>b.cpc4!=='미분류')));
+    assert.ok(bySubclass.every(metric=>metric.points.every(b=>b.cpc4!=='미분류')));
     assert.equal(bySubclass.find(m=>m.key==='usage').table.total[0], '전체 (미분류 포함)');
     const unclassified=await admin(path+'?cpc4='+encodeURIComponent('미분류'));
     assert.equal(unclassified.applications,missing.applications);

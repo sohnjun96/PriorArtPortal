@@ -212,9 +212,11 @@ export function detailTables(s: Stats, all: boolean, group: 'model' | 'division'
   return { evaluation, distribution, usage };
 }
 
+type CpcMetric = 'score' | 'citation' | 'usage';
+
 export function cpcMetrics(s: Stats) {
   const { rows, total } = performanceRows(s, false, 'cpc');
-  function metric(key: string, title: string, basis: string, columns: string[],
+  function metric(key: CpcMetric, title: string, basis: string, columns: string[],
     measure: (row: PerformanceRow) => { fraction: number; value: string; cells: Row } | null) {
     // Filter each metric independently. A measured zero is a valid result.
     const readings = rows.flatMap(row => {
@@ -222,12 +224,12 @@ export function cpcMetrics(s: Stats) {
       return result ? [{ row, ...result }] : [];
     });
     const entries = readings.filter(r => r.row.name !== '미분류').sort((a, b) => b.fraction - a.fraction);
-    const bars = entries.map(({ row, fraction, value }) => ({ cpc4: row.name, fraction, value }));
+    const points = entries.map(({ row, fraction, value }) => ({ cpc4: row.name, fraction, value }));
     const overall = measure(total);
     const caption = entries.length === readings.length ? '전체' : '전체 (미분류 포함)';
     const table = groupedTable(breakdownLabels.cpc, title, [title, ...columns], entries,
       overall ? [caption, ...overall.cells] : undefined);
-    return { key, title, basis, bars, table };
+    return { key, title, basis, points, table };
   }
   return [
     metric('score', '품질점수 평균', '5점 만점', ['평가 문헌', ...bandColumns], r => {
@@ -255,15 +257,31 @@ export function cpcMetrics(s: Stats) {
 
 export function cpcChartGroups(metrics: ReturnType<typeof cpcMetrics>) {
   // The tables rank different sets of subclasses. Join the series by code, never by rank.
-  const groups = new Map<string, { key: string; title: string; fraction: number; value: string }[]>();
-  for (const { key, title, bars } of metrics) {
-    for (const { cpc4, fraction, value } of bars) {
+  const groups = new Map<string, { key: CpcMetric; title: string; fraction: number; value: string }[]>();
+  for (const { key, title, points } of metrics) {
+    for (const { cpc4, fraction, value } of points) {
       const group = groups.get(cpc4) ?? [];
       group.push({ key, title, fraction, value });
       groups.set(cpc4, group);
     }
   }
-  return Array.from(groups, ([cpc4, bars]) => ({ cpc4, bars })).sort((a, b) => a.cpc4.localeCompare(b.cpc4));
+  return Array.from(groups, ([cpc4, points]) => ({ cpc4, points })).sort((a, b) => a.cpc4.localeCompare(b.cpc4));
+}
+
+// The SVG uses one horizontal unit per subclass. Start a new segment after a missing rate.
+export function cpcLinePath(groups: ReturnType<typeof cpcChartGroups>, key: 'citation' | 'usage') {
+  let path = '';
+  let command = 'M';
+  groups.forEach(({ points }, i) => {
+    const rate = points.find(p => p.key === key);
+    if (!rate) {
+      command = 'M';
+      return;
+    }
+    path += command + (i + 0.5) + ',' + (1 - rate.fraction);
+    command = 'L';
+  });
+  return path;
 }
 
 export type Sort = { index: number; direction: 'ascending' | 'descending' };
