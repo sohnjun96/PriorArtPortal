@@ -138,11 +138,17 @@ export const DELIVERY_DRAFTS = [
   )`,
 ];
 
+export const FAMILY_CACHE = [
+  `CREATE TABLE IF NOT EXISTS portal_family_cache (
+    lookup TEXT PRIMARY KEY, expires TEXT NOT NULL, metadata TEXT NOT NULL
+  )`,
+];
+
 let initialized: Promise<void> | undefined;
 export async function initPortal(db: D1Database) {
   initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS, ...BUREAU_NOTICES, ...UTILIZATION_SCHEMA,
     ...NOTICE_CHECKS, ...PC_ASSIGNMENTS, ...EVALUATION_WORK, ...REQUEST_MEMOS, ...MANUAL_UTILIZATION,
-    ...DELIVERY_DRAFTS].map(sql => db.prepare(sql)))
+    ...DELIVERY_DRAFTS, ...FAMILY_CACHE].map(sql => db.prepare(sql)))
     .then(() => undefined).catch(error => { initialized = undefined; throw error; });
   await initialized;
 }

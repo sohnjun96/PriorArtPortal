@@ -217,6 +217,7 @@ async function vendor(op,url,body) {
 const callTimes=[];
 let rejectNext=false;
 let pendingHistory=false;
+let familyOffline=false;
 let missingHistory=false;
 let laterGrant=false;
 let dispatchFailures=0;
@@ -227,6 +228,12 @@ async function outbound(req) {
       return new Response(recoveredPdf.bytes,{headers:{'Content-Type':'application/pdf'}});
     const model = req.method==='POST' && url.href==='https://api.openai.com/v1/responses';
     const op = model ? 'responses' : url.pathname.split('/').pop();
+    // This fixture isolates the history and notice services. Never send its
+    // artificial citation pairs to a live family endpoint.
+    if (req.method==='GET' && url.origin==='https://plus.kipris.or.kr' &&
+        ['familyInfoSearchDOCPubNumber','familyInfo','patentFamilyInfo','openNumberSearchInfo','registrationNumberSearchInfo'].includes(op))
+      return familyOffline ? new Response(null,{status:502}) :
+        new Response('<response><header><resultCode>00</resultCode></header><body><items/></body></response>');
     if (historyOnly) assert(books.slice(0,2).includes(op));
     let body, key = op;
     if (model) {
@@ -707,6 +714,23 @@ async function run(sandbox) {
       assert.equal(a.novelty,mode==='after' && refs[0]===delivered[0]);
       assert.deepEqual(await examiner(path+mode),{assessment:a,stale:false});
     }
+  }
+  if (!live) {
+    // Simulate an older unmatched decision and a family product outage.
+    await db.prepare("UPDATE portal_utilization SET assessment=json_remove(assessment,'$.family') WHERE mode='after' AND request_id=?")
+      .bind(req.requestId).run();
+    await db.prepare('DELETE FROM portal_family_cache').run();
+    const saved=await examiner(path+'after');
+    const before=callTimes.length;
+    const again=status=>worker(path+'after&batch=1&retry=family','POST',{lastChecked:saved.assessment.checked},status);
+    familyOffline=true;
+    assert.equal((await again(502)).code,'FAMILY_LOOKUP_FAILED');
+    assert.deepEqual(await examiner(path+'after'),saved);
+    familyOffline=false;
+    assert.equal((await again(200)).outcome,'none');
+    assert.equal((await again(200)).outcome,'skipped');
+    assert.equal(callTimes.length,before);
+    log('PASS failed family check preserves old decision. Retry reuses the stored notice.');
   }
   log('PASS',live ? 'live' : 'offline',(checks.length+revisions.length)*2,'mode checks and readbacks');
 }

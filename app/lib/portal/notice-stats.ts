@@ -1,5 +1,5 @@
 import { integer, required, value } from './common';
-import { decided, grantDispatch, historyJoins, missingBodyReason, retryable, retryBodyReason, started } from './notice-checks';
+import { decided, familyEligible, grantDispatch, historyJoins, missingBodyReason, retryable, retryBodyReason, started } from './notice-checks';
 import { deliveryRevisionSql, type Ctx } from './store';
 
 export type NoticeCounts = {
@@ -52,7 +52,7 @@ function scoredRequests(singleModel:boolean) {
     SELECT DISTINCT request_id AS id,created FROM jobs WHERE result_id IS NOT NULL
   ), evidence AS MATERIALIZED (
     SELECT r.id, (a.request_id IS NOT NULL OR l.request_id IS NOT NULL) AS checked,
-      ${started} AS started, ${decided} AS decided, ${retryable} AS retryable,
+      ${started} AS started, ${decided} AS decided, ${retryable} AS retryable, ${familyEligible} AS family_target,
       CASE WHEN mu.request_id IS NOT NULL THEN 1
         WHEN a.request_id IS NOT NULL THEN a.delivery_revision=${deliveryRevisionSql} END AS current_delivery,
       coalesce(json_extract(mu.decision,'$.grade'),json_extract(a.assessment,'$.grade')) AS combined_grade,
@@ -85,7 +85,7 @@ function scoredRequests(singleModel:boolean) {
     ${singleModel ? 'SELECT id,NULL,grade,novelty,first_match FROM by_model'
       : 'SELECT id,NULL,combined_grade,coalesce(json_array_length(selected_novelty)>0,combined_novelty),json_array_length(first_models)>0 FROM evidence'}
   ), scored AS (
-    SELECT g.id,g.model,e.checked,e.started,e.decided,e.retryable,e.current_delivery,e.basis,
+    SELECT g.id,g.model,e.checked,e.started,e.decided,e.retryable,e.family_target,e.current_delivery,e.basis,
       CASE WHEN e.current_delivery THEN
         CASE WHEN e.basis='directGrant' THEN 'full' WHEN e.missing_body THEN 'awaiting' ELSE g.grade END
       END AS grade,
@@ -128,6 +128,7 @@ export function noticeStatsSql(singleModel:boolean, grouped:boolean) {
       JOIN request_groups g ON g.request_id=s.id WHERE s.model IS NULL` : ''}
   ) SELECT model,bureau,division,cpc4,COUNT(*) AS delivered,SUM(checked) AS checked,SUM(started) AS started,
     COUNT(*) FILTER (WHERE NOT started AND NOT decided) AS targets,
+    COUNT(*) FILTER (WHERE family_target) AS familyTargets,
     COUNT(*) FILTER (WHERE checked AND NOT started AND NOT decided) AS waiting,
     COUNT(*) FILTER (WHERE started AND retryable) AS retryable,
     COUNT(*) FILTER (WHERE started AND retryable AND grade='awaiting') AS awaiting,

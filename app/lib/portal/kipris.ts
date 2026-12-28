@@ -62,7 +62,7 @@ function asDate(value: unknown) {
   return Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date ? date : '';
 }
 
-type Dispatch = (send:()=>Promise<Response>)=>Promise<Response>;
+export type Dispatch = (send:()=>Promise<Response>)=>Promise<Response>;
 function connection(input: string, dispatch?:Dispatch) {
   const number = normalizeApplicationNumber(input);
   if (!number || !number.startsWith('10')) throw new PortalError(400, '국내 특허 출원번호를 확인해 주세요.');
@@ -131,6 +131,69 @@ async function xml(url: URL, maxBytes: number, operation?:string, dispatch?:Disp
   if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw fail();
   if (XMLValidator.validate(source) !== true) throw new ProviderFailure('XML');
   return source;
+}
+
+const familyServices = {
+  openNumberSearchInfo:'patUtiModInfoSearchSevice',
+  registrationNumberSearchInfo:'patUtiModInfoSearchSevice',
+  patentFamilyInfo:'patUtiModInfoSearchSevice',
+  familyInfoSearchDOCPubNumber:'patFamInfoSearchService',
+  familyInfo:'ForeignPatentBibliographicService',
+  openFullTextInfo:'ForeignPatentImageAndFullTextService',
+  registrationFullTextInfo:'ForeignPatentImageAndFullTextService',
+};
+export type FamilyOperation = keyof typeof familyServices;
+
+// KIPRIS publishes these REST examples with either an empty header or resultCode 00.
+// Keep the approved paths and access key here, never in a cached row or an exception.
+export async function familyRecords(operation:FamilyOperation, params:Record<string,string>, dispatch:Dispatch) {
+  const key=envValue('KIPRIS_API_KEY');
+  if (!key) throw new PortalError(503,'KIPRIS Plus 연결을 확인해 주세요.','KIPRIS_UNCONFIGURED');
+  const url=new URL('/openapi/rest/'+familyServices[operation]+'/'+operation,base);
+  url.search=new URLSearchParams({...params,accessKey:key}).toString();
+  const root=row(parser.parse(await xml(url,3*1024*1024,'인용문헌 관계 · '+operation,dispatch)).response);
+  const header=row(root.header), body=row(root.body);
+  const code=text(header.resultCode);
+  if ((code!=='00' && (code || text(header.resultMsg))) || !('items' in body || 'item' in body))
+    throw new ProviderFailure('REJECTED');
+  const name=operation==='openNumberSearchInfo' || operation==='registrationNumberSearchInfo' ? 'PatentUtilityInfo' : operation;
+  const items=row(body.items ?? body);
+  const rows=[...list(items[name]),...list(items.item).flatMap(i=>list(row(i)[name] ?? i))].map(row);
+  if (!rows.length && Object.keys(items).length && Number(body.totalCount)!==0) throw fail();
+  return rows;
+}
+
+export async function familyPublicationPdf(application:string|undefined, country:string, literature:string,
+  registration:boolean, dispatch:Dispatch) {
+  if (country==='KR') {
+    if (!application) return;
+    const key=envValue('KIPRIS_API_KEY');
+    if (!key) return;
+    const service=createPatentDocumentService({accessKey:key,serviceKey:envValue('KIPRIS_SERVICE_KEY') || key,
+      fetcher:(url,init)=>dispatch(async()=>{await onCall('패밀리 비교 · 국내 전문'); return fetch(url,init);})});
+    const doc=await service.metadata({number:application,numberType:'application',kind:registration?'registration':'publication'});
+    return readFamilyFile(doc.fileUrl,dispatch);
+  }
+  if (!/^[0-9]{12}[A-Z][0-9]?$/.test(literature)) return;
+  const rows=await familyRecords(registration?'registrationFullTextInfo':'openFullTextInfo',
+    {countryCode:country,literatureNumber:literature},dispatch);
+  if (rows.length!==1 || !text(rows[0].path)) return;
+  const url=new URL(text(rows[0].path).replace(/^http:/i,'https:'));
+  if (url.origin!=='https://www.kipris.or.kr' || url.username || url.password ||
+      url.pathname!=='/abpat/remoteFile.do' || url.searchParams.get('method')!=='fullText' ||
+      url.searchParams.get('cntry')!==country || url.searchParams.get('publ_key')!==country+literature) return;
+  return readFamilyFile(url.href,dispatch);
+}
+
+async function readFamilyFile(url:string,dispatch:Dispatch) {
+  const response=await dispatch(async()=>{
+    await onCall('패밀리 비교 · 공보 PDF');
+    return fetch(url,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});
+  });
+  if (!response.ok) throw fail();
+  const bytes=await boundedBytes(response,12*1024*1024);
+  assertPdfBytes(bytes);
+  return bytes;
 }
 
 async function metadata(conn: ReturnType<typeof connection>, endpoint: keyof typeof paths,

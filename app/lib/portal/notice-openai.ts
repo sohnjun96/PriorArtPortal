@@ -27,14 +27,17 @@ true이면 noveltyEvidence에는 해당 인용번호(예 "인용발명 1")와 "�
 export function noticeInterpreter(): Interpreter | undefined {
   const key = envValue('OPENAI_API_KEY');
   if (!key) return;
-  return async ({laws,reasons,attachments}) => {
-    await recordApiUsage(WORKSPACE_USER_ID,'openai',['의견제출통지서 인용 근거 분석']);
+  return ({laws,reasons,attachments}) => structuredAnalysis(key,'의견제출통지서 인용 근거 분석',instructions,format,{laws,reasons,attachments});
+}
+
+export async function structuredAnalysis(key:string,operation:string,instructions:string,format:object,input:object) {
+    await recordApiUsage(WORKSPACE_USER_ID,'openai',[operation]);
     const response = await fetch('https://api.openai.com/v1/responses',{
       // workerd accepts manual or follow. Treat redirects as failures and never forward the key.
       method:'POST', redirect:'manual', signal:AbortSignal.timeout(65_000),
       headers:{Authorization:'Bearer ' + key,'Content-Type':'application/json'},
       body:JSON.stringify({model:envValue('OPENAI_MODEL') || 'gpt-6-luna', store:false,
-        max_output_tokens:8000, instructions, input:JSON.stringify({laws,reasons,attachments}), text:{format}}),
+        max_output_tokens:8000, instructions, input:JSON.stringify(input), text:{format}}),
     });
     if (!response.ok) throw new InterpretationError(response.status);
     const data = await response.json() as {status:string; output:{type:string; content?:{type:string; text?:string}[]}[]};
@@ -42,5 +45,4 @@ export function noticeInterpreter(): Interpreter | undefined {
     if (data.status !== 'completed' || parts?.length !== 1 || parts[0].type !== 'output_text' || !parts[0].text)
       throw new InterpretationError('incomplete');
     return JSON.parse(parts[0].text);
-  };
 }

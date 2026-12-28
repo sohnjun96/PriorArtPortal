@@ -9,8 +9,14 @@ export type DeliveredCitation = Reference & {
   rank:number; bibliography?:string; publication?:string; publicationDate?:string; volume?:string; issue?:string; pages?:string;
 };
 export type Delivered = { model: string; version: number; delivered: string; citations: DeliveredCitation[] };
+export type FamilyLink = {
+  key:string; name:string; basis:'application'|'simple'|'technical'|'review';
+  source:string; date?:string; reason?:string; models:string[];
+  evidence?:{notice:string; cited:string; supplied:string};
+};
 export type Finding = Reference & {
   label: string; evidence: string; novelty: boolean | null; noveltyEvidence: string;
+  links?:FamilyLink[];
 };
 export type Analysis = {
   event: ExamEvent; method: 'rules' | 'openai' | 'unavailable';
@@ -70,7 +76,7 @@ export function selectHistory(history: ExamEvent[], mode: AssessmentMode, reques
   return {...plan, grade:'review', reason:'거절결정서가 발송됐지만 평가 기간에 비교할 의견제출통지서가 없습니다.'};
 }
 
-// Convert the printed number, preserving country, kind and serial. A patent family is not a match.
+// Direct matches preserve country, kind and serial. Family evidence is verified separately.
 export function patentNumber(raw: string) {
   const input = raw.normalize('NFKC').toUpperCase().trim()
     .replace(/^(대한민국|한국|국내)/,'KR').replace(/^미국/,'US').replace(/^일본/,'JP')
@@ -154,7 +160,7 @@ export function referenceKey(ref: Reference) {
   return title ? 'npl:' + title : '';
 }
 
-function match(key: string, other: string) {
+export function directMatch(key: string, other: string) {
   if (!key || !other) return false;
   if (key === other) return true;
   // A publication kind may be absent from the notice. Do not equate explicit A and B.
@@ -166,8 +172,12 @@ function compare(notice: Analysis | undefined, deliveries: Delivered[], plan?: P
   const documents = deliveries.flatMap(d => d.citations.map(c => ({ ...c, model:d.model, key:referenceKey(c),journal:deliveredJournal(c) })));
   const findings = (notice?.findings ?? []).map(f => {
     const key = referenceKey(f);
-    const matches = documents.filter(c => match(key,c.key) || !!c.journal && c.journal===key)
-      .map(({model,rank,name}) => ({model, rank, name}));
+    const matches = documents.flatMap<{model:string;rank:number;name:string;link?:number}>(({model,rank,name,key:other,journal}) => {
+      const hit = {model,rank,name};
+      if (directMatch(key,other) || !!journal && journal===key) return [hit];
+      const link = f.links?.findIndex(l=>l.key===other && l.models.includes(model) && l.basis!=='review') ?? -1;
+      return link<0 ? [] : [{...hit,link}];
+    });
     return {...f, key, matches};
   });
   const unique = new Set(findings.map(f => f.key));
@@ -216,5 +226,6 @@ export function evaluate(plan: Plan, analyses: Analysis[], deliveries: Delivered
 }
 export type Assessment = ReturnType<typeof evaluate> & {
   mode: AssessmentMode; requested: string; checked: string; sample: boolean; outstanding: number;
+  family?:{version:number; checked:string; before:Grade; pending?:boolean};
   example?: keyof typeof import('./assessment-sample').examples;
 };

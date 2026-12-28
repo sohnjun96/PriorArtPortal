@@ -48,3 +48,5 @@ verify('migrations/0016_manual_utilization.sql', 'Store request-level utilizatio
   statements('MANUAL_UTILIZATION', 'app/lib/portal/schema.ts'));
 verify('migrations/0017_delivery_drafts.sql', 'Keep private delivery drafts separate from published result versions.',
   statements('DELIVERY_DRAFTS', 'app/lib/portal/schema.ts'));
+verify('migrations/0018_family_cache.sql', 'Cache public patent identifiers and publication dates only.',
+  statements('FAMILY_CACHE', 'app/lib/portal/schema.ts'));

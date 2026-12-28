@@ -6,6 +6,8 @@ import { execFileSync } from 'node:child_process';
 if (process.env.CF_PAGES === '1' && process.env.CF_PAGES_BRANCH === 'main') {
   const title = execFileSync('git',['log','-1','--format=%s'],{encoding:'utf8'}).trim();
   const check = ['scripts/test-notice-sample.mjs','--live'];
+  if (title.endsWith('[check-sample-family]'))
+    execFileSync(process.execPath,['scripts/test-patent-family.mjs','--live'],{stdio:'inherit'});
   if (title.endsWith('[check-sample-notices]')) execFileSync(process.execPath,check,{stdio:'inherit'});
   if (title.endsWith('[check-sample-history]')) execFileSync(process.execPath,[...check,'--history-only'],{stdio:'inherit'});
   if (title.endsWith('[check-sample-legacy]')) {

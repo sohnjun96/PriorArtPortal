@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { examples } from '@/app/lib/portal/assessment-sample';
-import { utilizationLabels as grades, type Assessment, type AssessmentMode, type AssessmentSummary, type Grade, type ManualGrade } from '@/app/lib/portal/utilization';
+import { utilizationLabels as grades, type Assessment, type AssessmentMode, type AssessmentSummary, type FamilyLink, type Grade, type ManualGrade } from '@/app/lib/portal/utilization';
 import { ManualEvidence, UtilizationPanel } from './manual-utilization';
 import { call, modelText, problem, timeText, useData, usePortal } from './common';
 
@@ -40,20 +40,38 @@ function Novelty({hit,grade}:{hit:boolean | null; grade:Grade}) {
 
 type AssessedNotice = Assessment['notices'][number];
 
-function MatchSummary({ findings }: Pick<AssessedNotice, 'findings'>) {
+function LinkEvidence({link}:{link:FamilyLink}) {
+  const labels={application:'동일 출원',simple:'동일 패밀리',technical:'인용 구성 일치',review:'추가 검증'};
+  const proof=link.evidence;
+  return <details className="pp-family-proof" data-review={link.basis==='review'}>
+    <summary>{labels[link.basis]}</summary>
+    {link.basis==='review' && <span>{link.models.map(modelText).join(' · ')} {link.name}</span>}
+    <span>{link.source}</span>
+    {link.date && <span>공보 발행일 <time>{link.date}</time></span>}
+    {link.reason && <span>{link.reason}</span>}
+    {proof && <><b>거절이유</b><span>{proof.notice}</span>
+      <b>인용 공보</b><span>{proof.cited}</span>
+      <b>납품 공보</b><span>{proof.supplied}</span></>}
+  </details>;
+}
+
+function MatchSummary({ findings }: {findings:(AssessedNotice['findings'][number] & {reviews:FamilyLink[]})[]}) {
   // A repeated citation or a hit from several models still counts as one document.
   const keys = new Set(findings.map(ref => ref.key || ref.name));
   const matched = new Set(findings.filter(ref => ref.matches.length).map(ref => ref.key || ref.name));
+  const review = new Set(findings.filter(ref=>ref.reviews.length && !matched.has(ref.key || ref.name)).map(ref=>ref.key || ref.name));
   return <div className="pp-match-summary">
     <span>일치 {matched.size}건</span>
-    <span>불일치 {keys.size - matched.size}건</span>
+    <span>불일치 {keys.size - matched.size - review.size}건</span>
+    {review.size>0 && <span>추가 검증 {review.size}건</span>}
   </div>;
 }
 
 function Notice({ notice, model, partial = false }: { notice: AssessedNotice; model?: string; partial?: boolean }) {
-  const findings = model ? notice.findings.map(ref => ({
-    ...ref, matches: ref.matches.filter(match => match.model === model),
-  })) : notice.findings;
+  const findings = notice.findings.map(ref => ({
+    ...ref, matches: ref.matches.filter(match => !model || match.model === model),
+    reviews: ref.links?.filter(link=>link.basis==='review' && (!model || link.models.includes(model))) ?? [],
+  }));
   return <div className="pp-util-notice">
     <small>발송번호 {notice.event.sendNumber} · {notice.source==='pdf' && '통지서 PDF · '}{methods[notice.method]}
       {notice.kind==='cited' && notice.inventiveStep!=null && (notice.inventiveStep ? ' · 진보성 통지' : ' · 진보성 미통지')}
@@ -72,11 +90,15 @@ function Notice({ notice, model, partial = false }: { notice: AssessedNotice; mo
         </div></th>
         <td>{ref.novelty == null ? '미확인' : ref.novelty ? '해당' : '비해당'}</td>
         <td><div className="pp-util-matches">
-          {partial && <b data-matched={ref.matches.length > 0}>{ref.matches.length ? '일치' : '불일치'}</b>}
+          {partial && (!!ref.matches.length || !ref.reviews.length) &&
+            <b data-matched={ref.matches.length > 0}>{ref.matches.length ? '일치' : '불일치'}</b>}
           {ref.matches.length ? <div>{ref.matches.map(m => <div key={m.model + '/' + m.rank}>
             <strong>{modelText(m.model)} {m.rank}위{!partial && ' 일치'}</strong>
             {m.name !== ref.name && <span>{m.name}</span>}
-          </div>)}</div> : !partial && '일치 없음'}
+            {m.link!==undefined && ref.links?.[m.link] ? <LinkEvidence link={ref.links[m.link]} />
+              : ref.kind==='patent' && <span>문헌번호 일치</span>}
+          </div>)}</div> : !partial && !ref.reviews.length && '일치 없음'}
+          {ref.reviews.map(link=><LinkEvidence key={link.key} link={link} />)}
         </div></td>
       </tr>)}</tbody>
     </table>}
@@ -118,6 +140,9 @@ function Outcome({data}:{data:Assessment}) {
       </div>
       {focus && <b>{focus.date} {focus.title}</b>}
       <p>{data.reason}</p>
+      {data.family?.pending ? <p>패밀리 조회 미완료 · 문헌번호 기준 판정입니다.</p>
+        : data.family && data.family.before!==data.grade &&
+          <p>패밀리 반영 · {grades[data.family.before]} → {grades[data.grade]}</p>}
       {data.outstanding > 0 && <small>아직 납품하지 않은 모델 {data.outstanding}개는 제외했습니다.</small>}
     </div>
     {data.grade!=='awaiting' && data.models.map(m => <div key={m.model} className="pp-util-model">

@@ -90,6 +90,13 @@
 }
 .pp .pp-util-matches > b[data-matched=false] { color: var(--pp-error); background: var(--pp-error-bg); }
 .pp .pp-util-matches > div { flex: 1 1 90px; min-width: 0; }
+.pp .pp-family-proof { flex-basis: 100%; font-size: 14px; margin-top: 4px; overflow-wrap: anywhere; }
+.pp .pp-family-proof summary { font-weight: 600; color: var(--pp-blue); cursor: pointer; }
+.pp .pp-family-proof[data-review=true] summary { color: var(--pp-pending); }
+.pp .pp-family-proof[open] { padding: 6px; background: var(--pp-head); border-radius: 6px; }
+.pp .pp-family-proof b { display: block; margin-top: 6px; }
+.pp .pp-family-proof time { white-space: nowrap; }
+.pp .pp-match-summary span:nth-child(3) { color: var(--pp-pending); }
 @container (max-width: 530px) {
   .pp .pp-util-comparison :is(th,td) { padding: 7px 4px; font-size: 13px; }
   .pp .pp-util-comparison tr > :nth-child(2) { width: 72px; }

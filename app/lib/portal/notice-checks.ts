@@ -37,24 +37,38 @@ export const decided = `(mu.request_id IS NOT NULL OR ${confirmedAssessment} OR 
 export const retryable = `(mu.request_id IS NULL AND json_extract(a.assessment,'$.grade') IN ('review','awaiting')
   AND json_extract(a.assessment,'$.notices[0].event.kind')='notice'
   AND a.delivery_revision=${deliveryRevisionSql} AND NOT (${latestDecided}))`;
+// Match the visible badge. A newer 'latest' lookup must not replace a saved 'after' decision.
+const saved='coalesce(a.assessment,l.assessment)';
+export const familyEligible=`(CASE WHEN mu.request_id IS NULL
+  AND json_extract(${saved},'$.grade') IN ('partial','none')
+  AND coalesce(a.delivery_revision,l.delivery_revision)=${deliveryRevisionSql}
+  AND (json_extract(${saved},'$.family.version') IS NULL OR json_extract(${saved},'$.family.pending')=1)
+  AND json_extract(${saved},'$.notices[0].kind')='cited'
+  THEN EXISTS(SELECT 1 FROM json_each(${saved},'$.notices[0].findings') f WHERE json_extract(f.value,'$.kind')='patent')
+    AND EXISTS(SELECT 1 FROM portal_jobs j JOIN portal_citations p ON p.result_id=j.result_id
+      WHERE j.request_id=r.id AND json_extract(p.citation,'$.kind')='patent')
+  ELSE 0 END)`;
 function targetCondition(c:Ctx) {
+  if (c.query.get('retry')==='family') return familyEligible;
   return c.query.get('retry')==='review' ? `${started} AND ${retryable}` : `NOT ${started} AND NOT ${decided}`;
 }
 
 export type NoticeTarget = {
-  requestId:string; applicationNumber:string; bureau:string; demo:boolean; lastChecked:string;
+  requestId:string; applicationNumber:string; bureau:string; demo:boolean; lastChecked:string; mode?:'after'|'latest';
 };
 export type NoticePage = { items:NoticeTarget[]; cursor:string };
 export type NoticeOutcome = 'full' | 'partial' | 'none' | 'review' | 'awaiting' | 'waiting' | 'skipped';
 
 export async function noticeTargets(c:Ctx, base:string, args:string[]):Promise<NoticePage> {
   c.allow(c.actor.via==='session' && (c.manager || c.demo));
+  const family=c.query.get('retry')==='family';
   const cursor = value(c.query.get('cursor'),150,true);
   const limit = 100;
   // A keyset cursor stays valid as completed requests leave the result set.
   const rows = await c.all<Omit<NoticeTarget,'demo'>>(base + `, candidates AS (
     SELECT DISTINCT request_id AS id,created,bureau,number FROM jobs WHERE result_id IS NOT NULL AND request_id>?
-  ) SELECT r.id AS requestId,r.number AS applicationNumber,r.bureau,${lastChecked} AS lastChecked
+  ) SELECT r.id AS requestId,r.number AS applicationNumber,r.bureau,
+    ${family?'coalesce(a.mode,l.mode) AS mode,coalesce(a.checked,l.checked)':lastChecked} AS lastChecked
     FROM candidates r ${historyJoins}
     WHERE ${targetCondition(c)} ORDER BY r.id LIMIT ?`,...args,cursor,limit+1);
   const items = rows.slice(0,limit).map(row => {
@@ -68,16 +82,18 @@ export async function noticeTargets(c:Ctx, base:string, args:string[]):Promise<N
 // the saved history it saw in the list. Never rely on the browser to protect confirmed grades.
 export async function claimCheck(c:Ctx, requestId:string, batch:boolean) {
   const token = id();
+  const family=batch && c.query.get('retry')==='family';
   const args = [token,iso(300_000),requestId,c.bureau];
   if (batch) {
     c.allow(c.actor.via==='session' && (c.manager || c.demo));
     required(typeof c.body.lastChecked==='string','심사이력 확인 시각이 필요합니다.');
     args.push(value(c.body.lastChecked,40,true));
+    if (family) args.push(c.query.get('mode')!);
   }
   const claim = await c.first<{token:string}>(`INSERT INTO portal_notice_checks(request_id,token,expires)
     SELECT r.id,?,? FROM portal_requests r ${batch ? historyJoins : ''}
     WHERE r.id=? AND r.bureau=? AND r.cancelled IS NULL
-    ${batch ? `AND ${lastChecked}=? AND ${targetCondition(c)}` : ''}
+    ${batch ? `AND ${family?'coalesce(a.checked,l.checked)=? AND coalesce(a.mode,l.mode)=?':lastChecked+'=?'} AND ${targetCondition(c)}` : ''}
     ON CONFLICT(request_id) DO UPDATE SET token=excluded.token,expires=excluded.expires
     WHERE portal_notice_checks.expires<=? RETURNING token`,...args,iso());
   if (!claim && !batch) throw conflict('이 의뢰의 심사이력을 이미 조회 중입니다. 잠시 후 다시 시도해 주세요.');

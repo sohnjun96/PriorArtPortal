@@ -53,7 +53,7 @@ function component(name,imports) {
   },exports,sampleFetch);
   return exports;
 }
-const common=component('common',{'@/app/components/app-icon':{}});
+const common=component('common',{'@/app/components/app-icon':{},'@/app/lib/portal/job-states':{jobStateNames:{}}});
 const {useNoticeBatch:batchHook,NoticeBatch}=component('notice-batch',{
   './common':common,'@/app/lib/portal/assessment-sample':{examples:{sequence:'샘플'}},
 });
@@ -68,7 +68,9 @@ function retryButton() {
   return buttons.find(button=>label(button).includes('건만 재조회'));
 }
 
-for (const review of [false,true]) {
+for (const review of [false,true,'family']) {
+  const family=review==='family';
+  if (family) items[0].mode='latest';
   pages.length=posts.length=peak=0;
   const failed=items.slice(6);
   respond=id=>failed.some(item=>item.requestId===id) ? 502 : 'waiting';
@@ -76,6 +78,11 @@ for (const review of [false,true]) {
   await task;
   assert.equal(peak,2);
   assert.equal(posts.length,19);
+  if (family) {
+    assert.ok(pages.every(p=>p.get('retry')==='family'));
+    assert.equal(posts[0].query.get('mode'),'latest');
+    assert.ok(posts.every(p=>p.query.get('retry')==='family' && !('example' in p.body)));
+  }
   assert.equal(render().progress.errors.length,5);
   assert.equal(render('month=2026-11').progress,undefined);
   assert.equal(label(retryButton()),'실패 13건만 재조회');
@@ -105,10 +112,10 @@ for (const review of [false,true]) {
     const item=expected[i];
     assert.equal(path,'/api/v1'+(item.demo ? '/admin/deliveries' : '')+'/requests/'+item.requestId+'/utilization');
     assert.equal(query.get('batch'),'1');
-    assert.equal(query.get('retry'),review ? 'review' : null);
+    assert.equal(query.get('retry'),family ? 'family' : review ? 'review' : null);
     assert.equal(body.lastChecked,item.lastChecked);
   }
   assert.equal(render().progress.failed,0);
   assert.equal(retryButton(),undefined);
 }
-console.log('Passed sample batch concurrency, failed-only retries, interruption, review mode and scope checks.');
+console.log('Passed sample batch concurrency, failed-only retries, interruption, review and family modes, and scope checks.');

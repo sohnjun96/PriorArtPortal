@@ -768,6 +768,84 @@ async function checkManualUsage({admin,frontier,examiner,worker,request,readCase
   console.log('Passed scoped manual decisions, ordered references, real dispatch gating, model totals, batch protection and restore.');
 }
 
+async function checkFamilyUsage({db,frontier,examiner,request,second}) {
+  const {requestId:id}=request;
+  const base='/requests/'+id+'/utilization';
+  const targets='/stats/monthly?detail=notice-targets&retry=family';
+  const items=async()=> (await frontier(targets)).items;
+  const stats=async()=> (await frontier('/stats/monthly')).noticeStats;
+  const post=(item,actor=frontier,status=200)=>actor(base+'?mode='+item.mode+'&batch=1&retry=family','POST',
+    {lastChecked:item.lastChecked,example:'grant'},status);
+  const {evaluate,selectHistory}=await loadModule('app/lib/portal/utilization.ts');
+  await db.prepare(`UPDATE portal_citations SET citation=json_set(citation,'$.documentNumber','WO2015999991A1')
+    WHERE result_id IN (SELECT result_id FROM portal_jobs WHERE request_id=? AND model=?)`).bind(id,second).run();
+  const seed=async (mode,example,expected)=>{
+    const {assessment:fresh}=await frontier(base+'?mode='+mode,'POST',{example});
+    assert.equal(fresh.grade,'full');
+    assert.equal(fresh.family.before,expected);
+    const match=fresh.notices[0].findings.at(-1);
+    assert.equal(match.links[0].basis,'simple');
+    assert.equal(match.matches[0].model,second);
+    const deliveries=fresh.models.map(m=>({...m,citations:[{kind:'patent',rank:1,name:m.model===second?'WO2015999991A1':'KR20190001234A'}]}));
+    for (const n of fresh.notices) for (const f of n.findings) delete f.links;
+    const old={...fresh,...evaluate(selectHistory(fresh.history,mode,fresh.requested),fresh.notices,deliveries)};
+    delete old.family;
+    assert.equal(old.grade,expected);
+    await db.prepare('UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode=?')
+      .bind(JSON.stringify(old),id,mode).run();
+    return old;
+  };
+  const legacy=await seed('after','sequence','partial');
+  const before=await stats();
+  const [target]=await items();
+  assert.equal(target.requestId,id);
+  assert.equal(target.mode,'after');
+  assert.equal(before.familyTargets,1);
+  assert.equal((await frontier(targets+'&model=nonexistent')).items.length,0);
+  assert.equal((await items()).length,1);
+  await examiner(targets,'GET',undefined,403);
+  await post(target,examiner,404); // Another examiner cannot see the underlying request.
+  assert.deepEqual(await post({...target,lastChecked:''}),{outcome:'skipped'});
+  assert.deepEqual(await post({...target,mode:'latest'}),{outcome:'skipped'});
+  // Finish the examiner's ratings so a Frontier decision can race with a stale target list.
+  for (const job of request.jobs) {
+    const result=await db.prepare('SELECT result_id AS id FROM portal_jobs WHERE id=?').bind(job.jobId).first();
+    await db.prepare(`INSERT INTO portal_evaluations(result_id,owner,comment,updated)
+      SELECT ?,owner,'',created FROM portal_requests WHERE id=?`).bind(result.id,id).run();
+  }
+  const state=await frontier(base+'/manual');
+  const saved=await frontier(base+'/manual','PUT',{deliveryRevision:state.deliveryRevision,revision:null,grade:'none'});
+  assert.equal((await stats()).familyTargets,0);
+  assert.deepEqual(await items(),[]);
+  assert.deepEqual(await post(target),{outcome:'skipped'});
+  assert.deepEqual((await frontier(base+'?mode=after')).assessment,legacy);
+  await frontier(base+'/manual','DELETE',{deliveryRevision:saved.deliveryRevision,revision:saved.revision});
+  const results=await Promise.all([post(target),post(target)]);
+  assert.deepEqual(results.map(v=>v.outcome).sort(),['full','skipped']);
+  assert.ok(results.some(v=>v.changed));
+  const next=(await frontier(base+'?mode=after')).assessment;
+  assert.equal(next.checked,legacy.checked);
+  assert.deepEqual(next.history,legacy.history);
+  assert.deepEqual(next.selected,legacy.selected);
+  assert.equal(next.family.before,'partial');
+  assert.equal(next.grade,'full');
+  assert.equal(next.models.find(m=>m.model===second).novelty,true);
+  const after=await stats();
+  assert.equal(after.total.started,before.total.started);
+  assert.equal(after.total.full,before.total.full+1);
+  assert.equal(after.total.partial,before.total.partial-1);
+  assert.equal(after.familyTargets,0);
+  assert.deepEqual(await post(target),{outcome:'skipped'});
+  await db.prepare("DELETE FROM portal_utilization WHERE request_id=? AND mode='after'").bind(id).run();
+  await seed('latest','none','none');
+  const [recent]=await items();
+  assert.equal(recent.mode,'latest');
+  assert.equal((await post(recent)).outcome,'full');
+  assert.equal((await frontier(base+'?mode=after')).assessment,null);
+  assert.equal((await stats()).familyTargets,0);
+  console.log('Passed saved partial/none family reassessment, role, scope, manual exclusions, concurrency and timestamps.');
+}
+
 async function checkCatalog(admin, worker) {
   const policyPath = '/admin/bureaus/' + encodeURIComponent('샘플') + '/policy';
   const frontier = client();
@@ -1202,6 +1280,7 @@ async function checkCatalog(admin, worker) {
   console.log('Passed manual ground checks, unchanged grades, same-dispatch reuse and simultaneous novelty and inventive step.');
   console.log('Passed combined AI coverage, filtered versions, exclusion of undelivered models and stale grades.');
   await checkManualUsage({admin,frontier,examiner,worker,request:automatic,readCase,model,second});
+  await checkFamilyUsage({db,frontier,examiner,request:pinnedRequest,second});
 }
 
 try {

@@ -8,8 +8,9 @@ import { claimCheck, confirmedAssessment, grantDispatch, missingBodyReason, pace
 import { analyzeNotice, inventiveStep } from './notice-analysis';
 import { noticeInterpreter } from './notice-openai';
 import { examples, sampleHistory, isPracticeAssessment } from './assessment-sample';
+import { familyFailure, withFamilies } from './family-assessment';
 
-type RequestInfo = { number:string; created:string; revision:number; jobs:number };
+type RequestInfo = { number:string; created:string; referenceDate:string; revision:number; jobs:number };
 
 function showSourceStatus(item:Pick<AssessmentSummary,'grade'|'reason'>) {
   if (item.grade!=='review' || item.reason!==missingBodyReason) return;
@@ -76,7 +77,7 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
   const mode = c.query.get('mode');
   required(mode === 'after' || mode === 'latest','평가 기준을 선택해 주세요.');
   c.allow(c.actor.via === 'session');
-  const row = await c.first<RequestInfo>(`SELECT number,created,${revision} AS revision,
+  const row = await c.first<RequestInfo>(`SELECT number,created,reference_date AS referenceDate,${revision} AS revision,
     (SELECT count(*) FROM portal_jobs WHERE request_id=r.id) AS jobs
     FROM portal_requests r WHERE r.id=? AND r.bureau=? AND r.cancelled IS NULL AND (r.owner=? OR ?=1)`,
     requestId,c.bureau,c.actor.id,Number(c.manager || c.demo));
@@ -112,12 +113,14 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
     required(c.query.get('basis')==='1' && !batch && mode==='after' && !c.query.has('retry'),
       '진보성 확인은 의뢰 후 첫 통지 한 건씩만 가능합니다.');
   }
-  if (batch) required(mode==='after','일괄 조회는 의뢰 후 첫 통지 기준으로만 가능합니다.');
-  if (c.query.has('retry')) required(batch && c.query.get('retry')==='review','조회 오류 건의 재평가 요청을 확인해 주세요.');
+  const family=c.query.get('retry')==='family';
+  if (batch) required(mode==='after' || family,'일괄 조회는 의뢰 후 첫 통지 기준으로만 가능합니다.');
+  if (c.query.has('retry')) required(batch && (family || c.query.get('retry')==='review'),'재평가 요청을 확인해 주세요.');
   const token = await claimCheck(c,requestId,batch);
   if (!token) return {outcome:'skipped'};
   try {
     if (basis) return await checkInventiveStep(c,requestId,row,token);
+    if (family) return await reassessFamily(c,requestId,row,mode,token);
     const assessment = await assess(c,requestId,row,mode,token);
     if (!batch) return {assessment,stale:false};
     const outcome:NoticeOutcome = assessment.grade==='pending' || !assessment.history.some(e=>e.date>assessment.requested)
@@ -126,6 +129,41 @@ export async function utilizationEndpoint(c:Ctx, requestId:string) {
   } finally {
     await c.sql('DELETE FROM portal_notice_checks WHERE request_id=? AND token=?',requestId,token).run();
   }
+}
+
+// This explicit batch never refreshes the history timestamp or changes modes.
+// Check the claim, manual decision and delivery version again in the write.
+async function reassessFamily(c:Ctx, id:string, row:RequestInfo, mode:AssessmentMode, token:string) {
+  const stored=await c.first<{assessment:string}>(`SELECT assessment FROM portal_utilization
+    WHERE request_id=? AND mode=? AND checked=? AND delivery_revision=?`,id,mode,String(c.body.lastChecked),row.revision);
+  if (!stored) return {outcome:'skipped'};
+  const saved:Assessment=JSON.parse(stored.assessment);
+  const first=saved.notices[0];
+  if (!['partial','none'].includes(saved.grade) || !first || first.kind!=='cited' || saved.mode!==mode ||
+      saved.sample!==isPracticeAssessment(c) || saved.requested!==koreaDate(Date.parse(row.created)) ||
+      !first.event.sendNumber || first.event.sendNumber!==saved.selected[0]) return {outcome:'skipped'};
+  const deliveries=await loadDeliveries(c,id);
+  let next:Assessment;
+  try { next=await withFamilies(c,row,saved,deliveries); }
+  catch (error) { throw familyFailure(error); }
+  if (!['full','partial','none'].includes(next.grade) || next.matched<saved.matched || next.total!==saved.total ||
+      saved.models.some(m=>!next.models.some(n=>n.model===m.model && n.version===m.version && n.matched>=m.matched))) throw conflict();
+  const json=JSON.stringify(next);
+  required(new TextEncoder().encode(json).length<1_800_000,'패밀리 대조 근거가 너무 많아 기존 판정을 유지했습니다.');
+  await c.commit([
+    c.sql(`UPDATE portal_utilization SET assessment=? WHERE request_id=? AND mode=? AND checked=? AND delivery_revision=?
+      AND EXISTS (SELECT 1 FROM portal_requests r JOIN portal_notice_checks t ON t.request_id=r.id
+        WHERE r.id=? AND r.bureau=? AND r.cancelled IS NULL AND ${revision}=? AND t.token=? AND t.expires>?
+          AND NOT EXISTS (SELECT 1 FROM portal_manual_utilization mu WHERE mu.request_id=r.id AND mu.delivery_revision=?))`,
+      json,id,mode,saved.checked,row.revision,id,c.bureau,row.revision,token,iso(),row.revision),
+    c.guard(),c.event(id,mode+'/family/'+saved.grade+'/'+next.grade),
+  ],'납품본이나 직권 판정이 변경되어 재판정하지 않았습니다.');
+  return {outcome:next.grade,changed:next.grade!==saved.grade,
+    review:firstReview(next)};
+}
+
+function firstReview(assessment:Assessment) {
+  return assessment.notices[0]?.findings.some(f=>f.links?.some(l=>l.basis==='review')) ?? false;
 }
 
 // Fill just the missing ground of a confirmed first notice. The saved assessment
@@ -190,19 +228,31 @@ async function assess(c:Ctx, requestId:string, row:RequestInfo, mode:AssessmentM
   const sources = fixture ? selected.map(e => fixture.texts.find(t => t.event === e)!)
     : selected.length ? await examinationNotices(row.number,selected,pace) : [];
   const interpret = sample || !sources.length ? undefined : noticeInterpreter();
-  const analyses = await Promise.all(sources.map(async source => {
+  const analyses = await Promise.all(sources.map(async (source,index) => {
     if (sample || source.reasons.trim()) return analyzeNotice(source,interpret);
     const bytes=await examinationNoticePdf(row.number,source.event,pace);
     if (!bytes) return analyzeNotice(source);
     const pdf=await readNoticePdf(bytes,row.number,source).catch(()=>undefined);
     if (!pdf) return {event:source.event,method:'unavailable' as const,kind:'review' as const,findings:[],
       reason:'통지서 PDF에서 출원번호·발송번호와 거절이유를 함께 확인하지 못했습니다. 원문을 확인해 주세요.'};
+    sources[index]=pdf;
     return {...await analyzeNotice(pdf,interpret),source:'pdf' as const};
   }));
-  const assessment:Assessment = {
+  let assessment:Assessment = {
     ...evaluate(plan,analyses,deliveries), mode, requested, checked, sample, outstanding:row.jobs-deliveries.length,
     ...(sample && {example:example as keyof typeof examples}),
   };
+  if (analyses.some(n=>n.kind==='cited' && n.findings.some(f=>f.kind==='patent')) &&
+      deliveries.some(d=>d.citations.some(item=>item.kind==='patent'))) {
+    try { assessment=await withFamilies(c,row,assessment,deliveries,sources); }
+    catch (error) {
+      if (error instanceof PortalError && error.status===429) throw error;
+      if (await c.first(`SELECT 1 FROM portal_utilization a JOIN portal_requests r ON a.request_id=r.id
+        WHERE a.request_id=? AND a.mode=? AND a.delivery_revision=? AND ${confirmedAssessment}`,requestId,mode,row.revision))
+        throw familyFailure(error);
+      assessment.family={version:1,checked:iso(),before:assessment.grade,pending:true};
+    }
+  }
   const json = JSON.stringify(assessment);
   if (assessment.grade==='awaiting' && await c.first(`SELECT 1 FROM portal_utilization a JOIN portal_requests r ON a.request_id=r.id
     WHERE a.request_id=? AND a.mode=? AND a.delivery_revision=? AND ${confirmedAssessment}`,
