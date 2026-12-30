@@ -1,3 +1,4 @@
+import { constructSortFn, createSortedRowModel, rowSortingFeature, tableFeatures } from '@tanstack/react-table';
 import { modelText } from './common';
 import type { NoticeCounts, NoticeReason } from '@/app/lib/portal/notice-stats';
 
@@ -268,37 +269,36 @@ export function cpcChartGroups(metrics: ReturnType<typeof cpcMetrics>) {
   return Array.from(groups, ([cpc4, points]) => ({ cpc4, points })).sort((a, b) => a.cpc4.localeCompare(b.cpc4));
 }
 
-// The SVG uses one horizontal unit per subclass. Start a new segment after a missing rate.
-export function cpcLinePath(groups: ReturnType<typeof cpcChartGroups>, key: 'citation' | 'usage') {
-  let path = '';
-  let command = 'M';
-  groups.forEach(({ points }, i) => {
-    const rate = points.find(p => p.key === key);
-    if (!rate) {
-      command = 'M';
-      return;
-    }
-    path += command + (i + 0.5) + ',' + (1 - rate.fraction);
-    command = 'L';
+// A missing result leaves a gap in the line. Keep measured zeroes on the axis.
+export function cpcSeries(groups: ReturnType<typeof cpcChartGroups>, key: CpcMetric) {
+  return groups.map(({ points }) => {
+    const point = points.find(p => p.key === key);
+    return point ? point.fraction * (key === 'score' ? 5 : 100) : null;
   });
-  return path;
 }
 
-export type Sort = { index: number; direction: 'ascending' | 'descending' };
+const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() });
 const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
+const compare = constructSortFn({
+  sort: (a, b) => typeof a === 'number' && typeof b === 'number' ? a - b : collator.compare(String(a), String(b)),
+});
 
-export function sortRows(rows: Row[], { index, direction }: Sort) {
-  // Numeric columns can include display units. Never parse model or version names as decimals.
-  const numeric = (cell: string | number) => typeof cell === 'number' || /^\d+(?:\.\d+)?(?:%|점|시간|위)$/.test(cell) || !!rateParts(cell);
-  return [...rows].sort((left, right) => {
-    const a = left[index], b = right[index];
-    if (a === b) return 0;
-    if (a === '—' || b === '—') return a === '—' ? 1 : -1;
-    const order = numeric(a) && numeric(b)
-      ? parseFloat(String(a)) - parseFloat(String(b))
-      : collator.compare(String(a), String(b));
-    return direction === 'ascending' ? order : -order;
-  });
+export function gridOptions({ rows, columns }: Pick<Table, 'rows' | 'columns'>) {
+  return {
+    features, data: rows, enableSortingRemoval: false, enableMultiSort: false,
+    columns: columns.map((header, index) => ({
+      id: String(index), header,
+      accessorFn: (row: Row) => {
+        const value = row[index];
+        if (value === '—') return undefined;
+        // Sort the percentage independently of the parenthesized sample size.
+        return typeof value === 'string' && (/^\d+(?:\.\d+)?(?:%|점|시간|위)$/.test(value) || rateParts(value))
+          ? parseFloat(value) : value;
+      },
+      sortFn: compare, sortUndefined: 'last' as const,
+      sortDescFirst: index !== 0 && !['비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(header),
+    })),
+  };
 }
 
 export function reportTables(s: Stats, all: boolean, display: 'screen' | 'export' = 'export') {

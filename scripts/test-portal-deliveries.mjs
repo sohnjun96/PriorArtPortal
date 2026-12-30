@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runInThisContext } from 'node:vm';
+import * as tanstack from '@tanstack/react-table';
 import { Miniflare } from 'miniflare';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as jsxRuntime from 'react/jsx-runtime';
@@ -26,9 +27,24 @@ assert.deepEqual(quotaPeriod(Date.parse('2024-12-31T15:00:00.000Z')), {
   start:'2024-12-31T15:00:00.000Z', end:'2025-01-31T15:00:00.000Z',
 });
 const report = await loadModule('app/portal/statistics-report.ts', id => {
+  if (id === '@tanstack/react-table') return tanstack;
   assert.equal(id, './common');
   return { modelText: String, numberText: String, timeText: String };
 });
+
+function sortRows(rows, { index, direction }) {
+  let sorted;
+  function Probe() {
+    const grid = tanstack.useTable({
+      ...report.gridOptions({ rows, columns: rows[0].map((_, i) => String(i)) }),
+      initialState: { sorting: [{ id: String(index), desc: direction === 'descending' }] },
+    });
+    sorted = grid.getRowModel().rows.map(row => row.original);
+    return null;
+  }
+  renderToStaticMarkup(jsxRuntime.jsx(Probe, {}));
+  return sorted;
+}
 
 // Numbered navigation is shared by the work lists, admin records and report details.
 {
@@ -53,7 +69,7 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
 // Check the dashboard with tied, missing and zero values as well as different sample sizes.
 {
   const rows = [['V2','—'],['V10','9.8%'],['V1','90.0%'],['V3','10.2%'],['V4','0.0%']];
-  const sort = (index, direction) => report.sortRows(rows, {index,direction}).map(row=>row[0]);
+  const sort = (index, direction) => sortRows(rows, {index,direction}).map(row=>row[0]);
   assert.deepEqual(sort(1,'descending'), ['V1','V3','V10','V4','V2']);
   assert.deepEqual(sort(1,'ascending'), ['V4','V10','V3','V1','V2']);
   assert.deepEqual(sort(0,'ascending'), ['V1','V2','V3','V4','V10']);
@@ -81,8 +97,8 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   const shares = [['A','—'],['B','10.2% (1,020건)'],['C','60.0% (3건)'],['D','10.2% (5건)']];
   assert.deepEqual(report.rateParts(shares[1][1]), {value:'10.2%', sample:'1,020건'});
   assert.equal(report.rateParts('—'), undefined);
-  assert.deepEqual(report.sortRows(shares,{index:1,direction:'descending'}).map(row=>row[0]), ['C','B','D','A']);
-  assert.deepEqual(report.sortRows(shares,{index:1,direction:'ascending'}).map(row=>row[0]), ['B','D','C','A']);
+  assert.deepEqual(sortRows(shares,{index:1,direction:'descending'}).map(row=>row[0]), ['C','B','D','A']);
+  assert.deepEqual(sortRows(shares,{index:1,direction:'ascending'}).map(row=>row[0]), ['B','D','C','A']);
   assert.equal(report.classified({full:0,partial:0,none:0,unresolved:3,started:3}),0);
 
   // Each series and its table cover the same subclasses, including measured zeros.
@@ -109,10 +125,9 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   assert.deepEqual(grouped[2].points.map(b=>b.key), ['score']);
   assert.deepEqual(report.cpcChartGroups([]), []);
   // Zero is a point on the baseline, and an absent metric breaks the line.
-  assert.equal(report.cpcLinePath(grouped,'citation'), 'M0.5,1L1.5,0.25');
-  assert.equal(report.cpcLinePath([grouped[0],grouped[2],grouped[1]],'citation'), 'M0.5,1M2.5,0.25');
-  assert.equal(report.cpcLinePath([grouped[2]],'usage'), '');
-  assert.equal(report.cpcLinePath([grouped[0]],'usage'), 'M0.5,1');
+  assert.deepEqual(report.cpcSeries(grouped,'score'), [2,4,2]);
+  assert.deepEqual(report.cpcSeries([grouped[0],grouped[2],grouped[1]],'citation'), [0,null,75]);
+  assert.deepEqual(report.cpcSeries(grouped,'usage'), [0,2/3*100,null]);
 }
 
 function checkReport(stats) {
@@ -198,7 +213,7 @@ async function checkNoticeStats(admin, items, db) {
   const divisionTables = report.detailTables(stats,true,'division');
   for (const table of Object.values(divisionTables)) {
     assert.equal(table.modelGroups.has(table.total),false);
-    for (const row of report.sortRows(table.rows,{index:1,direction:'descending'})) {
+    for (const row of sortRows(table.rows,{index:1,direction:'descending'})) {
       const group=table.modelGroups.get(row);
       assert.equal(group.kind,'division');
       assert.equal(row[0],'데모 · '+group.division);
@@ -303,7 +318,7 @@ async function checkNoticeStats(admin, items, db) {
     assert.deepEqual(cpc.total,sheet.total);
     const [scoresTable,citations,usage]=report.cpcMetrics(changed).map(metric=>metric.table);
     for (const table of [scoresTable,citations,usage]) {
-      for (const row of report.sortRows(table.rows,{index:0,direction:'descending'})) {
+      for (const row of sortRows(table.rows,{index:0,direction:'descending'})) {
         assert.deepEqual(table.modelGroups.get(row),{kind:'cpc',cpc4:row[0]});
       }
     }
