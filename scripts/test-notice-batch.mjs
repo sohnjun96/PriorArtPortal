@@ -46,7 +46,7 @@ function useState(initial) {
 const portal={bureau,dataPrefix:'',run(action){task=action();},refresh(){}};
 const react={useState,useRef:value=>useState({current:value})[0],useEffect(){},createContext:()=>portal,useContext:v=>v};
 function component(name,imports) {
-  const fileName=name+'.tsx';
+  const fileName=name + (name === 'session' ? '.ts' : '.tsx');
   const source=readFileSync(new URL('../app/portal/'+fileName,import.meta.url),'utf8');
   const {outputText}=ts.transpileModule(source,{fileName,compilerOptions:{
     module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,
@@ -59,7 +59,7 @@ function component(name,imports) {
   },exports,sampleFetch);
   return exports;
 }
-const common=component('common',{'@/app/components/app-icon':{},'@/app/lib/portal/job-states':{jobStateNames:{}}});
+const common=component('common',{'./session':component('session',{}),'@/app/components/app-icon':{},'@/app/lib/portal/job-states':{jobStateNames:{}}});
 const {useNoticeBatch:batchHook,NoticeBatch,NoticeBatchButton}=component('notice-batch',{
   './common':common,'@/app/lib/portal/assessment-sample':{examples:{sequence:'샘플'}},
 });

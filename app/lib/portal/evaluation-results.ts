@@ -110,13 +110,15 @@ export async function evaluationResults(c:Ctx, requestId:string) {
     required(previous===null || typeof previous==='string','전체 피드백 저장 버전을 확인해 주세요.');
     required(typeof c.body.memo==='string','전체 피드백을 확인해 주세요.');
     const memo = value(c.body.memo,requestMemoLimit,true);
-    const revision = id();
+    const revision = await c.autosaveRevision(requestId);
     await c.commit([
       c.sql(`INSERT INTO portal_request_memos (request_id,owner,revision,memo)
         SELECT ?,?,?,? WHERE (SELECT revision FROM portal_request_memos WHERE request_id=? AND owner=?) IS ?
         ON CONFLICT(request_id,owner) DO UPDATE SET revision=excluded.revision,memo=excluded.memo`,
         requestId,c.actor.id,revision,memo,requestId,c.actor.id,previous),
-      c.guard(),
+      c.sql(`INSERT INTO portal_guard(ok) SELECT 0 WHERE NOT EXISTS (
+        SELECT 1 FROM portal_request_memos WHERE request_id=? AND owner=? AND revision=?)`,
+        requestId,c.actor.id,revision),
     ],'다른 창에서 전체 피드백을 변경했습니다. 작성한 내용을 복사한 뒤 의뢰를 다시 열어 주세요.');
     return {revision};
   }

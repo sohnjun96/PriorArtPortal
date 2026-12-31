@@ -54,12 +54,20 @@ try {
     url.searchParams.set('bureau', scope);
     return new Request(url, { method, headers });
   };
+  // Verify the session-only field independently of the account directory comparisons.
+  async function sessionActor({ sessionScope, ...actor }) {
+    assert.equal(sessionScope, await common.digest(JSON.stringify([
+      actor.id, actor.loginId, actor.role, actor.bureau, actor.division, [...actor.frontierBureaus].sort(),
+    ])));
+    return actor;
+  }
   async function api(headers, method, path, body = {}, database = db) {
     const req = request(method, path, headers);
     const actor = await authenticate(req, database, scope);
     const response = await authEndpoint(req, database, scope, path.split('?')[0], actor, body);
     if (!response) return null;
     assert(response.ok);
+    if (method === 'GET' && path === '/me') return sessionActor(await response.json());
     return response.json();
   }
   async function signInResponse(body, path = '/auth/login') {
@@ -74,7 +82,7 @@ try {
     assert.match(set, /^__Host-portal_sample=ps_[a-f0-9]{64};/);
     assert.match(set, /HttpOnly; SameSite=Strict; Max-Age=28800; Secure/);
     const cookie = set.split(';')[0];
-    const me = await response.json();
+    const me = await sessionActor(await response.json());
     assert.deepEqual(await api({ cookie }, 'GET', '/me'), me);
     return {cookie};
   }

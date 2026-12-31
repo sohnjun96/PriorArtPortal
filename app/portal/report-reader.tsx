@@ -265,7 +265,7 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
   const { citations, overallReportMd, shortfallReason } = result.payload;
   const overall = overallReportMd?.trim();
   const evaluate = result.canEvaluate && !version;
-  const { ratings, submitted, state, error, update, flush, selected, select: selectCitation }
+  const { ratings, submitted, state, error, update, flush, compare, selected, select: selectCitation }
     = useEvaluation(result, work, entry, initialCitationId);
   const citation = citations[selected];
   const list = useRef<HTMLElement>(null);
@@ -399,7 +399,7 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
               aria-label={'문헌별 피드백 (선택) · 문헌 ' + rating.rank} value={rating.memo}
               onBlur={flush} onChange={e => update(selected, 'memo', e.target.value)} />
           </label>
-          <SaveStatus state={state} error={error} flush={flush} />
+          <SaveStatus state={state} error={error} flush={flush} compare={compare} />
           {actions}
         </aside>}
       </div>}

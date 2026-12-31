@@ -24,6 +24,14 @@ function initialRatings(result: Result, work?: EvaluationWork): Review[] {
   });
 }
 
+function describe(ratings: Review[], comment: string) {
+  const documents = ratings.map(r => [
+    '문헌 ' + r.rank, r.score == null ? '점수 미정' : r.score + '점',
+    r.cited == null ? '인용 미정' : r.cited ? '인용' : '미인용',
+  ].join(' · ') + (r.memo ? '\n' + r.memo : ''));
+  return [...documents, comment].filter(Boolean).join('\n\n');
+}
+
 // Each mounted delivery owns one queue, including while its model is hidden.
 export function useEvaluation(result: Result, work: EvaluationWork | undefined, entry: ModelEntry, initialCitationId?: string) {
   const { bureau, dataPrefix, busy } = usePortal();
@@ -38,21 +46,40 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
     // Drafts saved before position tracking resume at the first unrated document.
     return last >= 0 ? last : Math.max(0, ratings.findIndex(r => !isRated(r)));
   });
-  const submitted = !!work?.evaluation;
+  const [base, setBase] = useState(work);
+  const submitted = !!base?.evaluation;
   const revision = useRef(work?.revision ?? null);
-  const { state, error, flush, save, queue } = useAutosave<Draft>(
+  const { state, error, flush, save, queue, compare } = useAutosave<Draft>(
     resultVersionId, work?.draft ? 'draft' : work?.evaluation ? 'saved' : 'clean',
-    async snapshot => {
+    async (snapshot, id) => {
       const response = await call<{ revision: string; hasDraft: boolean }>(bureau, path + '?draft=1', 'PUT',
-        { resultVersionId, revision: revision.current, ...snapshot });
+        { resultVersionId, revision: revision.current, ...snapshot }, id);
       revision.current = response.revision;
       return response.hasDraft ? 'draft' : 'saved';
+    },
+    async snapshot => {
+      const current = await call<Result>(bureau, dataPrefix + '/results/' + result.resultId);
+      if (current.resultVersionId !== resultVersionId || !current.canEvaluate)
+        throw new Error('납품본 또는 평가 권한이 변경되었습니다. 메모를 복사한 뒤 의뢰를 다시 열어 주세요.');
+      const latest = await call<EvaluationWork>(bureau, path + '?draft=1&version=' + result.version);
+      const saved = initialRatings(result, latest);
+      const rebase = () => { revision.current = latest.revision; setBase(latest); };
+      return {
+        local: describe(snapshot.ratings, snapshot.comment),
+        server: describe(saved, latest.draft?.comment ?? latest.evaluation?.comment ?? ''),
+        rebase,
+        accept() {
+          rebase();
+          setRatings(saved);
+          return latest.draft ? 'draft' : latest.evaluation ? 'saved' : 'clean';
+        },
+      };
     },
   );
 
   function snapshot(next: Review[], index: number): Draft {
     // Keep comments saved by older clients when editing document ratings.
-    const comment = work?.draft?.comment ?? work?.evaluation?.comment ?? '';
+    const comment = base?.draft?.comment ?? base?.evaluation?.comment ?? '';
     return { ratings: next, comment, selectedCitationId: next[index]?.citationId ?? null, viewedAt: Date.now() };
   }
 
@@ -86,5 +113,5 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
     save(snapshot(next, index));
   }
 
-  return { ratings, selected, select, submitted, state, error, update, flush };
+  return { ratings, selected, select, submitted, state, error, update, flush, compare };
 }

@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Navigation from './navigation';
 import AppIcon from '@/app/components/app-icon';
 import { bureauPath, managedBureaus, parseBureau, SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import { quotaPeriod } from '@/app/lib/portal/quota';
 import SignIn from './sign-in';
+import { connectSession, type SessionPrompt } from './session';
+import { SessionDialog } from './session-dialog';
 import { ApiError, call, PortalContext, problem, useData, type FlushSave } from './common';
 import type { Actor, View } from './types';
 import { Accounts, Profile } from './management';
@@ -35,6 +37,10 @@ export default function Portal({ bureau }: { bureau: string }) {
   const { data: identity, error } = useData<Actor>(bureau, '/me', session);
   const destination = identity ? loginDestination(bureau, identity) : '';
   const actor = destination === '' ? identity : undefined;
+  const [prompt, setPrompt] = useState<SessionPrompt>();
+  useLayoutEffect(() => {
+    if (actor?.sessionScope) return connectSession(actor.sessionScope, setPrompt);
+  }, [actor]);
   const [selection, setView] = useState<View>();
   const view = selection ?? defaultView(actor);
   const [selectedBureau, setSelectedBureau] = useState(bureau);
@@ -126,10 +132,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       await action();
       if (success) setNotice({ text: success, failed: false });
     } catch (e) {
-      const expired = e instanceof ApiError && e.status === 401 && actor;
-      const dirty = unsaved.current || pendingSaves.current.size > 0;
-      if (expired && !dirty && !onError) reload();
-      const message = expired && dirty ? '로그인 시간이 지났습니다. 작성 내용을 따로 보관하고 다시 로그인하세요.' : problem(e);
+      const message = problem(e);
       if (onError) onError(message);
       else setNotice({ text: message, failed: true });
     } finally { pending.current = false; setBusy(false); }
@@ -180,6 +183,13 @@ export default function Portal({ bureau }: { bureau: string }) {
     });
   };
 
+  function exitSession() {
+    if (!confirm('이 화면을 종료할까요? 저장하지 않은 내용은 사라집니다.')) return;
+    pendingSaves.current.clear();
+    unsaved.current = false;
+    window.location.reload();
+  }
+
   let page: ReactNode;
   if (!actor) {
     if (destination === null) page = <div role="alert" className="pp-hint pp-alert">소속 심사국을 확인해 주세요. <button onClick={signOut}>로그아웃</button></div>;
@@ -211,6 +221,8 @@ export default function Portal({ bureau }: { bureau: string }) {
   return <PortalContext.Provider value={{ bureau: activeBureau, bureaus, selectBureau,
     run, busy, revision, refresh, setDirty, discard, trackSave, flushSaves, dataPrefix }}>
     <div className={actor ? 'pp pp-workspace' : 'pp pp-guest'}>
+      {prompt && actor && <SessionDialog actor={actor} bureau={bureau} prompt={prompt}
+        exit={exitSession} close={() => setPrompt(undefined)} />}
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>

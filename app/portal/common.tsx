@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { portalFetch } from './session';
 import AppIcon from '@/app/components/app-icon';
 import { jobStateNames } from '@/app/lib/portal/job-states';
 import type { RequestEvaluation } from '@/app/lib/portal/request-evaluation';
@@ -11,26 +12,31 @@ export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
 
-export async function call<T>(bureau: string, path: string, method = 'GET', data?: unknown, key?: string): Promise<T> {
-  const response = await fetch(apiUrl(bureau, path), {
-    method, cache: 'no-store',
+export async function call<T>(bureau: string, path: string, method = 'GET', data?: unknown, key?: string, signal?: AbortSignal): Promise<T> {
+  const response = await portalFetch(apiUrl(bureau, path), path, {
+    method, signal, cache: 'no-store',
     headers: method === 'GET' ? {} : {
       'Content-Type': 'application/json',
       'Idempotency-Key': key || crypto.randomUUID(),
     },
     body: data == null ? undefined : JSON.stringify(data),
   });
-  const value = await response.json().catch(() => null) as (T & {error?: string}) | null;
+  const value = await response.json().catch(error => {
+    if (response.ok && response.status !== 204 && !(error instanceof SyntaxError)) throw error;
+    return null;
+  }) as (T & {error?: string}) | null;
   if (!response.ok) {
     const id = response.status >= 500 && response.headers.get('X-Request-ID');
     const message = value?.error || '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
     throw new ApiError(message + (id ? ' 요청 번호 · ' + id : ''), response.status);
   }
-  if (value == null && response.status !== 204) throw new Error('서버 응답을 확인할 수 없습니다.');
+  if (value == null && response.status !== 204) throw new ApiError('서버 응답을 확인할 수 없습니다.', 502);
   return value as T;
 }
 
 export function problem(error: unknown) {
+  if (error instanceof DOMException && error.name === 'TimeoutError') return '응답 시간이 초과되었습니다. 연결을 확인하고 다시 시도해 주세요.';
+  if (error instanceof ApiError && error.status === 429) return '요청이 많습니다. 잠시 후 다시 시도해 주세요. ' + error.message;
   return error instanceof Error && !(error instanceof TypeError) ? error.message : '연결을 확인한 뒤 다시 시도해 주세요.';
 }
 
@@ -39,13 +45,13 @@ export function useData<T>(bureau: string, path: string, revision = 0): { data?:
   const [response, setResponse] = useState<{ id: string; data?: T; error?: unknown }>();
   useEffect(() => {
     if (!path) return;
-    let active = true;
-    call<T>(bureau, path).then(data => {
-      if (active) setResponse({ id, data });
+    const request = new AbortController();
+    call<T>(bureau, path, 'GET', undefined, undefined, request.signal).then(data => {
+      if (!request.signal.aborted) setResponse({ id, data });
     }, error => {
-      if (active) setResponse({ id, error });
+      if (!request.signal.aborted) setResponse({ id, error });
     });
-    return () => { active = false; };
+    return () => request.abort();
   }, [bureau, id, path]);
   return response?.id === id ? response : { previous: response?.data };
 }
@@ -101,7 +107,7 @@ export function Empty({ children }: { children: ReactNode }) {
 export function Download({ path, children }: { path: string; children: ReactNode }) {
   const { bureau, run, busy } = usePortal();
   return <button type="button" disabled={busy} className="pp-small" onClick={() => run(async () => {
-    const res = await fetch(apiUrl(bureau, path), { cache: 'no-store' });
+    const res = await portalFetch(apiUrl(bureau, path), path, { method: 'GET', cache: 'no-store' });
     if (!res.ok) throw new ApiError((await res.json().catch(() => null) as {error?: string} | null)?.error || '파일을 불러오지 못했습니다.', res.status);
     const link = document.createElement('a');
     link.href = URL.createObjectURL(await res.blob());

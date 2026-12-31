@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { citationKey } from '@/app/lib/portal/citations';
+import { bibliographyFields, citationKey } from '@/app/lib/portal/citations';
 import type { CitationDraft, DeliveryDraft, DeliveryWork } from '@/app/lib/portal/delivery-drafts';
 import { CitationInfo, References, ReportContext } from './report-reader';
 import { CitationEditor, ReportEditor } from './result-editor';
@@ -25,6 +25,24 @@ export function Deliver({ view, go }: { view: Submission; go: Go }) {
   </>;
 }
 
+function describe(draft: DeliveryDraft | null) {
+  if (!draft) return '초안 없음';
+  function document(item: Citation, claims = item.relatedClaims?.join(', ')) {
+    return [
+      '문헌 ' + item.rank + (item.kind === 'patent' ? ' · 특허문헌' : ' · 비특허문헌'),
+      item.title, item.documentNumber, item.bibliography,
+      ...bibliographyFields.map(({ key, label }) => item[key] && label + ' · ' + item[key]),
+      item.url, claims && '관련 청구항 · ' + claims, item.reportMd,
+    ].filter(Boolean).join('\n');
+  }
+  return [
+    draft.overall && '종합 보고서\n' + draft.overall,
+    ...draft.citations.map(item => document(item)),
+    ...draft.drafts.map(([, value]) => '편집 중인 ' + document(value.item, value.claims)),
+    draft.source && '가져올 자료\n' + draft.source,
+  ].filter(Boolean).join('\n\n');
+}
+
 function DeliveryEditor({ view, go, path, work, label }: {
   view: Submission; go: Go; path: string; work: DeliveryWork; label: string;
 }) {
@@ -43,17 +61,27 @@ function DeliveryEditor({ view, go, path, work, label }: {
   const modified = useRef(false);
   const revision = useRef(work.revision);
   const [updated, setUpdated] = useState(work.updated);
-  async function write(snapshot: DeliveryDraft | null) {
+  async function write(snapshot: DeliveryDraft | null, id?: string) {
     const saved = await call<{ revision: string; updated: string }>(bureau, path, 'PUT', {
       version: work.version, leaseId: work.leaseId, revision: revision.current, draft: snapshot,
-    });
+    }, id);
     revision.current = saved.revision;
     setUpdated(saved.updated);
   }
-  const { state, error, save, flush } = useAutosave<{ draft: DeliveryDraft | null }>(
-    'delivery:' + job.jobId, draft ? 'draft' : 'clean', async snapshot => {
-      await write(snapshot.draft);
+  const { state, error, save, flush, compare } = useAutosave<{ draft: DeliveryDraft | null }>(
+    'delivery:' + job.jobId, draft ? 'draft' : 'clean', async (snapshot, id) => {
+      await write(snapshot.draft, id);
       return snapshot.draft ? 'draft' : 'saved';
+    },
+    async snapshot => {
+      const latest = await call<DeliveryWork>(bureau, path);
+      if (latest.version !== work.version || latest.leaseId !== work.leaseId)
+        throw new Error('배정 또는 납품본이 변경되었습니다. 내용을 복사한 뒤 AI 검색에서 다시 열어 주세요.');
+      return {
+        server: describe(latest.draft), local: describe(snapshot.draft),
+        rebase() { revision.current = latest.revision; },
+        accept() { refresh(); return 'clean'; },
+      };
     },
   );
   // An import or citation edit updates several fields together. Queue only the
@@ -287,7 +315,7 @@ function DeliveryEditor({ view, go, path, work, label }: {
                 {pendingRank ? '문헌 ' + pendingRank + ' 수정 계속' : '새 문헌 입력 계속'}
               </button>}
               <div className="pp-delivery-save">
-                {error ? <SaveStatus state={state} error={error} flush={flush} /> : <small role="status">
+                {error ? <SaveStatus state={state} error={error} flush={flush} compare={compare} /> : <small role="status">
                   {state === 'saving' ? '초안 저장 중…' : state === 'draft' && updated ? <>
                     <span className="pp-tick" aria-hidden="true" />
                     {draft && updated === work.updated ? '초안 불러옴' : '초안 저장됨'}

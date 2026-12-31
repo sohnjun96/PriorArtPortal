@@ -13,18 +13,26 @@ function OverallMemo({ path, data, children }: {
   const { bureau, busy } = usePortal();
   const [memo, setMemo] = useState(data.memo);
   const revision = useRef(data.revision);
-  const { state, error, save, flush } = useAutosave<{ memo: string }>(
-    path, data.revision ? 'saved' : 'clean', async snapshot => {
-      const response = await call<{ revision: string }>(bureau, path, 'PUT', { ...snapshot, revision: revision.current });
+  const { state, error, save, flush, compare } = useAutosave<{ memo: string }>(
+    path, data.revision ? 'saved' : 'clean', async (snapshot, id) => {
+      const response = await call<{ revision: string }>(bureau, path, 'PUT', { ...snapshot, revision: revision.current }, id);
       revision.current = response.revision;
       return 'saved';
+    },
+    async snapshot => {
+      const latest = await call<RequestMemo>(bureau, path);
+      const rebase = () => { revision.current = latest.revision; };
+      return {
+        server: latest.memo, local: snapshot.memo, rebase,
+        accept() { rebase(); setMemo(latest.memo); return 'saved'; },
+      };
     },
   );
 
   return <section className="pp-overall-memo" aria-label="전체 피드백">
     <div>
       <label htmlFor="pp-request-memo">전체 피드백 <small>(선택)</small></label>
-      <SaveStatus state={state} error={error} flush={flush} />
+      <SaveStatus state={state} error={error} flush={flush} compare={compare} />
     </div>
     <textarea id="pp-request-memo" rows={3} maxLength={requestMemoLimit} value={memo} disabled={busy}
       placeholder="조사 결과 전반에 대한 의견을 남겨 주세요. 나만 볼 수 있습니다."

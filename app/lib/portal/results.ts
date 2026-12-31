@@ -175,10 +175,14 @@ async function evaluation(c:Ctx, row:JobRow, resultId:string) {
   // Model saves may arrive out of order. Use the time of the interaction, not arrival.
   const viewedAt = c.body.viewedAt == null ? Date.now() : integer(c.body.viewedAt,1,Number.MAX_SAFE_INTEGER);
   const draftData = hasDraft ? JSON.stringify({ratings,comment,selectedCitationId,viewedAt}) : null;
-  const revision = id();
   const previous = c.body.revision;
   const legacy = previous===undefined && !draft;
   required(legacy || previous===null || typeof previous==='string','평가 저장 버전을 확인해 주세요.');
+  // Drafts and memo-only edits share an opaque revision. Keep the first save
+  // time in it so even an acknowledgment retry returns the original timestamp.
+  const updated = iso();
+  const receipt = draft ? await c.autosaveRevision(resultId) + '.' : '';
+  const revision = draft ? receipt + updated : id();
   // Older submitters have no revision or memos. Preserve private notes and never overwrite a draft.
   const condition = legacy ? 'NOT EXISTS (SELECT 1 FROM portal_evaluation_work WHERE result_id=? AND draft IS NOT NULL)'
     : '(SELECT revision FROM portal_evaluation_work WHERE result_id=?) IS ?';
@@ -189,11 +193,20 @@ async function evaluation(c:Ctx, row:JobRow, resultId:string) {
       ON CONFLICT(result_id) DO UPDATE SET revision=excluded.revision,draft=excluded.draft,
         memos=CASE WHEN ? THEN memos ELSE excluded.memos END`,
       resultId,revision,draftData,JSON.stringify(memos),
-      row.id,resultId,resultId,...(legacy ? [] : [previous ?? null]),Number(legacy)),c.guard(),
+      row.id,resultId,resultId,...(legacy ? [] : [previous ?? null]),Number(legacy)),
+    // The compare-and-set writes nothing on retry. Accept it only while this
+    // delivery and the exact saved revision are still current in the same batch.
+    draft ? c.sql(`SELECT w.revision FROM portal_jobs j JOIN portal_evaluation_work w ON w.result_id=j.result_id
+      WHERE j.id=? AND j.result_id=? AND j.state='delivered'`,row.id,resultId) : c.guard(),
   ];
-  const updated = iso();
   if (!draft) statements.push(...publishEvaluation(c,resultId,row.owner,updated,comment,ratings));
-  await c.commit(statements,'다른 창에서 평가를 저장했거나 납품본이 변경되었습니다. 입력 내용을 복사한 뒤 결과를 다시 열어 주세요.');
+  const stale = '다른 창에서 평가를 저장했거나 납품본이 변경되었습니다. 입력 내용을 복사한 뒤 결과를 다시 열어 주세요.';
+  const batch = await c.commit(statements,stale);
+  if (draft) {
+    const stored = batch[1].results[0]?.revision;
+    if (typeof stored!=='string' || !stored.startsWith(receipt)) throw conflict(stale);
+    return {resultVersionId:resultId,updated:stored.slice(receipt.length),revision:stored,hasDraft};
+  }
   return {resultVersionId:resultId,updated,revision,hasDraft};
 }
 

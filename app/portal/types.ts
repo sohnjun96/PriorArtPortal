@@ -3,7 +3,7 @@ import type { ModelPrompt } from '@/app/lib/portal/prompts';
 import type { RequestEvaluation } from '@/app/lib/portal/request-evaluation';
 
 export type { Citation };
-export type Actor = { id: string; loginId?: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
+export type Actor = { id: string; sessionScope?: string; loginId?: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
 export type Organization = { bureau: string; divisions: string[] };
 export type Lookup = {
   lookupId: string; applicationNumber: string; title: string; publicationNumber: string;

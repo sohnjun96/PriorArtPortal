@@ -19,6 +19,7 @@ async function loadModule(file, resolve) {
   return exports;
 }
 const { setPromptActive } = await loadModule('app/lib/portal/prompts.ts');
+const { statsQuery } = await loadModule('app/portal/statistics-filters.tsx', () => ({}));
 const { quotaPeriod } = await loadModule('app/lib/portal/quota.ts');
 assert.deepEqual(quotaPeriod(Date.parse('2024-02-29T14:59:59.999Z')), {
   start:'2024-01-31T15:00:00.000Z', end:'2024-02-29T15:00:00.000Z',
@@ -1309,7 +1310,17 @@ async function checkCatalog(admin, worker) {
   assert.deepEqual(notices.models.map(m=>[m.model,m.started,m.full,m.partial,m.primaryMatch]),[[model,2,1,1,1],[second,1,0,1,1]]);
   const filteredStats = await frontier(version+'&promptVersion=v1');
   const filtered = filteredStats.noticeStats;
-  const byBureau = await admin('/stats/monthly?all=1');
+  // Exercise the same query builder used for official reports with demo rows present.
+  const official = '/stats/monthly?' + statsQuery({all:'1'});
+  const byBureau = await admin(official);
+  const oneBureau = await admin('/stats/monthly?' + statsQuery({drillBureau:'샘플'}));
+  for (const stats of [byBureau,oneBureau]) {
+    for (const key of ['applications','deliveredApplications','evaluatedApplications','models','divisionPerformance','cpcPerformance','noticeStats'])
+      assert.deepEqual(stats[key],frontierStats[key],key);
+    assert.ok(stats.accounts.every(r=>r.bureau==='샘플'));
+  }
+  assert.ok((await admin(official+'&detail=notice-targets')).items.every(item=>!item.demo));
+  assert.ok((await admin(official+'&detail=filters')).examiners.every(id=>!id.startsWith('가상')));
   assert.deepEqual(byBureau.bureauPerformance.map(row=>row.notice),[notices.total]);
   assert.equal(byBureau.bureauPerformance[0].requests,byBureau.requests);
   assert.equal(byBureau.bureauPerformance[0].delivered,byBureau.delivered);

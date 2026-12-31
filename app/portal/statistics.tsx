@@ -212,7 +212,7 @@ export function Statistics({ actor, go, detailed, drill }: {
   const pinnedDivision = organization?.division;
   const division = pinnedDivision ?? filters.division;
   const cpc4 = group?.kind === 'cpc' ? group.cpc4 : undefined;
-  const filter = statsQuery({ ...filters, division, drillBureau, cpc4 }, admin);
+  const filter = statsQuery({ ...filters, division, drillBureau, cpc4 });
   const batch = useNoticeBatch(filter);
   const { data, error } = useData<Stats>(bureau, '/stats/monthly' + (filter && '?' + filter), revision);
   useEffect(() => {
@@ -225,7 +225,7 @@ export function Statistics({ actor, go, detailed, drill }: {
     button?.scrollIntoView({ block: 'nearest' });
     restoreRow.current = undefined;
   }, [drill, data, error]);
-  const scope = [drillBureau ? bureauLabel(drillBureau) : all ? '전체 심사국' : bureau, !drillBureau && admin && '데모 포함', month || '전체 기간', division, cpc4 && 'CPC ' + cpc4, examiner,
+  const scope = [drillBureau ? bureauLabel(drillBureau) : all ? '전체 심사국' : bureau, month || '전체 기간', division, cpc4 && 'CPC ' + cpc4, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
   const showAll = !!all && !drillBureau;
   const title = drill?.division ? drill.division + ' AI 모델별 통계'

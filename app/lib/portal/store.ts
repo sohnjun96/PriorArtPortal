@@ -59,15 +59,25 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
     return { models, limit, bureauLimit, requestsPaused, maxCitations, version, ...(selected.length && { prompts: selected }) };
   }
   async function commit(statements: D1PreparedStatement[], conflictMessage?: string) {
-    try { await db.batch(statements); }
+    try { return await db.batch<Record<string, unknown>>(statements); }
     catch (error) {
       if (error instanceof Error && /portal_stale|UNIQUE constraint failed|CHECK constraint failed/i.test(error.message)) throw conflict(conflictMessage);
       throw error;
     }
   }
-  async function once<T>(work: () => Promise<{statements:D1PreparedStatement[]; response:T}>) {
+  function idempotencyKey() {
     const token = value(request.headers.get('Idempotency-Key'), 150);
     required(/^[a-zA-Z0-9._:-]+$/.test(token), 'Idempotency-Key를 확인해 주세요.');
+    return token;
+  }
+  // The current revision doubles as the receipt for a single autosave. Hash the
+  // input, including its base revision, before adding server-generated timestamps.
+  async function autosaveRevision(scope: string) {
+    if (!request.headers.has('Idempotency-Key')) return id();
+    return digest(JSON.stringify([actor.id, bureau, operation, scope, idempotencyKey(), body]));
+  }
+  async function once<T>(work: () => Promise<{statements:D1PreparedStatement[]; response:T}>) {
+    const token = idempotencyKey();
     const fingerprint = await digest(JSON.stringify(body));
     const keys = [actor.id, bureau, operation, token];
     const read = async ():Promise<T|null> => {
@@ -90,7 +100,7 @@ export function context(db: D1Database, actor: Actor, bureau: string, request: R
       throw error;
     }
   }
-  return { db, actor, bureau, workspace, admin, staff, manager, demo, includeDemo, demoBureau, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, once };
+  return { db, actor, bureau, workspace, admin, staff, manager, demo, includeDemo, demoBureau, query, method, body, path, sql, first, all, guard, allow, event, policy, commit, autosaveRevision, once };
 }
 
 export type JobRow = {

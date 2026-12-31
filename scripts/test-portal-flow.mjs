@@ -70,12 +70,13 @@ await verifyPageStyles();
 
 function client(key) {
   let cookie;
-  return async function api(path, method = 'GET', body, expected = success, replay = randomUUID()) {
+  async function api(path, method = 'GET', body, expected = success, replay = randomUUID(), scope) {
     const url = new URL('/api/v1' + path, base);
     url.searchParams.set('bureau', bureau);
     const headers = { Origin: base.origin };
     if (key) headers.Authorization = 'Bearer ' + key;
     if (cookie) headers.Cookie = cookie;
+    if (scope !== undefined) headers['X-Portal-Scope'] = scope;
     if (method !== 'GET') {
       headers['Content-Type'] = 'application/json';
       if (replay) headers['Idempotency-Key'] = replay;
@@ -92,9 +93,11 @@ function client(key) {
       assert.ok(value.includes('HttpOnly') && value.includes('SameSite=Strict'), 'Session cookie flags missing');
       cookie = value.split(';')[0];
     }
-    if (!res.ok) return { status: res.status };
+    if (!res.ok) return { status: res.status, code: data?.code };
     return data ?? res;
-  };
+  }
+  api.withScope = scope => (path, method, body, expected, replay) => api(path, method, body, expected, replay, scope);
+  return api;
 }
 
 const admin = client(), examiner = client(), frontier = client(), other = client();
@@ -113,10 +116,14 @@ async function createUser(api, loginId = '연습-' + randomUUID().slice(0, 18), 
   assert.deepEqual(await api('/auth/login', 'POST', initial), { mustChangePassword: true });
   await api('/me', 'GET', undefined, 401);
   const password = randomUUID();
-  await api('/auth/login', 'POST', { ...initial, newPassword: password });
-  assert.equal((await api('/me')).id, user.id);
-  await api('/auth/logout', 'POST', {});
+  const first = await api('/auth/login', 'POST', { ...initial, newPassword: password });
+  assert.match(first.sessionScope, /^[a-f0-9]{64}$/);
+  const tab = api.withScope(first.sessionScope);
+  assert.deepEqual(await tab('/me'), first);
+  await tab('/auth/logout', 'POST', {});
   const actor = await api('/auth/login', 'POST', { password, loginId: loginId.toUpperCase() });
+  assert.equal(actor.sessionScope, first.sessionScope);
+  assert.deepEqual(await tab('/me'), actor);
   assert.equal(actor.id, user.id);
   assert.equal(actor.loginId, loginId);
   assert.equal(actor.bureau, bureau);
@@ -460,11 +467,16 @@ async function checkDeliveryDraft(pc, job, leaseId) {
   await frontier(url, 'PUT', { ...input, leaseId: randomUUID() }, 409);
   await frontier(url, 'PUT', { ...input, draft: { ...draft, rank: 2 } }, 400);
   await frontier(url, 'PUT', { ...input, draft: { ...draft, drafts: [['missing', {}]] } }, 400);
-  const saved = await frontier(url, 'PUT', input);
+  const key = randomUUID();
+  const saved = await frontier(url, 'PUT', input, success, key);
+  assert.deepEqual(await frontier(url, 'PUT', input, success, key), saved);
+  // Older delivery editors retry the same snapshot with a fresh key.
   assert.equal((await frontier(url, 'PUT', input)).revision, saved.revision);
+  await frontier(url, 'PUT', { ...input, draft: { ...draft, overall: '다른 초안' } }, 409, key);
   const loaded = await frontier(url);
   assert.deepEqual(loaded.draft, draft);
   assert.equal(loaded.revision, saved.revision);
+  assert.equal(loaded.updated, saved.updated);
   const mine = await frontier('/jobs?limit=80&q=' + encodeURIComponent(job.applicationNumber));
   assert.ok(mine.items.find(item => item.jobId === job.jobId).hasDeliveryDraft);
   assert.ok(!JSON.stringify(mine).includes('비공개 납품 초안'));
@@ -478,6 +490,7 @@ async function checkDeliveryDraft(pc, job, leaseId) {
   assert.equal(concurrent.filter(item => item.status === 409).length, 1);
   const latest = await frontier(url);
   assert.equal(latest.revision, concurrent.find(item => item.revision).revision);
+  await frontier(url, 'PUT', input, 409, key);
   await frontier(path + '/results', 'POST', { leaseId, payload: payload(job), draftRevision: saved.revision }, 409);
   assert.deepEqual(await frontier(url), latest);
   const reset = await frontier(url, 'PUT', { ...input, revision: latest.revision, draft: null });
@@ -553,12 +566,20 @@ async function checkOptionalReports(pc) {
   // Removing empty reports from downloads must never renumber a later document.
   const report = '## 두 번째 문헌 분석\n\n가상 근거';
   const originalRatings = initial.citations.map(({ citationId, rank }) => ({ citationId, rank, score: null, cited: false }));
-  await examiner(result + '/evaluation?draft=1', 'PUT', {
+  const originalKey = randomUUID();
+  const originalDraft = {
     revision: null, resultVersionId: delivered.resultVersionId, selectedCitationId: originalRatings[1].citationId, ratings: originalRatings,
-  });
+  };
+  const work = result + '/evaluation?draft=1';
+  await examiner(work, 'PUT', originalDraft, success, originalKey);
+  const beforeRetry = await examiner(work);
+  // Without a client timestamp the server sets viewedAt once, including on a lost response.
+  assert.equal((await examiner(work, 'PUT', originalDraft, success, originalKey)).revision, beforeRetry.revision);
+  assert.deepEqual(await examiner(work), beforeRetry);
   assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'reviewing');
   const mixed = { ...list, overallReportMd: null, citations: [{ ...patent, reportMd: '  ' }, { ...paper, reportMd: report }] };
   const edited = await pc(result, 'PUT', { version: delivered.version, payload: mixed });
+  await examiner(work + '&version=1', 'PUT', originalDraft, 409, originalKey);
   assert.equal((await examiner('/requests/' + first.requestId)).evaluationState, 'pending');
   await examiner(download + 'part=overall', 'GET', undefined, 404);
   await examiner(download + 'part=citation&rank=1', 'GET', undefined, 404);
@@ -582,7 +603,6 @@ async function checkOptionalReports(pc) {
   const ratings = current.payload.citations.map(({ citationId, rank }) => ({ citationId, rank, score: rank + 2, cited: rank === 2 }));
   await examiner(result + '/evaluation', 'PUT', { resultVersionId: latest.resultVersionId, ratings: ratings.slice(1) }, 400);
   const evaluation = result + '/evaluation';
-  const work = evaluation + '?draft=1';
   const results = '/requests/' + first.requestId + '/evaluation';
   const progressPath = results + '?progress=1';
   const requestMemo = results + '?memo=1';
@@ -605,7 +625,11 @@ async function checkOptionalReports(pc) {
   await examiner(work, 'PUT', { ...partial, ratings: [...partial.ratings].reverse() }, 400);
   await examiner(work, 'PUT', { ...partial, ratings: [{...ratings[0], memo: 'a'.repeat(2001)},ratings[1]] }, 400);
   await examiner(evaluation, 'PUT', partial, 400);
-  const { revision } = await examiner(work, 'PUT', partial);
+  const partialKey = randomUUID();
+  const savedPartial = await examiner(work, 'PUT', partial, success, partialKey);
+  const { revision } = savedPartial;
+  assert.deepEqual(await examiner(work, 'PUT', partial, success, partialKey), savedPartial);
+  await examiner(work, 'PUT', { ...partial, comment: '다른 의견' }, 409, partialKey);
   const stored = await examiner(work);
   assert.equal(stored.revision, revision);
   assert.equal(stored.evaluation, null);
@@ -636,6 +660,7 @@ async function checkOptionalReports(pc) {
   await examiner(evaluation, 'PUT', { resultVersionId: latest.resultVersionId, ratings }, 409);
   const complete = { ...partial, revision, ratings: [ratings[0], partial.ratings[1]] };
   const submitted = await examiner(evaluation, 'PUT', complete);
+  await examiner(work, 'PUT', partial, 409, partialKey);
   const final = await examiner(work);
   assert.equal(final.draft, null);
   assert.equal(final.revision, submitted.revision);
@@ -692,7 +717,12 @@ async function checkOptionalReports(pc) {
   const scored = await examiner(lastWork, 'PUT', { ...lastForm, revision: undecided.revision });
   assert.deepEqual((await examiner(requestMemo)).scoredDrafts, [second.jobId]);
   const draftMemo = '평가 제출 전 작성한 전체 피드백';
-  const firstNote = await examiner(requestMemo, 'PUT', { memo: draftMemo, revision: null });
+  const memoKey = randomUUID();
+  const noteInput = { memo: draftMemo, revision: null };
+  const firstNote = await examiner(requestMemo, 'PUT', noteInput, success, memoKey);
+  assert.deepEqual(await examiner(requestMemo, 'PUT', noteInput, success, memoKey), firstNote);
+  await examiner(requestMemo, 'PUT', { ...noteInput, memo: '다른 의견' }, 409, memoKey);
+  await examiner(requestMemo, 'PUT', noteInput, 409);
   assert.deepEqual(await examiner(progressPath), { completedJobIds: [first.jobId, second.jobId] });
   assert.deepEqual(await examiner(requestMemo), { ...firstNote, memo: draftMemo, scoredDrafts: [second.jobId] });
   for (const account of [frontier, other, admin]) {
@@ -718,13 +748,16 @@ async function checkOptionalReports(pc) {
   await pc(results, 'POST', submission, 403);
   await examiner(results, 'POST', { versions: submission.versions.slice(1) }, 400);
   const previousRevision = (await examiner(work)).revision;
-  await examiner(lastWork, 'PUT', { ...lastForm, revision: scored.revision, comment: '두 번째 모델 의견' });
+  const lastKey = randomUUID();
+  const lastDraft = { ...lastForm, revision: scored.revision, comment: '두 번째 모델 의견' };
+  await examiner(lastWork, 'PUT', lastDraft, success, lastKey);
   await examiner(results, 'POST', submission, 409);
   assert.equal((await examiner(lastWork)).evaluation, null);
   const latestSubmission = snapshot(await examiner(preview));
   const submitKey = randomUUID();
   const receipt = await examiner(results, 'POST', latestSubmission, success, submitKey);
   assert.deepEqual(await examiner(results, 'POST', latestSubmission, success, submitKey), receipt);
+  await examiner(lastWork, 'PUT', lastDraft, 409, lastKey);
   assert.equal((await examiner(work)).revision, previousRevision);
   assert.equal((await examiner(lastWork)).draft, null);
   assert.equal((await examiner(lastWork)).evaluation.comment, '두 번째 모델 의견');
@@ -751,6 +784,7 @@ async function checkOptionalReports(pc) {
   await examiner(results, 'PUT', { memo: '가'.repeat(4001), revision: null }, 400);
   const memo = '두 모델의 선행기술 비교\n추가 검토 필요';
   const savedNote = await examiner(results, 'PUT', { memo, revision: firstNote.revision });
+  await examiner(requestMemo, 'PUT', noteInput, 409, memoKey);
   await examiner(requestMemo, 'PUT', { memo: '이전 창', revision: firstNote.revision }, 409);
   assert.equal((await examiner(requestMemo)).memo, memo);
   await examiner(results, 'PUT', { memo: '이전 창', revision: null }, 409);
@@ -815,15 +849,26 @@ try {
   await admin(policyPath, 'PUT', policy, 409);
   assert.ok(policy.models.length >= 2 && policy.limit >= 2 && policy.limit <= 10, 'Use an isolated D1 with the default sample policy');
   const examinerId = await createUser(examiner);
-  const examinerLogin = (await examiner('/me')).loginId;
+  const { loginId: examinerLogin, sessionScope: examinerScope } = await examiner('/me');
   const staffId = await createUser(frontier);
   const otherId = await createUser(other, undefined, '예시심사과');
-  const otherLogin = (await other('/me')).loginId;
+  const { loginId: otherLogin, sessionScope: otherScope } = await other('/me');
   assert.notEqual(otherId, examinerId);
+  const stale = other.withScope(otherScope);
+  const wrongAccount = examiner.withScope(otherScope);
+  assert.equal((await wrongAccount('/requests', 'GET', undefined, 403)).code, 'SESSION_CHANGED');
+  assert.equal((await wrongAccount('/auth/logout', 'POST', {}, 403)).code, 'SESSION_CHANGED');
+  const renewed = await admin.withScope(otherScope)('/auth/login', 'POST', { sampleRole: 'admin' });
+  assert.deepEqual(await admin('/me'), renewed);
   await admin('/admin/users/' + otherId + '/frontier', 'PUT', { bureaus: [bureau] });
-  assert.equal((await other('/me')).role, 'frontier');
+  assert.equal((await stale('/me', 'GET', undefined, 403)).code, 'SESSION_CHANGED');
+  assert.equal((await stale('/me/api-keys', 'POST', {}, 403)).code, 'SESSION_CHANGED');
+  const promoted = await other('/me');
+  assert.equal(promoted.role, 'frontier');
+  assert.notEqual(promoted.sessionScope, otherScope);
+  assert.deepEqual(await other.withScope(promoted.sessionScope)('/me'), promoted);
   assert.equal((await examiner('/me')).role, 'examiner');
-  await examiner('/jobs', 'GET', undefined, 403);
+  assert.equal((await examiner.withScope(examinerScope)('/jobs', 'GET', undefined, 403)).code, 'FORBIDDEN');
   await examiner('/admin/users', 'GET', undefined, 403);
   await examiner('/me/api-keys', 'POST', { label: 'role check', admin: true }, 403);
   const grant = '/admin/users/' + staffId + '/frontier';
@@ -836,6 +881,7 @@ try {
   await pc('/admin/users', 'GET', undefined, 403);
   await pc('/stats/monthly', 'GET', undefined, 403);
   await pc('/jobs');
+  await pc.withScope(otherScope)('/jobs');
   console.log('Passed session roles, single-use key display and API access controls.');
   await checkNotices(pc);
   assert.deepEqual(await admin(policyPath), saved);

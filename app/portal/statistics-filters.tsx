@@ -21,9 +21,8 @@ export type Filters = ReturnType<typeof initialFilters>;
 type Drill = { drillBureau?: string; cpc4?: string };
 type Range = Pick<Filters, 'all' | 'month'> & Drill;
 
-export function statsQuery(filters: Partial<Filters> & Drill, admin: boolean) {
+export function statsQuery(filters: Partial<Filters> & Drill) {
   const params = new URLSearchParams();
-  if (admin) params.set('includeDemo', '1');
   for (const [name, value] of Object.entries(filters)) if (value) params.set(name, value);
   if (filters.cpc) params.set('cpcExact', '1');
   return params.toString();
@@ -55,10 +54,10 @@ function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, cl
   const path = '/stats/monthly?detail=';
   const narrow = !!division && !pinnedDivision;
   const options = useData<FilterOptions>(bureau, narrow
-    ? path + 'filters&' + statsQuery({ ...range, division }, admin) : '', revision + retry);
+    ? path + 'filters&' + statsQuery({ ...range, division }) : '', revision + retry);
   const available = narrow ? options.data : lists;
   const versions = useData<{ items: VersionPair[] }>(bureau, model
-    ? path + 'versions&' + statsQuery({ ...range, division, model, examiner, cpc }, admin) : '', revision + retry);
+    ? path + 'versions&' + statsQuery({ ...range, division, model, examiner, cpc }) : '', revision + retry);
   const pairs = versions.data?.items ?? [];
   const modelVersions = [...new Set(pairs.map(p => p.modelVersion).filter(Boolean))];
   const promptVersions = [...new Set(pairs.filter(p => !modelVersion || p.modelVersion === modelVersion)
@@ -124,7 +123,7 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
   const trigger = useRef<HTMLButtonElement>(null);
   const { all, month, ...details } = filters;
   const range = { all, month, drillBureau, cpc4 };
-  const choices = statsQuery({ ...range, division: pinnedDivision }, admin);
+  const choices = statsQuery({ ...range, division: pinnedDivision });
   const options = useData<FilterOptions>(bureau, '/stats/monthly?detail=filters' + (choices && '&' + choices), revision);
   const lists = options.data;
   const months = [...new Set([currentOperationMonth(), month, ...((lists ?? options.previous)?.months ?? [])].filter(Boolean))].sort().reverse();

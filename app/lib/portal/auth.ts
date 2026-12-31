@@ -188,6 +188,13 @@ function actorOf(row: UserRow, frontierBureaus = row.scopes?.split(',') ?? []): 
   };
 }
 
+// Stable across renewed cookies, but changes when the account or its permissions change.
+function sessionScope(actor: Actor) {
+  return digest(JSON.stringify([
+    actor.id, actor.loginId, actor.role, actor.bureau, actor.division, [...actor.frontierBureaus].sort(),
+  ]));
+}
+
 function mayEnter(actor: Actor, bureau: string) {
   if (sample(actor.bureau) !== sample(bureau)) return false;
   return actor.role === 'admin' || actor.bureau === bureau || actor.frontierBureaus.includes(bureau);
@@ -310,7 +317,8 @@ async function login(request: Request, db: D1Database, bureau: string, body: Log
   const results = await db.batch<UserRow>(writes);
   const row = results.at(-1)?.results[0];
   if (!row) throw unauthorized();
-  return sessionResponse(request, bureau, token, { ...actorOf(row), via: 'session' });
+  const actor = actorOf(row);
+  return sessionResponse(request, bureau, token, { ...actor, via: 'session', sessionScope: await sessionScope(actor) });
 }
 
 function changePasswordStatements(db: D1Database, row: LoginRow, nextHash: string) {
@@ -577,14 +585,22 @@ export async function authEndpoint(
   const method = request.method;
   if (actor?.via === 'key') return null;
   if (method === 'POST' && path === '/auth/login') return login(request, db, bureau, body);
-  if (method === 'POST' && path === '/auth/logout') {
+  const expected = request.headers.get('X-Portal-Scope');
+  const logout = method === 'POST' && path === '/auth/logout';
+  const me = method === 'GET' && path === '/me';
+  // A different tab may now own the shared cookie, even outside this workspace.
+  const current = actor ?? (logout && expected !== null ? await browserSession(request, db, bureau) : null);
+  const scope = current && (me || expected !== null) ? await sessionScope(current) : undefined;
+  if (current && expected !== null && expected !== scope)
+    throw new PortalError(403, '로그인 계정 또는 권한이 변경되었습니다. 다시 로그인해 주세요.', 'SESSION_CHANGED');
+  if (logout) {
     const token = cookieValue(request, bureau);
     if (token) await db.prepare('DELETE FROM portal_sessions WHERE token_hash=?').bind(await fingerprint(db, token)).run();
     return sessionResponse(request, bureau, '', { loggedOut: true });
   }
   if (!actor) return null;
   if (method === 'GET' && path === '/organizations') return Response.json({ items: organizations(bureau) });
-  if (method === 'GET' && path === '/me') return Response.json(actor);
+  if (me) return Response.json({ ...actor, sessionScope: scope });
   if (method === 'PUT' && path === '/me/password') return changePassword(request, db, bureau, actor, body);
   if (path === '/me/api-keys' || path.startsWith('/me/api-keys/')) return apiKeys(db, bureau, actor, path, method, body);
   if (path === '/admin/users' || path.startsWith('/admin/users/')) return manageUsers(db, bureau, actor, path, request, body);

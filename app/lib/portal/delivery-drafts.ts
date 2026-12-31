@@ -77,7 +77,8 @@ export async function deliveryDraft(c: Ctx, jobId: string) {
   // revision even after an explicit reset, so an older tab cannot revive that draft.
   const revision = await digest(JSON.stringify([jobId, row.revision, previous, draft]));
   const updated = iso();
-  await c.commit([
+  const stale = '다른 창에서 초안을 저장했거나 작업 상태가 변경됐습니다. 현재 내용을 따로 보관하고 작업을 다시 열어 주세요.';
+  const [, saved] = await c.commit([
     c.sql(`INSERT INTO portal_delivery_drafts(job_id,author,revision,updated,draft)
       SELECT ?,?,?,?,? WHERE EXISTS (
         SELECT 1 FROM portal_jobs j WHERE j.id=? AND j.assignee=? AND j.revision=?
@@ -85,8 +86,12 @@ export async function deliveryDraft(c: Ctx, jobId: string) {
       ) AND (SELECT revision FROM portal_delivery_drafts WHERE job_id=?) IS ?
       ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,updated=excluded.updated,draft=excluded.draft`,
       jobId, c.actor.id, revision, updated, draft, jobId, c.actor.id, row.revision, jobId, previous),
-    c.sql(`INSERT INTO portal_guard(ok) SELECT 0 WHERE NOT EXISTS (
-      SELECT 1 FROM portal_delivery_drafts WHERE job_id=? AND author=? AND revision=?)`, jobId, c.actor.id, revision),
-  ], '다른 창에서 초안을 저장했거나 작업 상태가 변경됐습니다. 현재 내용을 따로 보관하고 작업을 다시 열어 주세요.');
-  return { revision, updated };
+    c.sql(`SELECT d.updated FROM portal_delivery_drafts d JOIN portal_jobs j ON j.id=d.job_id
+      WHERE j.id=? AND d.author=? AND d.revision=? AND j.revision=?
+        AND NOT EXISTS (SELECT 1 FROM portal_evaluations WHERE result_id=j.result_id)`,
+      jobId, c.actor.id, revision, row.revision),
+  ], stale);
+  const savedAt = saved.results[0]?.updated;
+  if (typeof savedAt !== 'string') throw conflict(stale);
+  return { revision, updated: savedAt };
 }
