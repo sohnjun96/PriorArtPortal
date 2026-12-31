@@ -151,9 +151,8 @@ export function performanceScope(row: UsageRow, filter: string) {
   return { params, caption: subject + ' · ' + period };
 }
 
-// Administrators can drill from bureau to division on the overview.
-export function breakdowns(s: Stats, divisionOnly = false): Breakdown[] {
-  if (divisionOnly) return ['division'];
+export function breakdowns(s: Stats, only?: 'division' | 'model'): Breakdown[] {
+  if (only) return [only];
   if (s.bureauPerformance) return ['model', 'bureau'];
   if (s.divisionPerformance) return ['model', 'division'];
   return ['model'];
@@ -304,7 +303,7 @@ export function cpcSeries(groups: ReturnType<typeof cpcChartGroups>, key: CpcMet
 export const outcomes = ['full', 'partial', 'none'] as const;
 export type PerformanceSection = 'evaluation' | 'usage';
 
-export function performanceGridOptions(rows: PerformanceRow[], group: Breakdown, section: PerformanceSection) {
+export function performanceGridOptions(rows: PerformanceRow[], group: Breakdown, section: PerformanceSection, nameLabel = breakdownLabels[group]) {
   const column = (id: string, header: string, accessorFn: (row: PerformanceRow) => string | number | undefined) => ({
     id, header, accessorFn, sortFn: compareValues, sortUndefined: 'last' as const, sortDescFirst: id !== 'name',
   });
@@ -323,7 +322,7 @@ export function performanceGridOptions(rows: PerformanceRow[], group: Breakdown,
   return {
     features: sortFeatures, data: rows, enableSortingRemoval: false, enableMultiSort: false,
     getRowId: (row: PerformanceRow) => performanceRowKey(group, row),
-    columns: [column('name', breakdownLabels[group], row => row.name), ...metrics],
+    columns: [column('name', nameLabel, row => row.name), ...metrics],
   };
 }
 

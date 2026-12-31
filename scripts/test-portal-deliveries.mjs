@@ -1053,7 +1053,7 @@ async function checkCatalog(admin, worker) {
   for (const b of combined.bureauPerformance) {
     const scope = '/stats/monthly?all=1&includeDemo=1&drillBureau='+encodeURIComponent(b.bureau);
     const single = await admin(scope);
-    assert.deepEqual(report.breakdowns(single,true),['division']);
+    assert.deepEqual(report.breakdowns(single,'division'),['division']);
     assert.equal(single.applications,b.applications);
     assert.equal(single.deliveredApplications,b.deliveredApplications);
     assert.equal(single.evaluatedApplications,b.evaluatedApplications);
@@ -1062,6 +1062,11 @@ async function checkCatalog(admin, worker) {
     assert.ok(single.divisionPerformance.every(d=>d.bureau===b.bureau));
     for (const row of single.divisionPerformance) {
       const byDivision=await admin(scope+'&division='+encodeURIComponent(row.division));
+      assert.deepEqual(report.breakdowns(byDivision,'model'),['model']);
+      const {rows:models,total}=report.performanceRows(byDivision,false,'model');
+      assert.deepEqual(models.map(m=>m.model),byDivision.models.map(m=>m.model));
+      assert.equal(total.ratings,row.ratings);
+      assert.equal(total.notice.started,row.notice?.started??0);
       assert.deepEqual(byDivision.divisionPerformance,[row]);
       assert.equal(byDivision.models.reduce((n,m)=>n+m.ratings,0),row.ratings);
       assert.equal(byDivision.noticeStats.total.started,row.notice?.started??0);
@@ -1291,6 +1296,10 @@ async function checkCatalog(admin, worker) {
   const notices = frontierStats.noticeStats;
   const perDivision = frontierStats.divisionPerformance;
   assert.ok(perDivision.length > 0);
+  const selected=await frontier('/stats/monthly?division='+encodeURIComponent(perDivision[0].division));
+  assert.deepEqual(report.breakdowns(selected,'model'),['model']);
+  assert.deepEqual(selected.divisionPerformance,[perDivision[0]]);
+  assert.deepEqual(report.performanceRows(selected,false,'model').rows.map(m=>m.model),selected.models.map(m=>m.model));
   for (const key of ['delivered','started','full','novelty','primaryMatch']) {
     assert.equal(perDivision.reduce((sum,d)=>sum+(d.notice?.[key]??0),0),notices.total[key]);
   }

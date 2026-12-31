@@ -29,14 +29,15 @@ export function Overview({ stats }: { stats?: Stats }) {
 const DistributionChart = lazy(() => import('./distribution-chart'));
 export const chartSections: Record<PerformanceSection, string> = { evaluation: '품질평가', usage: '통지서 활용률' };
 
-function PerformanceGrid({ section, group, rows, total, graph, renderRow }: {
+function PerformanceGrid({ section, group, rows, total, graph, renderRow, nameLabel = breakdownLabels[group] }: {
   section: PerformanceSection; group: Breakdown; rows: PerformanceRow[]; total: PerformanceRow; graph: boolean;
+  nameLabel?: string;
   renderRow: (row: PerformanceRow, group: Breakdown, key: string) => ReactNode;
 }) {
-  const options = useMemo(() => performanceGridOptions(rows, group, section), [rows, group, section]);
+  const options = useMemo(() => performanceGridOptions(rows, group, section, nameLabel), [rows, group, section, nameLabel]);
   const grid = useTable(options);
   const quality = section === 'evaluation';
-  const label = breakdownLabels[group] + '별';
+  const label = nameLabel + '별';
   const title = label + ' ' + chartSections[section];
   const caption = title + (graph ? ' 그래프' : '');
   const sorted = grid.getAllLeafColumns().find(column => column.getIsSorted());
@@ -116,15 +117,16 @@ function Rating({ row, metric, busy, open }: QualitySelection & {
 
 export type ChartView = { section: PerformanceSection; graph: boolean };
 export type ChartControls = {
-  view: ChartView; changeView: (next: ChartView) => void; openBureau: (bureau: string) => void;
+  view: ChartView; changeView: (next: ChartView) => void; openGroup: (bureau: string, division?: string) => void;
 };
 
-export function Charts({ stats: s, all, controls, busy, filter, divisionOnly }: {
-  stats: Stats; all: boolean; controls: ChartControls; busy: boolean; filter: string; divisionOnly: boolean;
+export function Charts({ stats: s, all, controls, busy, filter, only }: {
+  stats: Stats; all: boolean; controls: ChartControls; busy: boolean; filter: string; only?: 'division' | 'model';
 }) {
   const [selection, setSelection] = useState<UsageSelection | QualitySelection>();
-  const { view, changeView, openBureau } = controls;
-  const panels = useMemo(() => breakdowns(s, divisionOnly).map(group => ({ group, ...performanceRows(s, all, group) })), [s, all, divisionOnly]);
+  const { view, changeView, openGroup } = controls;
+  const panels = useMemo(() => breakdowns(s, only).map(group => ({ group, ...performanceRows(s, all, group) })), [s, all, only]);
+  const nameLabel = only === 'model' ? 'AI 모델' : only && breakdownLabels[only];
   const total = panels[0].total;
 
   function action(row: PerformanceRow, reason: NoticeReason, denominator?: number) {
@@ -190,13 +192,16 @@ export function Charts({ stats: s, all, controls, busy, filter, divisionOnly }: 
 
   function row(r: PerformanceRow, group: Breakdown, key: string) {
     const { section } = view;
-    const { bureau, name } = r;
-    const drill = group === 'bureau' && bureau ? () => openBureau(bureau) : undefined;
-    return <tr key={key} className={drill ? 'pp-stat-bureau' : undefined}
-      onClick={section === 'evaluation' && !busy && drill ? event => {
+    const { bureau, name, modelGroup } = r;
+    const division = modelGroup?.kind === 'division' ? modelGroup.division : undefined;
+    const drill = bureau && (group === 'bureau' || division) ? () => openGroup(bureau, division) : undefined;
+    const clickable = !!drill && section === 'evaluation';
+    return <tr key={key} className={drill ? 'pp-stat-group' : undefined} data-drill-row={clickable}
+      onClick={clickable && !busy ? event => {
         if (!(event.target as Element).closest('td button')) drill();
       } : undefined}>
-      <th scope="row">{drill ? <button type="button" disabled={busy} data-bureau={bureau} aria-label={name + ' 심사과별 통계 보기'}
+      <th scope="row">{drill ? <button type="button" disabled={busy} data-bureau={bureau} data-division={division}
+        aria-label={name + (division ? ' AI 모델별 통계 보기' : ' 심사과별 통계 보기')}
         onClick={section === 'usage' ? drill : undefined}>
         {name}<AppIcon name="arrow-right" size={16} />
       </button> : name}</th>
@@ -205,7 +210,7 @@ export function Charts({ stats: s, all, controls, busy, filter, divisionOnly }: 
   }
 
   return <>
-    <div className="pp-stat-panel pp-chart-controls" role="group" aria-label={divisionOnly ? '심사과별 통계 보기 설정' : '운영 현황 보기 설정'}>
+    <div className="pp-stat-panel pp-chart-controls" role="group" aria-label={nameLabel ? nameLabel + '별 통계 보기 설정' : '운영 현황 보기 설정'}>
       <div className="pp-chart-group">
         <strong>조회 지표</strong>
         <div className="pp-stat-switch" role="group" aria-label="조회 지표">
@@ -223,7 +228,7 @@ export function Charts({ stats: s, all, controls, busy, filter, divisionOnly }: 
         그래프 보기<span aria-hidden="true" />
       </button>
     </div>
-    {panels.map(panel => <PerformanceGrid key={view.section + '-' + panel.group} {...panel}
+    {panels.map(panel => <PerformanceGrid key={view.section + '-' + panel.group} {...panel} nameLabel={nameLabel}
       section={view.section} graph={view.graph} renderRow={row} />)}
     {selection && ('metric' in selection
       ? <QualityDialog {...selection} filter={filter} close={() => setSelection(undefined)} />

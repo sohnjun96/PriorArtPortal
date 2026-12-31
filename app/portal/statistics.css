@@ -223,15 +223,14 @@
 .pp :is(.pp-performance-chart,.pp-stat-grid,.pp-chart-total) .pp-usage-link:is(:hover,:focus-visible):enabled {
   background: var(--pp-light); text-decoration-color: currentColor;
 }
-.pp .pp-stat-panel:not(.pp-notice-overview) :is(.pp-stat-bureau,.pp-stat-group[data-drill-row=true]):has(button:enabled) { cursor: pointer; }
-.pp :is(.pp-stat-bureau,.pp-stat-group) th button {
+.pp .pp-stat-group[data-drill-row=true]:has(button:enabled) { cursor: pointer; }
+.pp .pp-stat-group th button {
   background: transparent; border: 0; padding: 0; justify-content: start; gap: 7px; min-height: 34px;
-  font-size: inherit; font-weight: 600; color: var(--stat-blue); white-space: normal; text-align: left;
+  font-size: inherit; font-weight: 600; color: var(--stat-blue); white-space: normal; text-align: left; overflow-wrap: anywhere;
 }
-.pp :is(.pp-stat-bureau,.pp-stat-group) th button svg { flex-shrink: 0; }
-.pp :is(.pp-stat-bureau,.pp-stat-group):is(:hover,:focus-within) th button:enabled { background: transparent; text-decoration: underline; }
-.pp .pp-stat-panel .pp-stat-group th { padding-block: 6px; }
-.pp .pp-stat-group th button { overflow-wrap: anywhere; }
+.pp .pp-stat-group th button svg { flex-shrink: 0; }
+.pp .pp-stat-group:is(:hover,:focus-within) th button:enabled { background: transparent; text-decoration: underline; }
+.pp .pp-stat-grid .pp-stat-group th { padding-block: 6px; }
 .pp .pp-stat-graph-toggle {
   gap: 10px; background: transparent; color: var(--stat-text); font-size: 15px; min-height: 42px; border: 0; padding: 4px;
 }
@@ -720,8 +719,8 @@
   .pp .pp-stat-overview > dl dt, .pp .pp-stat .pp-performance-chart :is(th,td,small,strong,p,span,.pp-dist-legend) { font-size: 10px; }
   .pp .pp-stat-overview > dl dd { font-size: 17px; }
   .pp .pp-stat-overview svg, .pp .pp-stat-history, .pp .pp-stat-detail, .pp .pp-stat-notices header button, .pp .pp-stat-switch,
-  .pp .pp-stat-drill, .pp .pp-stat-graph-toggle, .pp :is(.pp-stat-bureau,.pp-stat-group) button svg { display: none; }
-  .pp :is(.pp-stat-bureau,.pp-stat-group) th button { color: inherit; min-height: 0; }
+  .pp .pp-stat-drill, .pp .pp-stat-graph-toggle, .pp .pp-stat-group button svg { display: none; }
+  .pp .pp-stat-group th button { color: inherit; min-height: 0; }
   .pp .pp-performance-chart { print-color-adjust: exact; }
   .pp .pp-cpc-chart { print-color-adjust: exact; }
   .pp .pp-cpc-chart :is(.pp-cpc-plot,.pp-cpc-keys) { display: none; }

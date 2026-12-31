@@ -116,8 +116,8 @@ function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, cl
   </RecordDialog>;
 }
 
-export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision, cpc4, setFilters, reset }: Drill & {
-  admin: boolean; filters: Filters; pinnedDivision?: string; setFilters: (filters: Filters) => void; reset: () => void;
+export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision, cpc4, setFilters, reset, resetGroup }: Drill & {
+  admin: boolean; filters: Filters; pinnedDivision?: string; setFilters: (filters: Filters) => void; reset: () => void; resetGroup: boolean;
 }) {
   const { bureau, bureaus, busy, revision, refresh } = usePortal();
   const [open, setOpen] = useState(false);
@@ -134,7 +134,7 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
   const showBureau = (admin || bureaus.length > 1) && !drillBureau && !pinnedDivision;
   const active = (Object.keys(labels) as Field[]).filter(name => details[name] && !(name === 'division' && pinnedDivision));
   const defaults = initialFilters(admin && bureaus.length > 1);
-  const changed = pinnedDivision || cpc4 || month !== defaults.month || (showBureau && all !== defaults.all) || active.length > 0;
+  const changed = resetGroup || month !== defaults.month || (showBureau && all !== defaults.all) || active.length > 0;
   const changeMonth = (month: string) => setFilters({ all, month, ...empty });
   const resetButton = changed && <button type="button" className="pp-stat-reset" disabled={busy}
     onClick={() => { trigger.current?.focus(); reset(); }}>

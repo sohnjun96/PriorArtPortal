@@ -39,7 +39,7 @@ export type Evaluation = { resultVersionId: string; ratings: Rating[]; comment: 
 export type AdminPage = 'admin' | 'examiners' | 'models' | 'cases' | 'literature';
 export type View =
   | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'keys' | 'profile' | AdminPage }
-  | { page: 'divisions'; bureau: string }
+  | { page: 'divisions'; bureau: string; division?: string }
   | { page: 'read'; resultId: string; from: 'requests' | 'jobs'; title: string; job: Job; jobs?: Job[]; demo?: boolean; showResults?: boolean }
   | { page: 'deliver'; job: Job; result?: Result };
 export type Go = (view: View) => void;
