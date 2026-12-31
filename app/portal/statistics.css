@@ -16,6 +16,9 @@
 .pp .pp-stat-drill { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
 .pp .pp-stat-drill strong { color: var(--stat-ink); font-size: 18px; }
 .pp .pp-stat-drill button.pp-small { scroll-margin-top: 88px; color: var(--stat-blue); gap: 7px; }
+.pp .pp-stat-divisions .pp-stat-drill button.pp-small { padding-inline: 0; min-height: 32px; background: transparent; border: 0; }
+.pp .pp-stat-divisions .pp-stat-drill button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pp .pp-stat-divisions h1 { overflow-wrap: anywhere; }
 .pp .pp-stat > .pp-head { min-height: 46px; }
 .pp .pp-stat-actions { gap: 8px; }
 .pp .pp-stat-actions button.pp-small, .pp .pp-stat-reset, .pp .pp-stat-filter-button {
@@ -169,6 +172,7 @@
 .pp .pp-chart-controls .pp-stat-switch button { min-width: 110px; font-size: 15px; white-space: nowrap; }
 .pp .pp-chart-controls .pp-stat-switch button[aria-pressed=true]:enabled { background: var(--stat-blue); color: white; }
 .pp .pp-performance-scroll { max-height: 530px; overflow: auto; scroll-padding: 84px 0 64px; }
+.pp .pp-stat-divisions .pp-performance-scroll { max-height: none; }
 .pp .pp-performance-scroll:focus-visible { outline-offset: -3px; }
 .pp .pp-performance-chart table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 15px; }
 .pp .pp-performance-chart thead { position: sticky; top: 0; z-index: 2; }

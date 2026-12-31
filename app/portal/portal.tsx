@@ -196,7 +196,9 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'read': page = <Read key={view.resultId} view={view} go={go} />; break;
       case 'deliver': page = <Deliver view={view} go={go} />; break;
       case 'admin':
-      case 'stats': page = target && <Statistics actor={actor} detailed={view.page === 'stats'} />; break;
+      case 'divisions':
+      case 'stats': page = target && <Statistics actor={actor} go={go} detailed={view.page === 'stats'}
+        divisionBureau={view.page === 'divisions' ? view.bureau : undefined} />; break;
       case 'models':
       case 'examiners': page = target && <Administration key={target} actor={actor} section={view.page} />; break;
       case 'cases':
@@ -212,7 +214,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
-        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin', 'stats', 'models', 'examiners'].includes(view.page) &&
+        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin', 'divisions', 'stats', 'models', 'examiners'].includes(view.page) &&
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
       </main>

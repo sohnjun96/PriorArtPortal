@@ -152,7 +152,8 @@ export function performanceScope(row: UsageRow, filter: string) {
 }
 
 // Administrators can drill from bureau to division on the overview.
-export function breakdowns(s: Stats): Breakdown[] {
+export function breakdowns(s: Stats, divisionOnly = false): Breakdown[] {
+  if (divisionOnly) return ['division'];
   if (s.bureauPerformance) return ['model', 'bureau'];
   if (s.divisionPerformance) return ['model', 'division'];
   return ['model'];

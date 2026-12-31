@@ -1053,7 +1053,7 @@ async function checkCatalog(admin, worker) {
   for (const b of combined.bureauPerformance) {
     const scope = '/stats/monthly?all=1&includeDemo=1&drillBureau='+encodeURIComponent(b.bureau);
     const single = await admin(scope);
-    assert.deepEqual(report.breakdowns(single),['model','division']);
+    assert.deepEqual(report.breakdowns(single,true),['division']);
     assert.equal(single.applications,b.applications);
     assert.equal(single.deliveredApplications,b.deliveredApplications);
     assert.equal(single.evaluatedApplications,b.evaluatedApplications);

@@ -119,12 +119,12 @@ export type ChartControls = {
   view: ChartView; changeView: (next: ChartView) => void; openBureau: (bureau: string) => void;
 };
 
-export function Charts({ stats: s, all, controls, busy, filter }: {
-  stats: Stats; all: boolean; controls: ChartControls; busy: boolean; filter: string;
+export function Charts({ stats: s, all, controls, busy, filter, divisionOnly }: {
+  stats: Stats; all: boolean; controls: ChartControls; busy: boolean; filter: string; divisionOnly: boolean;
 }) {
   const [selection, setSelection] = useState<UsageSelection | QualitySelection>();
   const { view, changeView, openBureau } = controls;
-  const panels = useMemo(() => breakdowns(s).map(group => ({ group, ...performanceRows(s, all, group) })), [s, all]);
+  const panels = useMemo(() => breakdowns(s, divisionOnly).map(group => ({ group, ...performanceRows(s, all, group) })), [s, all, divisionOnly]);
   const total = panels[0].total;
 
   function action(row: PerformanceRow, reason: NoticeReason, denominator?: number) {
@@ -196,7 +196,7 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
       onClick={section === 'evaluation' && !busy && drill ? event => {
         if (!(event.target as Element).closest('td button')) drill();
       } : undefined}>
-      <th scope="row">{drill ? <button type="button" disabled={busy} aria-label={name + ' 심사과별 통계 보기'}
+      <th scope="row">{drill ? <button type="button" disabled={busy} data-bureau={bureau} aria-label={name + ' 심사과별 통계 보기'}
         onClick={section === 'usage' ? drill : undefined}>
         {name}<AppIcon name="arrow-right" size={16} />
       </button> : name}</th>
@@ -205,7 +205,7 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
   }
 
   return <>
-    <div className="pp-stat-panel pp-chart-controls" role="group" aria-label="운영 현황 보기 설정">
+    <div className="pp-stat-panel pp-chart-controls" role="group" aria-label={divisionOnly ? '심사과별 통계 보기 설정' : '운영 현황 보기 설정'}>
       <div className="pp-chart-group">
         <strong>조회 지표</strong>
         <div className="pp-stat-switch" role="group" aria-label="조회 지표">

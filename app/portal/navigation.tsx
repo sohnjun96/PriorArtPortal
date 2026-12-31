@@ -15,7 +15,7 @@ function watchWidth(notify: () => void) {
 const isCompact = () => window.matchMedia(compactMenu).matches;
 const desktop = () => false;
 
-type MenuItem = { page: Exclude<View['page'], 'read' | 'deliver' | 'lookup'>; label: string; icon: SelectableIconName };
+type MenuItem = { page: Exclude<View['page'], 'read' | 'deliver' | 'lookup' | 'divisions'>; label: string; icon: SelectableIconName };
 
 function workMenu(canManage: boolean) {
   const items: MenuItem[] = [{ page: 'requests', label: '내 의뢰', icon: 'clipboard-list' }];
@@ -53,7 +53,8 @@ export default function Navigation({ actor, view, go, signOut }: {
   const sample = bureau === SAMPLE_BUREAU;
   const role = roles[actor.role].label;
   const switchRole = sample && !actor.loginId;
-  const active = view.page === 'lookup' ? 'requests' : view.page === 'read' ? view.from : view.page === 'deliver' ? 'jobs' : view.page;
+  const active = view.page === 'lookup' ? 'requests' : view.page === 'read' ? view.from : view.page === 'deliver' ? 'jobs'
+    : view.page === 'divisions' ? 'admin' : view.page;
   const open = () => {
     drawer.current?.showModal();
     drawer.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();

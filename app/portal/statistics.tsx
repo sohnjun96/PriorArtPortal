@@ -8,7 +8,7 @@ import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './s
 import { breakdownLabels, bureauLabel, cpcChartGroups, cpcMetrics, detailTables, exportTables, gridOptions, noticeCount, noticeLabels,
   percent, rateParts, reportTables, tableRows, type ModelGroup, type Row, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
-import type { Actor } from './types';
+import type { Actor, Go } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
 import { UsageDialog, type OpenUsage, type UsageSelection } from './usage-dialog';
@@ -180,26 +180,32 @@ function Details({ stats, all, active, batch, filter, openModels }: {
   </>;
 }
 
-export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolean }) {
+export function Statistics({ actor, go, detailed, divisionBureau }: {
+  actor: Actor; go: Go; detailed: boolean; divisionBureau?: string;
+}) {
   const { bureau, bureaus, busy, revision, refresh, run } = usePortal();
   const admin = actor.role === 'admin';
   const defaults = () => initialFilters(admin && bureaus.length > 1);
-  const [filters, setFilters] = useState(defaults);
+  const [overview, setOverview] = useState<{ filters: Filters; chart: ChartView }>(() => ({
+    filters: defaults(), chart: { section: 'evaluation', graph: false },
+  }));
+  const [divisions, setDivisions] = useState(overview);
+  const { filters, chart } = divisionBureau ? divisions : overview;
+  const setDisplay = divisionBureau ? setDivisions : setOverview;
+  const setFilters = (filters: Filters) => setDisplay(current => ({ ...current, filters }));
+  const setChart = (chart: ChartView) => setDisplay(current => ({ ...current, chart }));
   const [view, setView] = useState<Section | { group: ModelGroup; parent: Filters }>('model');
   const active = typeof view === 'string' ? view : 'model';
   const detail = detailed && typeof view !== 'string' ? view : undefined;
   const group = detail?.group;
   const returnButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (group) {
-      returnButton.current?.focus({ preventScroll: true });
-      returnButton.current?.scrollIntoView({ block: 'start' });
-    }
-  }, [group]);
-  const [chart, setChart] = useState<ChartView>({ section: 'evaluation', graph: false });
-  const [drill, setDrill] = useState<{ bureau: string; parent: Filters }>();
-  const drillBureau = admin && group?.kind === 'division' ? group.bureau : drill?.bureau;
+    if (group || divisionBureau) returnButton.current?.focus({ preventScroll: true });
+    if (group) returnButton.current?.scrollIntoView({ block: 'start' });
+  }, [group, divisionBureau]);
+  const drillBureau = admin && group?.kind === 'division' ? group.bureau : divisionBureau;
   const top = useRef<HTMLDivElement>(null);
+  const restoreBureau = useRef<string | undefined>(undefined);
   const { all, month, model, modelVersion, examiner, cpc } = filters;
   const pinnedDivision = group?.kind === 'division' ? group.division : undefined;
   const division = pinnedDivision ?? filters.division;
@@ -207,38 +213,51 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   const filter = statsQuery({ ...filters, division, drillBureau, cpc4 }, admin);
   const batch = useNoticeBatch(filter);
   const { data, error } = useData<Stats>(bureau, '/stats/monthly' + (filter && '?' + filter), revision);
+  useEffect(() => {
+    if (!divisionBureau && restoreBureau.current && (data || error)) {
+      const button = top.current?.querySelector<HTMLButtonElement>('[data-bureau="' + CSS.escape(restoreBureau.current) + '"]');
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: 'nearest' });
+      restoreBureau.current = undefined;
+    }
+  }, [divisionBureau, data, error]);
   const scope = [drillBureau ? bureauLabel(drillBureau) : all ? '전체 심사국' : bureau, !drillBureau && admin && '데모 포함', month || '전체 기간', division, cpc4 && 'CPC ' + cpc4, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
   const showAll = !!all && !drillBureau;
-  const target = drillBureau ?? bureau;
+  const title = divisionBureau ? bureauLabel(divisionBureau) + ' 심사과별 통계' : detailed ? '상세 통계' : '운영 현황';
   function selectSection(next: Section) {
     if (detail) setFilters(detail.parent);
     setView(next);
   }
   function openBureau(name: string) {
-    setDrill({ bureau: name, parent: filters });
-    setView('division');
-    top.current?.scrollIntoView({ block: 'start' });
+    setDivisions(overview);
+    go({ page: 'divisions', bureau: name });
   }
   function backToBureaus() {
-    if (!drill) return;
-    if (typeof view !== 'string') setView(view.group.kind);
-    setFilters(drill.parent);
-    setDrill(undefined);
+    restoreBureau.current = divisionBureau;
+    go({ page: 'admin' });
   }
   function reset() {
-    backToBureaus();
+    if (divisionBureau) {
+      setFilters({ ...defaults(), all });
+      return;
+    }
     if (typeof view !== 'string') setView(view.group.kind);
     setFilters(defaults());
   }
 
   function change(next: Filters) {
-    if (!detailed && typeof view !== 'string') setView(view.group.kind);
+    if (!detailed && !divisionBureau && typeof view !== 'string') setView(view.group.kind);
     setFilters(next);
   }
 
-  return <div className="pp-stat" ref={top}>
-    <Heading title={detailed ? '상세 통계' : '운영 현황'}>
+  return <div className={divisionBureau ? 'pp-stat pp-stat-divisions' : 'pp-stat'} ref={top}>
+    {divisionBureau && <div className="pp-stat-drill">
+      <button ref={returnButton} type="button" className="pp-small" disabled={busy} onClick={backToBureaus} aria-label="심사국별 통계로 돌아가기">
+        <AppIcon name="arrow-left" size={17} />심사국별 통계
+      </button>
+    </div>}
+    <Heading title={title}>
       <div className="pp-row pp-stat-actions">
         <button type="button" className="pp-small" aria-label="새로고침" title="새로고침" disabled={busy} onClick={refresh}>
           <AppIcon name="refresh" />
@@ -253,17 +272,11 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       </div>
     </Heading>
     <strong className="pp-stat-print">{scope} · {detailed ? sections[active] : chartSections[chart.section]}</strong>
-    {drill && <div className="pp-stat-drill">
-      <button type="button" className="pp-small" disabled={busy} onClick={backToBureaus} aria-label="심사국별 통계로 돌아가기">
-        <AppIcon name="arrow-left" size={17} />심사국별 통계
-      </button>
-      <strong>{bureauLabel(drill.bureau)}</strong>
-    </div>}
     <StatisticsFilters admin={admin} filters={filters} setFilters={change} reset={reset}
       drillBureau={drillBureau} pinnedDivision={pinnedDivision} cpc4={cpc4} />
-    {!detailed && <section className="pp-stat-panel pp-stat-overview" aria-label="운영 요약">
+    {!detailed && !divisionBureau && <section className="pp-stat-panel pp-stat-overview" aria-label="운영 요약">
       <Overview stats={data} />
-      {bureaus.includes(target) && <OperationControls key={showAll ? 'all' : target} bureau={target} all={showAll} />}
+      {bureaus.includes(bureau) && <OperationControls key={showAll ? 'all' : bureau} bureau={bureau} all={showAll} />}
     </section>}
     {detailed && <div className="pp-stat-panel pp-stat-detail">
       <header>
@@ -278,7 +291,7 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
         aria-label={sections[group.kind] + ' 통계로 돌아가기'}>
         <AppIcon name="arrow-left" size={17} />{sections[group.kind]}
       </button>
-      <strong>{group.kind === 'division' ? (drill ? group.division : bureauLabel(group.bureau) + ' · ' + group.division) : 'CPC ' + group.cpc4}</strong>
+      <strong>{group.kind === 'division' ? bureauLabel(group.bureau) + ' · ' + group.division : 'CPC ' + group.cpc4}</strong>
     </div>}
     {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
       : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
@@ -288,6 +301,7 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       </Empty></div>
       : detailed ? <Details stats={data} all={showAll} active={active} filter={filter} batch={batch}
           openModels={group => setView({ group, parent: filters })} />
-      : <Charts stats={data} all={showAll} filter={filter} busy={busy} controls={{ view: chart, changeView: setChart, openBureau }} />}
+      : <Charts stats={data} all={showAll} filter={filter} busy={busy} divisionOnly={!!divisionBureau}
+          controls={{ view: chart, changeView: setChart, openBureau }} />}
   </div>;
 }
