@@ -5,16 +5,18 @@ import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook'
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
-import { breakdownLabels, bureauLabel, cpcChartGroups, cpcMetrics, detailTables, exportTables, gridOptions, percent, rateParts, reportTables, tableRows, type ModelGroup, type Row, type Stats, type Table } from './statistics-report';
+import { breakdownLabels, bureauLabel, cpcChartGroups, cpcMetrics, detailTables, exportTables, gridOptions, noticeCount, noticeLabels,
+  percent, rateParts, reportTables, tableRows, type ModelGroup, type Row, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
 import type { Actor } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
+import { UsageDialog, type OpenUsage, type UsageSelection } from './usage-dialog';
 import { Charts, Overview, StatValue, type ChartView } from './statistics-charts';
 
 type OpenModels = (group: ModelGroup) => void;
 
-function Grid({ table, openModels }: { table: Table; openModels?: OpenModels }) {
+function Grid({ table, openModels, openUsage }: { table: Table; openModels?: OpenModels; openUsage?: OpenUsage }) {
   const options = useMemo(() => gridOptions(table), [table]);
   const grid = useTable(options);
   const { busy } = usePortal();
@@ -26,14 +28,24 @@ function Grid({ table, openModels }: { table: Table; openModels?: OpenModels }) 
   function renderRow(row: Row, id: string) {
     const group = table.modelGroups?.get(row);
     const open = group && openModels ? () => openModels(group) : undefined;
-    return <tr key={id} className={open ? 'pp-stat-group' : undefined} onClick={busy ? undefined : open}>
-      <th scope="row">{open ? <button type="button" disabled={busy} aria-label={row[0] + ' AI 모델별 통계 보기'}>
+    const subject = table.usage?.subjects.get(row);
+    return <tr key={id} className={open ? 'pp-stat-group' : undefined} data-drill-row={open && !subject}
+      onClick={busy || subject ? undefined : open}>
+      <th scope="row">{open ? <button type="button" disabled={busy} aria-label={row[0] + ' AI 모델별 통계 보기'}
+        onClick={subject ? open : undefined}>
         {row[0]}<AppIcon name="arrow-right" size={16} />
       </button> : row[0]}</th>
       {row.slice(1).map((value,i) => {
         const parts = rateParts(value);
+        const content = parts ? <StatValue {...parts} /> : value;
+        const reason = table.usage?.reasons[i];
+        const count = subject && reason && noticeCount(subject.notice, reason);
         return <td key={i} className={value === '—' ? 'pp-stat-none' : styles[i+1]}>
-          {parts ? <StatValue {...parts} /> : value}
+          {subject && reason && count && openUsage
+            ? <button type="button" className="pp-usage-link" aria-haspopup="dialog" disabled={busy}
+                aria-label={[row[0], noticeLabels[reason], parts ? value : count + '건', '상세 보기'].join(' ')}
+                onClick={() => openUsage({ row: subject, reason })}>{content}</button>
+            : content}
         </td>;
       })}
     </tr>;
@@ -108,7 +120,7 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
 
 const CpcChart = lazy(() => import('./cpc-chart'));
 
-function CpcDetails({ stats, openModels }: { stats: Stats; openModels: OpenModels }) {
+function CpcDetails({ stats, openModels, openUsage }: { stats: Stats; openModels: OpenModels; openUsage: OpenUsage }) {
   const metrics = useMemo(() => cpcMetrics(stats).filter(metric => metric.points.length), [stats]);
   const groups = useMemo(() => cpcChartGroups(metrics), [metrics]);
   if (!metrics.length) return <Empty>표시할 CPC 서브클래스 통계가 없습니다.</Empty>;
@@ -130,7 +142,7 @@ function CpcDetails({ stats, openModels }: { stats: Stats; openModels: OpenModel
     {metrics.map(({ key, title, table }) =>
       <section key={key} className="pp-stat-panel pp-cpc-table">
         <header><h2>{title}</h2></header>
-        <Grid table={table} openModels={openModels} />
+        <Grid table={table} openModels={openModels} openUsage={openUsage} />
       </section>)}
   </>;
 }
@@ -138,33 +150,33 @@ function CpcDetails({ stats, openModels }: { stats: Stats; openModels: OpenModel
 function Details({ stats, all, active, batch, filter, openModels }: {
   stats: Stats; all: boolean; active: Section; batch: ReturnType<typeof useNoticeBatch>; filter: string; openModels: OpenModels;
 }) {
-  if (active === 'notices') {
-    const notices = stats.noticeStats;
-    return <section className="pp-stat-panel pp-stat-notices">
+  const [selection, openUsage] = useState<UsageSelection>();
+  const notices = stats.noticeStats;
+  const tables = active === 'model' || active === 'division' ? detailTables(stats, all, active) : undefined;
+  return <>
+    {active === 'notices' && <section className="pp-stat-panel pp-stat-notices">
       <header>
         <h2>심사이력 확인 <small>{notices.total.checked.toLocaleString('ko-KR')} / {notices.total.delivered.toLocaleString('ko-KR')}건</small></h2>
         {notices.total.delivered > 0 && <NoticeBatchButton stats={notices} batch={batch} />}
       </header>
       {notices.total.delivered > 0 && <div className="pp-stat-history"><NoticeBatch stats={notices} batch={batch} /></div>}
-      <NoticeTable key={filter} stats={notices} table={reportTables(stats, all, 'screen').notices} filter={filter} />
-    </section>;
-  }
-  if (active === 'cpc') return <CpcDetails stats={stats} openModels={openModels} />;
-  const { evaluation, distribution, usage } = detailTables(stats, all, active);
-  return <>
-    <section className="pp-stat-panel">
+      <NoticeTable stats={notices} table={reportTables(stats, all, 'screen').notices} openUsage={openUsage} />
+    </section>}
+    {active === 'cpc' && <CpcDetails stats={stats} openModels={openModels} openUsage={openUsage} />}
+    {tables && <section className="pp-stat-panel">
       <header><h2>의뢰 현황</h2></header>
-      <Grid key={active} table={evaluation} openModels={openModels} />
-    </section>
-    <section className="pp-stat-panel">
+      <Grid key={active} table={tables.evaluation} openModels={openModels} />
+    </section>}
+    {tables && <section className="pp-stat-panel">
       <header><h2>문헌 점수 분포</h2></header>
-      <Grid key={active} table={distribution} openModels={openModels} />
-    </section>
-    <section className="pp-stat-panel">
+      <Grid key={active} table={tables.distribution} openModels={openModels} />
+    </section>}
+    {tables && <section className="pp-stat-panel">
       <header><h2>통지서 활용</h2></header>
-      <Grid key={active} table={usage} openModels={openModels} />
-    </section>
+      <Grid key={active} table={tables.usage} openModels={openModels} openUsage={openUsage} />
+    </section>}
     {active === 'model' && <ModelAnalysis stats={stats} />}
+    {selection && <UsageDialog {...selection} filter={filter} inspect close={() => openUsage(undefined)} />}
   </>;
 }
 

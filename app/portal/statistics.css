@@ -105,14 +105,12 @@
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: start; gap: 2px 8px;
   color: var(--stat-ink); padding: 10px 12px; border: 1px solid var(--stat-line); border-radius: 8px;
 }
-.pp .pp-stat-metrics button:is(:hover:enabled,[aria-expanded=true]) {
+.pp .pp-stat-metrics button:enabled:is(:hover,:focus-visible) {
   background: var(--pp-light); border-color: var(--stat-blue); color: var(--stat-blue);
 }
 .pp .pp-stat-metrics span { font-size: 15px; }
 .pp .pp-stat-metrics strong { font-size: 19px; }
 .pp .pp-stat-metrics small { color: var(--stat-text); font-size: 14px; white-space: nowrap; }
-.pp .pp-notice-cases .pp-util-notice { grid-column: 1 / -1; min-width: 0; }
-.pp .pp-notice-cases p + button { margin-top: 8px; }
 
 .pp .pp-stat-overview {
   display: grid; grid-template-columns: minmax(0,3fr) minmax(0,2.35fr) auto;
@@ -212,15 +210,15 @@
 .pp .pp-stat-value :is(strong,small) { white-space: nowrap; }
 .pp .pp-score-band .pp-stat-value { justify-content: center; }
 .pp :is(.pp-notice-overview,.pp-stat-grid) .pp-stat-value { justify-content: flex-end; }
-.pp .pp-performance-chart .pp-usage-link {
+.pp :is(.pp-performance-chart,.pp-stat-grid) .pp-usage-link {
   display: inline-block; min-height: 36px; min-width: 32px; margin-block: -6px; padding: 0; border: 0;
   background: transparent; text-align: inherit; color: var(--stat-blue); font-weight: 600;
   text-decoration: underline; text-decoration-color: #acc5f9; text-underline-offset: 3px;
 }
-.pp .pp-performance-chart .pp-usage-link:is(:hover,:focus-visible):enabled {
+.pp :is(.pp-performance-chart,.pp-stat-grid) .pp-usage-link:is(:hover,:focus-visible):enabled {
   background: var(--pp-light); text-decoration-color: currentColor;
 }
-.pp .pp-stat-panel:not(.pp-notice-overview) :is(.pp-stat-bureau,.pp-stat-group):has(button:enabled) { cursor: pointer; }
+.pp .pp-stat-panel:not(.pp-notice-overview) :is(.pp-stat-bureau,.pp-stat-group[data-drill-row=true]):has(button:enabled) { cursor: pointer; }
 .pp :is(.pp-stat-bureau,.pp-stat-group) th button {
   background: transparent; border: 0; padding: 0; justify-content: start; gap: 7px; min-height: 34px;
   font-size: inherit; font-weight: 600; color: var(--stat-blue); white-space: normal; text-align: left;
@@ -247,10 +245,10 @@
   border: 0; background: transparent; color: inherit; text-align: left; line-height: 1.5;
 }
 .pp .pp-stat-rating .pp-rating-link:is(:hover,:focus-visible):enabled { background: var(--pp-light); }
-.pp .pp-performance-chart :is(.pp-rating-link,.pp-usage-link) strong {
+.pp :is(.pp-performance-chart,.pp-stat-grid) :is(.pp-rating-link,.pp-usage-link) strong {
   text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 }
-.pp .pp-performance-chart :is(.pp-rating-link,.pp-usage-link):is(:hover,:focus-visible) strong { text-decoration-color: currentColor; }
+.pp :is(.pp-performance-chart,.pp-stat-grid) :is(.pp-rating-link,.pp-usage-link):is(:hover,:focus-visible) strong { text-decoration-color: currentColor; }
 .pp .pp-performance-chart .pp-stat-stack { text-align: left; color: var(--stat-text); font-size: 14px; font-weight: 400; }
 .pp .pp-performance-chart .pp-dist-legend { font-size: 14px; color: var(--stat-text); margin-left: auto; }
 .pp .pp-stat-history:not(:empty) { display: flex; gap: 12px; align-items: center; padding: 0 var(--stat-pad) 14px; flex-wrap: wrap; }
@@ -392,19 +390,12 @@
 .pp .pp-notice-table .pp-full-total { color: var(--pp-blue); font-weight: 700; }
 .pp .pp-notice-table td small { display: block; color: var(--stat-text); font-size: 13px; font-weight: 400; line-height: 1.5; }
 .pp .pp-stat-notices button.pp-case-link {
-  min-height: 40px; border: 0; color: var(--pp-blue); background: transparent; padding: 2px 4px;
-  text-decoration: underline; text-underline-offset: 3px; font-weight: 600;
+  display: block; margin: 0 auto; min-height: 40px; border: 0; color: var(--stat-blue); background: transparent;
+  padding: 2px 4px; text-decoration: underline; text-decoration-color: #acc5f9; text-underline-offset: 3px; font-weight: 600;
 }
-.pp .pp-notice-table small + button.pp-case-link { font-size: 13px; }
-.pp .pp-notice-cases { border-top: 1px solid var(--pp-line); padding: 14px 22px; }
-.pp .pp-notice-cases h3 { font-size: 17px; }
-.pp .pp-notice-cases ul { list-style: none; padding: 0; margin: 10px 0 0; }
-.pp .pp-notice-cases li {
-  display: grid; grid-template-columns: minmax(185px,28%) 1fr; gap: 6px 20px; padding: 12px 0;
-  border-top: 1px solid var(--krds-gray-10); font-size: 15px; word-break: keep-all;
-}
-.pp .pp-notice-cases li :is(small,b) { display: block; }
-.pp .pp-notice-cases p { color: var(--pp-text); font-size: 15px; }
+.pp .pp-stat-notices button.pp-case-link:enabled:is(:hover,:focus-visible) { text-decoration-color: currentColor; }
+.pp .pp-notice-table .pp-case-link small { display: table; margin: 0 auto; }
+.pp .pp-notice-table button.pp-case-link ~ button.pp-case-link { font-size: 13px; }
 .pp .pp-stat dialog.pp-record-dialog:has(.pp-usage-details) { width: min(840px, 100vw - 32px); }
 .pp .pp-stat-total { color: var(--stat-blue); }
 .pp .pp-stat-total + small { display: block; margin-top: 3px; font-size: 14px; color: var(--stat-text); }
@@ -442,6 +433,9 @@
   position: sticky; left: var(--inset); max-width: calc(100vw - 60px - 2 * var(--inset));
 }
 .pp .pp-usage-evidence :is(.pp-util-notice,.pp-util-comparison) { margin: 0; }
+.pp .pp-usage-reason { color: var(--stat-text); padding: 4px 0; line-height: 1.6; }
+.pp .pp-usage-reason strong { color: var(--pp-text); margin-right: 8px; }
+.pp .pp-usage-reason:not(:last-child) { margin-bottom: 8px; }
 .pp .pp-usage-evidence .pp-util-notice > small { display: none; }
 .pp .pp-usage-manual .pp-manual-list { margin: 6px 0 12px; }
 .pp .pp-usage-manual .pp-manual-list > li { padding: 6px 10px; background: white; }
@@ -491,6 +485,23 @@
   }
 }
 @media (max-width: 760px) {
+  .pp .pp-usage-list > table, .pp .pp-usage-list > table > tbody { display: block; white-space: normal; }
+  .pp .pp-usage-list > table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pp .pp-usage-list > table > tbody > tr { display: block; border-top: 1px solid var(--stat-line); }
+  .pp .pp-usage-list tr.pp-usage-case {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px;
+    padding: 10px 0; font-size: 14px; align-items: baseline;
+  }
+  .pp .pp-usage-list .pp-usage-case > * { padding: 0; border: 0; }
+  .pp .pp-usage-case th { font-size: 15px; }
+  .pp .pp-usage-case td:nth-child(2) { font-size: 13px; color: var(--stat-text); }
+  .pp .pp-usage-case td:nth-child(2)::before { content: "의뢰일 "; }
+  .pp .pp-usage-case td:nth-child(3) { font-weight: 600; color: var(--stat-blue); text-align: right; }
+  .pp .pp-usage-case td:last-child { grid-column: 1 / -1; }
+  .pp .pp-usage-list .pp-usage-dispatch { flex-wrap: wrap; gap: 2px 6px; overflow-wrap: anywhere; }
+  .pp .pp-usage-dispatch button { margin: 0 0 0 auto; }
+  .pp .pp-usage-list td.pp-usage-evidence { display: block; padding: 8px 4px; border: 0; }
+  .pp .pp-usage-evidence > * { position: static; max-width: none; }
   .pp .pp-stat-choices { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pp .pp-stat-choices button:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .pp .pp-stat-choices button { gap: 2px 5px; }
@@ -522,6 +533,11 @@
 .pp .pp-batch-progress details > div + div { margin-top: 6px; }
 
 
+@media (max-width: 460px) {
+  .pp .pp-usage-list tr.pp-usage-case { grid-template-columns: 1fr auto; gap: 3px 8px; }
+  .pp .pp-usage-case td:nth-child(2) { grid-area: 2 / 1 / auto / -1; }
+  .pp .pp-usage-case td:nth-child(3) { grid-area: 1 / 2; }
+}
 @container (max-width: 980px) {
   .pp .pp-performance-chart thead th { font-size: 13px; padding-inline: 6px; }
   .pp .pp-performance-scroll thead th button { gap: 2px; }
@@ -611,11 +627,10 @@
   .pp .pp-stat-switch button { min-height: 44px; }
 }
 @container (max-width: 740px) {
-  .pp .pp-notice-batch, .pp .pp-notice-cases { padding: 10px 12px; }
+  .pp .pp-notice-batch { padding: 10px 12px; }
   .pp .pp-notice-batch label { order: 1; width: 100%; }
   .pp .pp-notice-batch select { flex: 1; }
   .pp .pp-stat-notice-summary { gap: 5px 10px; }
-  .pp .pp-notice-cases li { grid-template-columns: 1fr; }
   .pp .pp-stat-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 
   .pp .pp-stat-notices .pp-notice-table { max-height: none; }
@@ -689,7 +704,7 @@
     display: block; padding: 0; margin: 0; container-type: normal; background: white;
   }
   .pp-workspace:has(.pp-stat) :is(.pp-sidebar,.pp-mobile-header,.pp-drawer,.pp-message,.pp-pager,.pp-sample),
-  .pp .pp-stat :is(.pp-stat-actions,.pp-stat-filters,.pp-stat-detail > header,.pp-notice-batch,.pp-notice-cases,.pp-case-link) {
+  .pp .pp-stat :is(.pp-stat-actions,.pp-stat-filters,.pp-stat-detail > header,.pp-notice-batch,.pp-case-link) {
     display: none !important;
   }
   .pp .pp-stat .pp-stat-print { display: block; font-size: 12px; }
@@ -717,10 +732,10 @@
   .pp .pp-dist-stack svg text { display: none; }
   .pp .pp-performance-chart .pp-dist-overflow { gap: 0 8px; }
   .pp .pp-performance-chart .pp-dist-overflow button:not([hidden]) { min-height: 0; font-size: 10px; white-space: nowrap; }
-  .pp .pp-performance-chart .pp-usage-link { min-height: 0; min-width: 0; margin: 0; color: inherit; text-decoration: none; font-size: inherit; }
+  .pp :is(.pp-performance-chart,.pp-stat-grid) .pp-usage-link { min-height: 0; min-width: 0; margin: 0; color: inherit; text-decoration: none; font-size: inherit; }
   .pp .pp-stat dialog:has(.pp-stat-dialog-body) { display: none !important; }
   .pp .pp-stat .pp-rating-link { min-height: 0; padding: 0; margin: 0; }
-  .pp .pp-performance-chart :is(.pp-rating-link,.pp-usage-link) strong { text-decoration: none; }
+  .pp :is(.pp-performance-chart,.pp-stat-grid) :is(.pp-rating-link,.pp-usage-link) strong { text-decoration: none; }
   .pp .pp-stat .pp-stat-panel h2 { margin: 14px 0 8px; break-after: avoid; }
   .pp .pp-stat-panel, .pp .pp-stat-panel .pp-table { max-height: none; overflow: visible; border: 0; box-shadow: none; }
   .pp .pp-stat .pp-table table { white-space: normal; font-size: 10px; overflow-wrap: anywhere; }

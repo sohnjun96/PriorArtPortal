@@ -105,6 +105,7 @@ const full = "started AND grade='full'";
 const caseFilters = {
   started: 'started',
   classified: 'started AND ' + classified,
+  used: "started AND grade IN ('full','partial')",
   full,
   directGrant: full + " AND basis='directGrant'",
   noInventive: full + " AND basis='noInventive'",

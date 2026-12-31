@@ -265,6 +265,14 @@ async function checkNoticeStats(admin, items, db) {
       assert.equal(group.kind,'division');
       assert.equal(row[0],'데모 · '+group.division);
       const found=divisions.find(d=>d.bureau===group.bureau && d.division===group.division);
+      if (table===divisionTables.usage) {
+        const subject=table.usage.subjects.get(row);
+        const {params}=report.performanceScope(subject,'includeDemo=1&all=1');
+        assert.equal(params.get('drillBureau'),group.bureau);
+        assert.equal(params.get('division'),group.division);
+        assert.equal(report.performanceScope(subject,'').params.has('drillBureau'),false);
+        assert.equal(subject.notice,found.notice);
+      }
       assert.equal(row[1],table===divisionTables.evaluation ? found.applications :
         table===divisionTables.distribution ? found.ratings : found.notice.started);
     }
@@ -303,10 +311,12 @@ async function checkNoticeStats(admin, items, db) {
       directGrant:0,noInventive:1,fullMatch:0,novelty:0,primaryMatch:0},
   ]);
   const details=path+'?detail=notice-cases';
-  for (const grade of ['started','classified','full','directGrant','noInventive','fullMatch','partial','none','novelty','primaryMatch']) {
+  for (const grade of ['started','classified','used','full','directGrant','noInventive','fullMatch','partial','none','novelty','primaryMatch']) {
     const list=await admin(details+'&reason='+grade);
-    const expected = counts => grade==='classified' ? report.classified(counts) : counts[grade];
+    const expected = counts => grade==='classified' ? report.classified(counts) :
+      grade==='used' ? counts.full+counts.partial : counts[grade];
     assert.equal(list.items.length,expected(total));
+    if (grade==='used') assert.ok(list.items.every(item=>!['none','unresolved'].includes(item.category)));
     assert.equal(report.noticeCount(total,grade),list.items.length);
     assert.ok(list.items.every(item=>item.reason && item.demo && item.dispatch && item.title && item.division));
     if (['directGrant','noInventive','fullMatch','partial','none'].includes(grade)) {
@@ -320,6 +330,13 @@ async function checkNoticeStats(admin, items, db) {
   }
   assert.deepEqual((await admin(details+'&reason=full')).items.map(item=>item.category).sort(),
     ['directGrant','directGrant','noInventive']);
+  const modelUsage=report.detailTables(stats,true,'model').usage;
+  assert.equal(modelUsage.usage.subjects.get(modelUsage.total).notice,total);
+  for (const row of sortRows(modelUsage.rows,{index:2,direction:'descending'})) {
+    const subject=modelUsage.usage.subjects.get(row);
+    assert.equal(subject.notice,models.find(item=>item.model===subject.model));
+    assert.deepEqual(modelUsage.usage.reasons.map(key=>report.noticeLabels[key]),modelUsage.columns.slice(1));
+  }
   assert.equal((await admin(details+'&reason=started')).items.filter(item=>item.category==='unresolved').length,total.unresolved);
   await admin(details+'&reason=constructor','GET',undefined,400);
   const scopedCases='/stats/monthly?includeDemo=1&detail=notice-cases&reason=full&drillBureau=';
@@ -373,6 +390,19 @@ async function checkNoticeStats(admin, items, db) {
     assert.deepEqual(citations.total,['전체','55.6%','10 / 18',21]);
     assert.deepEqual(usage.total,['전체','80.0% (4건)','60.0% (3건)','20.0% (1건)','20.0% (1건)',7,2,1,1]);
     assert.equal(usage.rows.find(row=>row[0]==='X99Z')[3],'100.0% (1건)');
+    assert.deepEqual(usage.usage.reasons.map(key=>report.noticeLabels[key]),usage.columns.slice(1));
+    for (const row of [...usage.rows,usage.total]) {
+      const subject=usage.usage.subjects.get(row);
+      const {params,caption}=report.performanceScope(subject,'includeDemo=1');
+      if (row===usage.total) assert.equal(params.has('cpc4'),false);
+      else {
+        assert.equal(params.get('cpc4'),row[0]);
+        assert.ok(caption.includes('CPC '+row[0]));
+      }
+      const list=await admin('/stats/monthly?detail=notice-cases&reason=used&'+params);
+      assert.equal(list.items.length,subject.notice.full+subject.notice.partial);
+      if (row[0]==='X99Z') assert.deepEqual(list.items.map(item=>item.requestId),[partial.requestId]);
+    }
     await setCpc('[]');
     const missing=(await admin(path)).cpcPerformance.find(row=>row.cpc4==='미분류');
     assert.ok(missing.notice.partial);
