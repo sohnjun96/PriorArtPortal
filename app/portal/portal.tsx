@@ -111,6 +111,7 @@ export default function Portal({ bureau }: { bureau: string }) {
     const saving = flushSaves();
     if (saving) await saving;
     if (!discard()) return;
+    if (next.page === 'requests' && view.page === 'requests') refresh();
     if (next.page === 'requests' && !['requests', 'read', 'lookup'].includes(view.page)) setFilters(initialFilters);
     if (next.page === 'jobs' && !['jobs', 'deliver', 'read'].includes(view.page)) setJobFilters(initialJobFilters);
     const source = view.page === 'deliver' ? 'jobs' : view.page === 'read' ? view.from : undefined;
@@ -198,8 +199,8 @@ export default function Portal({ bureau }: { bureau: string }) {
     else page = <div className="pp-hint pp-alert" role="alert">{problem(error)} <button onClick={reload}>다시 시도</button> <button onClick={signOut}>로그아웃</button></div>;
   } else {
     switch (view.page) {
-      case 'lookup': page = <NewRequest close={() => go({ page: 'requests' })} onCreated={() => {
-        setFilters(initialFilters);
+      case 'lookup': page = <NewRequest close={() => go({ page: 'requests' })} openRequests={(q = '') => {
+        setFilters({ ...initialFilters, q });
         go({ page: 'requests' });
       }} />; break;
       case 'jobs': page = target && <Jobs key={target} go={go} actor={actor} filters={jobFilters} setFilters={setJobFilters} returnTo={returnTo} />; break;

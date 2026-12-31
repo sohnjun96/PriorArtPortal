@@ -18,6 +18,7 @@
   display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; column-gap: 16px;
 }
 .pp .pp-reader-heading { grid-area: 1 / 1; gap: 12px 20px; justify-content: space-between; min-width: 0; }
+.pp .pp-reader-heading .pp-partial-result { white-space: normal; overflow-wrap: anywhere; font-weight: 500; }
 .pp .pp-reader-stage:not(:has(.pp-reader-session:not([hidden]) .pp-reader-tools > *)) > .pp-reader-heading { grid-column: 1 / -1; }
 .pp .pp-reader-heading h1 {
   flex: 1 1 min(380px, 100%); min-width: 0; font-size: clamp(24px, 2.6cqw, 30px); letter-spacing: -.04em; text-wrap: balance;
@@ -332,7 +333,6 @@
 @container (max-width: 405px) {
   .pp .pp-reader-actions { gap: 6px; }
   .pp .pp-reader-actions button.pp-next-score { gap: 2px; }
-  .pp .pp-reader-actions button.pp-next-score > span > span { display: none; }
   .pp .pp-reader-step > span { min-width: 36px; font-size: 13px; }
 }
 @container (max-width: 334px) {

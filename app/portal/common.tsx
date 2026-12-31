@@ -9,7 +9,7 @@ export function apiUrl(bureau: string, path: string) {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public code?: string) { super(message); }
 }
 
 export async function call<T>(bureau: string, path: string, method = 'GET', data?: unknown, key?: string, signal?: AbortSignal): Promise<T> {
@@ -24,11 +24,11 @@ export async function call<T>(bureau: string, path: string, method = 'GET', data
   const value = await response.json().catch(error => {
     if (response.ok && response.status !== 204 && !(error instanceof SyntaxError)) throw error;
     return null;
-  }) as (T & {error?: string}) | null;
+  }) as (T & {error?: string; code?: string}) | null;
   if (!response.ok) {
     const id = response.status >= 500 && response.headers.get('X-Request-ID');
     const message = value?.error || '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
-    throw new ApiError(message + (id ? ' 요청 번호 · ' + id : ''), response.status);
+    throw new ApiError(message + (id ? ' 요청 번호 · ' + id : ''), response.status, value?.code);
   }
   if (value == null && response.status !== 204) throw new ApiError('서버 응답을 확인할 수 없습니다.', 502);
   return value as T;

@@ -39,7 +39,9 @@ export const ReportMarkdown = memo(function ReportMarkdown({ markdown, tableLabe
   return <NoticeMarkdown variant="report" markdown={markdown} tableLabel={tableLabel} />;
 });
 
-function OverallReport({ markdown, delivery, jump }: { markdown: string; delivery: ReactNode; jump?: () => void }) {
+function OverallReport({ markdown, delivery, jump, evaluate }: {
+  markdown: string; delivery: ReactNode; jump?: () => void; evaluate: boolean;
+}) {
   const bodyId = useId();
   const section = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -65,7 +67,7 @@ function OverallReport({ markdown, delivery, jump }: { markdown: string; deliver
       <div className="pp-row">
         {delivery}
         {jump && <button type="button" className="pp-reader-jump" onClick={jump}>
-          선행기술로 이동<AppIcon name="arrow-right" size={17} />
+          {evaluate ? '문헌 평가로 이동' : '선행기술로 이동'}<AppIcon name="arrow-right" size={17} />
         </button>}
       </div>
     </header>
@@ -205,7 +207,7 @@ function CitationChoice({ rating, choose }: { rating: Review; choose: (cited: bo
 function RatingStatus({ rating }: { rating: Review }) {
   const complete = isRated(rating);
   const score = rating.score === null ? '미채점' : rating.score + '점';
-  const decision = rating.cited === null ? '미선택' : rating.cited ? '인용' : '미인용';
+  const decision = rating.cited === null ? '인용 미정' : rating.cited ? '인용' : '미인용';
   return <span data-scored={complete}>
     {complete && <i className="pp-tick" aria-hidden="true" />}
     {rating.score === null && rating.cited === null ? '미평가' : score + ' · ' + decision}
@@ -272,6 +274,7 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
   const inspector = useRef<HTMLElement>(null);
   const rating = ratings[selected];
   const nextIndex = nextUnratedIndex(ratings, selected);
+  const remaining = ratings.filter(r => !isRated(r)).length;
   const complete = nextIndex === -1;
   const nextDocument = !complete && nextIndex !== selected;
   useEffect(() => {
@@ -333,8 +336,8 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
     if (nextDocument) {
       select(nextIndex);
       list.current?.focus({ preventScroll: true });
-    } else if (nextModel) nextModel.open();
-    else jumpToIncomplete();
+    } else if (!complete) jumpToIncomplete();
+    else nextModel?.open();
   }
 
   const tools = <div className="pp-reader-tools">
@@ -349,19 +352,21 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
       onClick={() => go({ page: 'deliver', job, result })}>{job.hasDeliveryDraft ? '수정 이어서 작성' : '결과 수정'}</button>}
   </div>;
   const delivery = <div className="pp-reader-delivery">
-    <strong>{modelText(job.model)}</strong><time dateTime={result.deliveredAt}>{dateText(result.deliveredAt)} 납품</time>
+    <strong>{modelText(job.model)}</strong><time dateTime={result.deliveredAt}>{dateText(result.deliveredAt)} {fromRequests ? '조사 완료' : '납품'}</time>
   </div>;
-  const nextTitle = nextDocument ? '미평가 문헌으로 이동'
-    : nextModel ? nextModel.name + ' 미평가 문헌으로 이동' : '미선택 항목으로 이동';
+  const nextLabel = finish ? (submitted ? '평가 내용 확인' : '제출 전 확인')
+    : nextDocument ? '문헌 ' + ratings[nextIndex].rank + ' 평가'
+    : !complete ? (rating.score === null ? '점수 선택' : '인용 여부 선택')
+    : '다음 모델 평가';
   const actions = evaluate && <footer className="pp-reader-footer">
     {finish || !complete || nextModel ? <button type="button" className="pp-primary pp-reader-results" disabled={busy}
-      title={finish ? '평가 결과 확인 및 전체 피드백 작성' : nextTitle} onClick={advance}>
-      {finish ? '평가 완료' : '다음'}<AppIcon name="arrow-right" size={20} />
+      title={!finish && complete && nextModel ? nextModel.name + ' 평가로 이동' : undefined} onClick={advance}>
+      {nextLabel}<AppIcon name="arrow-right" size={20} />
     </button> : pendingHint && <small role="status">{pendingHint}</small>}
   </footer>;
   return <>
     {tools}
-    {overall && <OverallReport markdown={overall} delivery={delivery} jump={citations.length ? () => {
+    {overall && <OverallReport markdown={overall} delivery={delivery} evaluate={evaluate} jump={citations.length ? () => {
       list.current?.focus({ preventScroll: true });
       list.current?.scrollIntoView({ block: 'start' });
     } : undefined} />}
@@ -371,8 +376,8 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
         {!overall && delivery}
         <div className="pp-reader-actions">
           {evaluate && !complete && <button className="pp-next-score" type="button" disabled={busy} onClick={jumpToIncomplete}
-            aria-label="미평가로 이동">
-            <span>미평가<span>로 이동</span></span><AppIcon name="arrow-right" size={16} />
+            aria-label={'미평가 ' + remaining + '건 중 첫 미입력 항목으로 이동'}>
+            <span>미평가 {remaining}건</span><AppIcon name="arrow-right" size={16} />
           </button>}
           {citations.length > 1 && <div className="pp-reader-step">
             <button type="button" disabled={selected === 0} aria-label="이전 문헌" onClick={() => select(selected - 1)}>
@@ -390,7 +395,7 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
           fromRequests={fromRequests} />
         <ReportDocument result={result} citation={citation} showClaims={!evaluate} fromRequests={fromRequests} />
         {evaluate && <aside className="pp-reader-inspector pp-reader-evaluation" aria-label="문헌 평가" ref={inspector}>
-          <h3>품질 평가{rating.score === null && <small>미선택</small>}</h3>
+          <h3>품질 점수{rating.score === null && <small>미선택</small>}</h3>
           <Score rating={rating} choose={score => update(selected, 'score', score)} />
           <CitationChoice rating={rating} choose={cited => update(selected, 'cited', cited)} />
           <label className="pp-reader-memo">
@@ -464,6 +469,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
       ? prev : { ...prev, [id]: { state, complete } });
   }, []);
   const jobs = (view.jobs ?? [{ ...view.job, resultId: view.resultId }]).filter((job): job is Published => !!job.resultId);
+  const summaryTitle = submitted || view.showResults || jobs.every(job => job.evaluated) ? '평가 결과' : '제출 전 확인';
   const [progressRevision, setProgressRevision] = useState(0);
   const waiting = view.jobs?.filter(job => !job.resultId) ?? [];
   const progressPath = !summary && view.from === 'requests' && !waiting.length
@@ -478,7 +484,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   const activeIndex = jobs.findIndex(job => job.resultId === active);
   const next = progressPath && !progress ? undefined : [...jobs.slice(activeIndex + 1), ...jobs.slice(0, activeIndex)]
     .find(job => incomplete.includes(job));
-  const pendingHint = waiting.length ? waiting.map(job => modelText(job.model)).join(', ') + ' 검색 결과를 기다리고 있습니다.'
+  const pendingHint = waiting.length ? '남은 결과가 도착하면 함께 제출할 수 있습니다.'
     : view.from === 'jobs' ? '내 의뢰에서 모든 모델의 평가를 함께 제출할 수 있습니다.' : undefined;
   async function showResults(citationId?: string) {
     if ((await flushSaves())?.includes(false)) return;
@@ -528,15 +534,20 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     })}
   </nav>;
   return <>
-    <ReportContext job={view.job} back={back} title={summary ? '평가 결과' : 'AI 검색 결과'} onBack={() => go({ page: view.from })} />
+    <ReportContext job={view.job} back={back} title={summary ? summaryTitle : 'AI 검색 결과'}
+      onBack={() => go({ page: view.from })} />
     <div className="pp-reader-stage">
       <div className="pp-reader-heading">
         <h1 ref={title} tabIndex={-1}>{view.title}</h1>
+        {waiting.length > 0 && <small className="pp-partial-result" role="status">
+          결과 {jobs.length}/{jobs.length + waiting.length}건 도착 · {waiting.map(job => modelText(job.model)).join(', ')} 결과 대기
+        </small>}
         {summary && <button type="button" className="pp-small" disabled={busy} onClick={() => openDocument()}>
           <AppIcon name="arrow-left" size={17} />문헌 평가 보기
         </button>}
       </div>
-      {summary ? <EvaluationResults requestId={view.job.requestId} openDocument={openDocument} onSubmitted={onSubmitted} /> : models}
+      {summary ? <EvaluationResults requestId={view.job.requestId} openDocument={openDocument}
+        onSubmitted={onSubmitted} back={() => go({ page: 'requests' })} /> : models}
       {/* Keep each visited report and its save queue mounted when switching models. */}
       {!summary && jobs.filter(job => opened[job.resultId] !== undefined).map(job =>
         <div className="pp-reader-session" key={job.resultId} hidden={active !== job.resultId}>

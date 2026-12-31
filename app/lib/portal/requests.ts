@@ -80,6 +80,7 @@ async function requestQuota(c:Ctx, at = Date.now()):Promise<RequestQuota> {
 export async function createRequest(c:Ctx) {
   c.allow(c.actor.bureau === c.bureau || c.admin);
   const at = Date.now();
+  let attempted: { number: string; claim_id: string } | undefined;
   return c.once(async () => {
     const lookupId = value(c.body.lookupId);
     const record = await c.first<{snapshot:string}>(
@@ -99,6 +100,7 @@ export async function createRequest(c:Ctx) {
       bureau:c.bureau,division:c.actor.division, reference_date:day(c.body.searchReferenceDate || info.applicationDate),
       notes:value(c.body.searchNotes,2000,true),cancelled:null};
     // Check both quotas in the insert. The version guard also covers a pause during submission.
+    attempted = row;
     const statements = [
       c.sql(`INSERT INTO portal_requests(id,owner,bureau,division,number,title,cpc,claim_id,claims,reference_date,notes,targets,policy,created)
         SELECT ?,?,?,?,?,?,?,?,?,?,?,'[]',?,?
@@ -125,8 +127,14 @@ export async function createRequest(c:Ctx) {
     return {statements,response:withJobs(row,jobs)};
   }).catch(async error => {
     if (error instanceof PortalError && error.status === 409 && error.message.startsWith('작업 상태')) {
+      // Diagnose the failed insert without exposing requests from another owner or workspace.
+      if (attempted && await c.first(`SELECT 1 FROM portal_requests
+        WHERE owner=? AND bureau=? AND number=? AND claim_id=? AND cancelled IS NULL`,
+        c.actor.id, c.bureau, attempted.number, attempted.claim_id)) {
+        throw new PortalError(409, '이미 의뢰한 청구범위입니다.', 'DUPLICATE_REQUEST');
+      }
       const { reason } = requestAvailability(await requestQuota(c, at));
-      throw conflict(reason || '이미 의뢰한 청구범위이거나 운영 설정이 변경됐습니다. 의뢰 목록을 새로고침해 주세요.');
+      throw conflict(reason || '접수 상태가 바뀌었습니다. 의뢰 내역을 확인해 주세요.');
     }
     throw error;
   });

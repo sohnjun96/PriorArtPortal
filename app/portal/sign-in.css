@@ -129,7 +129,9 @@
 .pp-guest .pp-login .primary { width: 100%; font-weight: 700; }
 .pp-guest .fieldset > .primary { margin-top: 8px; }
 .pp-guest .pp-login .pp-alert { padding: 12px 14px; font-size: 15px; }
-.pp-guest .pp-login-help { display: block; line-height: 1.65; word-break: keep-all; text-wrap: pretty; }
+.pp-guest .pp-login .krds-input[aria-invalid=true] { border-color: var(--pp-error); }
+.pp-guest .pp-login-help { display: block; line-height: 1.65; word-break: keep-all; text-align: center; }
+.pp-guest .pp-login-help strong { display: inline-block; margin-inline: 4px; font-weight: 600; color: var(--pp-text); }
 .pp-guest .pp-shortcuts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

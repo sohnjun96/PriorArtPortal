@@ -18,6 +18,7 @@ function CaseRow({ item, state, open, details, children }: {
   const { busy } = usePortal();
   const number = numberText(item.applicationNumber);
   const request = 'jobs' in item;
+  const partial = request && item.state === 'partial';
   return <tr className="pp-work-row" data-item={request ? item.requestId : item.jobId} data-clickable={!!open && !busy} onClick={event => {
     if (!open || busy || event.defaultPrevented || !(event.target instanceof Element)) return;
     if (event.target.closest('button, a, dialog, input, select, textarea') || window.getSelection()?.type === 'Range') return;
@@ -29,6 +30,10 @@ function CaseRow({ item, state, open, details, children }: {
     <td className="pp-work-title">{request
       ? <button type="button" className="pp-case-open" disabled={busy} onClick={open} aria-haspopup={open === details ? 'dialog' : undefined}>
           <span className="pp-request-title" title={item.title}>{item.title}</span>
+          {(item.versionLabel || partial) && <small>{item.versionLabel}
+            {partial && <span className="pp-partial-result">{item.versionLabel && ' · '}
+              결과 {item.jobs.filter(job => job.resultId).length}/{item.jobs.length}건 도착</span>}
+          </small>}
         </button>
       : <>{item.title}{item.versionLabel && <small>{item.versionLabel}</small>}
         {item.resultId && item.hasDeliveryDraft && <small>수정 초안 있음</small>}</>}</td>
@@ -48,7 +53,7 @@ function WorkList({ requests = false, children, restore }: {
         <th scope="col">출원번호</th><th scope="col">발명의 명칭</th>
         <th scope="col">{requests ? '의뢰일' : 'AI 모델'}</th>
         <th scope="col">{requests ? '진행 상태' : '상태'}</th>
-        <th className="pp-work-action" scope="col">{requests ? '의뢰 관리' : '작업'}</th>
+        <th className="pp-work-action" scope="col">{requests ? '다음 작업' : '작업'}</th>
       </tr></thead>
       <tbody>{children}</tbody>
     </table>
@@ -59,16 +64,27 @@ function openResult(go: Go, item: RequestRow, job: Job, showResults = false) {
   if (job.resultId) go({ page: 'read', from: 'requests', demo: item.demo, title: item.title, resultId: job.resultId, job, jobs: item.jobs, showResults });
 }
 
-function RequestItem({ item, go, showDetails, cancelButton }: {
-  item: RequestRow; go: Go; showDetails: () => void; cancelButton: ReactNode;
+function resultAction(job: Job) {
+  if (job.draftAt != null) return job.evaluated ? '수정 계속' : '이어서 평가';
+  return job.evaluated ? '결과 보기' : '평가하기';
+}
+
+function RequestItem({ item, go, showDetails }: {
+  item: RequestRow; go: Go; showDetails: () => void;
 }) {
+  const { busy } = usePortal();
   const unfinished = item.jobs.filter(job => job.resultId && (!job.evaluated || job.draftAt != null));
   const next = unfinished.sort((a, b) => (b.draftAt ?? -1) - (a.draftAt ?? -1))[0]
     ?? item.jobs.find(job => job.resultId);
   const open = next ? () => openResult(go, item, next, item.evaluationState === 'complete' && !unfinished.length) : showDetails;
   const state = item.evaluationState === 'reviewing' ? 'reviewing' : next && !next.evaluated ? 'waiting'
     : item.evaluationState === 'complete' ? 'evaluated' : item.state === 'pending' ? 'queued' : item.state;
-  return <CaseRow item={item} state={state} open={open} details={showDetails}>{cancelButton}</CaseRow>;
+  const action = next ? resultAction(next) : '의뢰 상세';
+  return <CaseRow item={item} state={state} open={open} details={showDetails}>
+    <button type="button" className="pp-small pp-request-action" data-pending={!!unfinished.length}
+      disabled={busy} onClick={open} aria-haspopup={next ? undefined : 'dialog'}
+      aria-label={numberText(item.applicationNumber) + ' ' + action}>{action}</button>
+  </CaseRow>;
 }
 
 function RequestDetails({ item, go, close, cancelButton }: {
@@ -97,14 +113,14 @@ function RequestDetails({ item, go, close, cancelButton }: {
       {item.versionLabel && <><dt>청구범위</dt><dd>{item.versionLabel}</dd></>}
       {item.searchNotes && <><dt>요청사항</dt><dd>{item.searchNotes}</dd></>}
       {item.jobs.length > 1 && <>
-        <dt>납품</dt><dd>{item.jobs.filter(job => job.resultId).length} / {item.jobs.length}건</dd>
+        <dt>조사 결과</dt><dd>{item.jobs.filter(job => job.resultId).length} / {item.jobs.length}건 도착</dd>
       </>}
     </dl>
     {item.jobs.map(job => <div className="pp-work-model" key={job.jobId}>
-      <strong>{modelText(job.model)}</strong><Status state={job.evaluated ? 'evaluated' : job.draftAt != null ? 'reviewing' : job.state} />
+      <strong>{modelText(job.model)}</strong><Status state={job.evaluated ? 'evaluated' : job.draftAt != null ? 'reviewing' : job.resultId ? 'waiting' : job.state} />
       {job.resultId && <button className={job.evaluated ? 'pp-small' : 'pp-primary pp-small'} disabled={busy}
         onClick={() => { dialog.current?.close(); openResult(go, item, job); }}>
-        {job.evaluated ? '결과 보기' : job.draftAt != null ? '이어서 평가' : '결과 평가'}
+        {resultAction(job)}
       </button>}
     </div>)}
     {cancelButton && <div className="pp-work-options">{cancelButton}</div>}
@@ -114,7 +130,7 @@ function RequestDetails({ item, go, close, cancelButton }: {
 function SearchField({ value, change }: { value: string; change: (value: string) => void }) {
   return <label className="pp-work-search">
     <AppIcon name="search" size={19} />
-    <input type="search" aria-label="출원번호 또는 발명의 명칭" placeholder="출원번호 또는 발명의 명칭"
+    <input type="search" aria-label="출원번호 또는 발명의 명칭" placeholder="출원번호 또는 명칭"
       maxLength={120} value={value} onChange={event => change(event.target.value)} />
   </label>;
 }
@@ -149,7 +165,7 @@ function useWorkList<T extends ListFilters>({ filters, setFilters, returnTo }: L
     const row = list.querySelector<HTMLElement>('[data-item="' + CSS.escape(pending.current) + '"]');
     pending.current = undefined;
     if (!row) return;
-    row.querySelector<HTMLButtonElement>('.pp-work-action button:enabled, .pp-case-open:enabled')?.focus({ preventScroll: true });
+    row.querySelector<HTMLButtonElement>('.pp-work-action button:enabled')?.focus({ preventScroll: true });
     row.scrollIntoView({ block: 'nearest' });
   }
   return { search, setSearch, filter, reset, restore, changePage };
@@ -158,6 +174,10 @@ function useWorkList<T extends ListFilters>({ filters, setFilters, returnTo }: L
 const tabs = [
   ['all', '전체'], ['waiting', '평가 대기'], ['reviewing', '평가 중'], ['searching', '조사 단계'], ['evaluated', '평가 완료'],
 ] as const;
+const emptyStatus = {
+  waiting: '평가를 시작할 의뢰가 없습니다.', reviewing: '평가 중인 의뢰가 없습니다.',
+  searching: '조사 단계에 있는 의뢰가 없습니다.', evaluated: '평가를 마친 의뢰가 없습니다.',
+};
 type Tab = typeof tabs[number][0];
 type Filters = ListFilters & { tab: Tab; month: string };
 export const initialFilters: Filters = { tab: 'all', q: '', month: '', page: 1 };
@@ -165,14 +185,6 @@ type Overview = RequestQuota & {
   items: RequestRow[]; pages: number;
   counts: Record<Tab, number>; months: string[];
 };
-
-function QuotaUsage({ label, used, limit }: { label: string; used: number; limit: number | null }) {
-  return <span>{label} <strong>{used.toLocaleString('ko-KR')}</strong>
-    {limit === null ? '건 (제한 없음)' : <>
-      <span aria-hidden="true"> / </span><span className="ui-sr-only">건, 한도 </span>{limit.toLocaleString('ko-KR')}건
-    </>}
-  </span>;
-}
 
 export function Requests(props: ListProps<Filters>) {
   const { go, actor, filters, setFilters } = props;
@@ -190,6 +202,11 @@ export function Requests(props: ListProps<Filters>) {
   const availability = canRequest && summary ? requestAvailability(summary) : undefined;
   const months = new Set([...(summary?.months ?? []), ...(month ? [month] : [])]);
   const filtered = q || month || tab !== 'all' || page > 1;
+  const firstRequest = !filtered && summary?.counts.all === 0 && !!availability?.remaining;
+  const start = <button type="button" disabled={busy || !data || !availability?.remaining} className="pp-primary"
+    onClick={() => go({ page: 'lookup' })}>
+    <AppIcon name="plus" size={20} />{firstRequest ? '출원번호로 새 의뢰' : '새 의뢰'}
+  </button>;
   function cancelButton(item: RequestRow) {
     if (!item.canCancel) return null;
     const number = numberText(item.applicationNumber);
@@ -215,22 +232,25 @@ export function Requests(props: ListProps<Filters>) {
     <NoticePanel />
     <Heading title="내 의뢰">
       <div className="pp-row pp-request-tools">
-        {availability && summary && <div className="pp-work-limit" role="status"
-          title={availability.remaining ? '이번 달 남은 의뢰 ' + availability.remaining.toLocaleString('ko-KR') + '건' : undefined}>
-          <div className="pp-row">
-            <span>이번 달 의뢰</span>
-            <QuotaUsage label="심사관" used={summary.used} limit={summary.limit} />
-            <QuotaUsage label="심사국" used={summary.bureauUsed} limit={summary.bureauLimit} />
-          </div>
-          {availability.reason && <span className="pp-admin-warning">{availability.reason}</span>}
+        {availability && summary && <div className="pp-work-limit" role="status">
+          {availability.reason ? <span className="pp-admin-warning">{availability.reason}</span> : <>
+            이번 달 <strong>{availability.remaining.toLocaleString('ko-KR')}건</strong> 더 의뢰 가능
+          </>}
+          <small>개인 {summary.used.toLocaleString('ko-KR')} / {summary.limit.toLocaleString('ko-KR')}건 사용
+            {summary.bureauLimit !== null && <> · 심사국 {summary.bureauUsed.toLocaleString('ko-KR')} / {summary.bureauLimit.toLocaleString('ko-KR')}건 사용</>}
+          </small>
         </div>}
-        {canRequest ? <button disabled={busy || !data || !availability?.remaining} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
-          <AppIcon name="plus" size={20} />새 의뢰
-        </button> : <a className="pp-text" href={'/' + encodeURIComponent(actor.bureau) + '/portal'}>소속 심사국으로 이동</a>}
+        <div className="pp-row">
+          {!firstRequest && <button type="button" className="pp-request-refresh" onClick={refresh}
+            aria-label="의뢰 목록 새로고침" title="의뢰 목록 새로고침" disabled={busy || (!error && !data)}>
+            <AppIcon name="refresh" size={20} />
+          </button>}
+          {canRequest ? !firstRequest && start : <a className="pp-text" href={'/' + encodeURIComponent(actor.bureau) + '/portal'}>소속 심사국으로 이동</a>}
+        </div>
       </div>
     </Heading>
     <div className="pp-requests">
-      <div className="pp-request-bar">
+      {!firstRequest && <div className="pp-request-bar">
         <div className="pp-request-tabs" role="group" aria-label="진행 상태">
           {tabs.map(([value, label]) =>
             <button key={value} type="button" disabled={busy} aria-pressed={tab === value} onClick={() => filter({ tab: value })}>
@@ -238,7 +258,13 @@ export function Requests(props: ListProps<Filters>) {
             </button>)}
         </div>
         <div className="pp-request-search">
-          <SearchField value={search} change={setSearch} />
+          <div className="pp-query">
+            <SearchField value={search} change={setSearch} />
+            {search && <button type="button" aria-label="검색어 지우기" onClick={event => {
+              event.currentTarget.parentElement?.querySelector('input')?.focus();
+              setSearch('');
+            }}>×</button>}
+          </div>
           <label><AppIcon name="calendar" size={18} />
             <select aria-label="의뢰월" value={month} onChange={e => filter({ month: e.target.value })}>
               <option value="">전체 기간</option>
@@ -247,14 +273,15 @@ export function Requests(props: ListProps<Filters>) {
             <span className="pp-chevron" aria-hidden="true" />
           </label>
         </div>
-      </div>
+      </div>}
       <div aria-busy={!data && !error}>
         {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
           : !data ? <div role="status" className="pp-wait">불러오는 중</div>
           : data.items.length ? <WorkList requests restore={restore}>{data.items.map(item =>
-            <RequestItem key={item.requestId} item={item} go={go} showDetails={() => setSelected(item)}
-              cancelButton={cancelButton(item)} />)}</WorkList>
-          : <Empty>{filtered ? <>조건에 맞는 의뢰가 없습니다.
+            <RequestItem key={item.requestId} item={item} go={go} showDetails={() => setSelected(item)} />)}</WorkList>
+          : firstRequest ? <Empty><h2>아직 의뢰한 건이 없습니다</h2>{start}</Empty>
+          : <Empty>{filtered ? <>{!q && !month && tab !== 'all' && page === 1
+            ? emptyStatus[tab] : '조건에 맞는 의뢰가 없습니다.'}
             <button className="pp-small" onClick={() => reset(initialFilters)}><AppIcon name="refresh" size={16} />전체 의뢰 보기</button>
           </> : '의뢰 내역이 없습니다.'}</Empty>}
       </div>

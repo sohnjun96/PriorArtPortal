@@ -56,7 +56,8 @@ async function verifyPageStyles() {
     'pp-reader-models', 'pp-reader-evaluation', 'pp-reader-memo', 'pp-reader-autosave', 'pp-reader-results',
     'pp-eval-results', 'pp-eval-documents', 'pp-overall-memo',
     'pp-import', 'pp-delivery-submit', 'pp-citation-kind', 'pp-citation-editor', 'pp-report-editor', 'pp-work-dialog',
-    'pp-rail-toggle', 'pp-login-help', 'pp-password-field', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search', 'pp-reader-actions', 'pp-reader-cite', 'pp-reader-facts']) {
+    'pp-rail-toggle', 'pp-login-help', 'pp-password-field', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search',
+    'pp-request-action', 'pp-request-refresh', 'pp-partial-result', 'pp-reader-actions', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
   }
   for (const name of ['pp-login-org', 'pp-login-link', 'pp-login-steps', 'pp-verified-code', 'pp-stat-ring', 'pp-reader-progress', 'pp-reader-dialog', 'pp-reader-claims', 'pp-delivery-list', 'pp-overall-row', 'pp-result-edit', 'pp-reader-comment', 'pp-eval-jump']) {
@@ -901,7 +902,7 @@ try {
   const request = await examiner('/requests', 'POST', inputs, success, requestToken);
   assert.equal(request.applicationNumber, example);
   assert.equal((await examiner('/requests', 'POST', inputs, success, requestToken)).requestId, request.requestId);
-  await examiner('/requests', 'POST', inputs, 409);
+  assert.equal((await examiner('/requests', 'POST', inputs, 409)).code, 'DUPLICATE_REQUEST');
   assert.deepEqual(request.jobs.map(job => job.model).sort(), [...policy.models].sort());
   await checkModelPolicy(saved, request, pc);
   // The dropdown covers the entire bureau even on a filtered page. Keep the default API response unchanged.

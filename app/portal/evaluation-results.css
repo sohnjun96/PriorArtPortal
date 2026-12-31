@@ -16,13 +16,12 @@
 .pp .pp-eval-counts span + span { margin-left: 14px; padding-left: 14px; border-left: 1px solid var(--pp-line); }
 .pp .pp-eval-counts strong { margin-left: 4px; color: var(--pp-text); font-size: 16px; font-variant-numeric: tabular-nums; }
 
-.pp .pp-eval-confirm, .pp .pp-eval-complete {
-  display: flex; align-items: center; gap: 12px; margin-top: 14px;
+.pp .pp-eval-confirm {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 14px;
 }
-.pp .pp-eval-confirm { justify-content: space-between; flex-wrap: wrap; }
 .pp .pp-eval-confirm p { color: var(--pp-muted); font-size: 14px; text-wrap: pretty; }
 .pp .pp-eval-confirm .pp-primary { margin-left: auto; min-width: 150px; min-height: 46px; }
-.pp .pp-eval-complete { justify-content: flex-end; color: var(--pp-good); font-weight: 700; gap: 6px; }
+.pp .pp-eval-complete { display: flex; align-items: center; color: var(--pp-good); font-weight: 700; gap: 6px; }
 .pp .pp-eval-documents { overflow-y: auto; max-height: max(640px, 65dvh); }
 .pp .pp-eval-documents:focus-visible { outline-offset: -3px; }
 .pp .pp-eval-documents table {
@@ -80,7 +79,7 @@
 }
 @container (max-width: 710px) {
   .pp .pp-eval-summary { margin-top: 16px; gap: 14px; }
-  .pp .pp-eval-confirm .pp-primary { width: 100%; }
+  .pp .pp-eval-confirm button { width: 100%; }
   .pp .pp-eval-results header { padding-block: 14px; border-bottom: 1px solid var(--pp-line); }
   .pp .pp-eval-results h2 { font-size: 18px; }
   .pp .pp-eval-counts { font-size: 13px; margin: 0; order: 1; flex-basis: 100%; }

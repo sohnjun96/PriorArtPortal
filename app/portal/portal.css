@@ -229,7 +229,7 @@
 .pp .pp-hint { padding: 16px 18px; border-radius: 8px; background: #edf6ff; color: #254e72; white-space: pre-line; }
 .pp .pp-alert { background: var(--pp-error-bg); color: var(--pp-error); }
 .pp .pp-empty, .pp .pp-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 58px 20px; color: var(--pp-muted); }
-.pp .pp-empty svg { color: var(--pp-blue); padding: 12px; height: 56px; width: 56px; border-radius: 18px; background: var(--pp-light); }
+.pp .pp-empty > svg { color: var(--pp-blue); padding: 12px; height: 56px; width: 56px; border-radius: 18px; background: var(--pp-light); }
 .pp .pp-wait::before, .pp .pp-message[data-busy=true]::before {
   content: ""; width: 22px; height: 22px; border: 3px solid var(--pp-field);
   border-top-color: var(--pp-blue); border-radius: 50%; flex: none;

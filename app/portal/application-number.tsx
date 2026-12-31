@@ -15,8 +15,8 @@ function focusField(field?: HTMLInputElement | null) {
   field?.select();
 }
 
-export default function ApplicationNumberForm({ onEdit, onLookup, loading }: {
-  onEdit: () => void; onLookup: (number: string) => void; loading: boolean;
+export default function ApplicationNumberForm({ onEdit, onLookup, loading, found }: {
+  onEdit: () => void; onLookup: (number: string) => void; loading: boolean; found: boolean;
 }) {
   const { bureau, busy } = usePortal();
   const sample = bureau === SAMPLE_BUREAU;
@@ -100,7 +100,7 @@ export default function ApplicationNumberForm({ onEdit, onLookup, loading }: {
       onLookup([prefix, year, padded].join('-'));
     }}>
       <fieldset disabled={busy}>
-        <legend>출원번호 {!sample && <small>공개 특허만 가능</small>}</legend>
+        <legend>출원번호 {!sample && <small>공개 특허만 조회 가능</small>}</legend>
         <div className="pp-number-parts">
           {fields.map(({ label, length, placeholder }, index) => <span key={label}>
             <input ref={node => { inputs.current[index] = node; }} className="krds-input medium"
@@ -115,7 +115,9 @@ export default function ApplicationNumberForm({ onEdit, onLookup, loading }: {
         </div>
       </fieldset>
       <div className="pp-number-actions">
-        <button type="submit" disabled={busy || !complete || !!error} className="pp-primary"><AppIcon name="search" />{loading ? '조회 중' : '조회'}</button>
+        <button type="submit" disabled={busy || !complete || !!error} className={found ? undefined : 'pp-primary'}>
+          <AppIcon name="search" />{loading ? '조회 중' : found ? '다시 조회' : '조회'}
+        </button>
         {sample && <button type="button" disabled={busy} onClick={() =>
           edit(['10', '2024', String(Math.floor(Math.random() * 9999999) + 1).padStart(7, '0')])
         }>다른 연습 번호</button>}

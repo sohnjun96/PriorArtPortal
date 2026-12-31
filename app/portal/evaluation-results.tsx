@@ -31,11 +31,10 @@ function OverallMemo({ path, data, children }: {
 
   return <section className="pp-overall-memo" aria-label="전체 피드백">
     <div>
-      <label htmlFor="pp-request-memo">전체 피드백 <small>(선택)</small></label>
+      <label htmlFor="pp-request-memo">전체 피드백 <small>(선택 · 나만 보기)</small></label>
       <SaveStatus state={state} error={error} flush={flush} compare={compare} />
     </div>
     <textarea id="pp-request-memo" rows={3} maxLength={requestMemoLimit} value={memo} disabled={busy}
-      placeholder="조사 결과 전반에 대한 의견을 남겨 주세요. 나만 볼 수 있습니다."
       onBlur={flush} onChange={event => {
         setMemo(event.target.value);
         save({ memo: event.target.value });
@@ -54,7 +53,7 @@ function ResultsTable({ models, openDocument }: {
   const cited = documents.filter(doc => doc.cited).length;
   return <section className="pp-eval-results" aria-labelledby="pp-eval-title">
     <header>
-      <h2 id="pp-eval-title"><AppIcon name="clipboard-list" size={21} />선행기술 평가 결과</h2>
+      <h2 id="pp-eval-title"><AppIcon name="clipboard-list" size={21} />문헌별 평가</h2>
       <div className="pp-eval-counts">
         <span>문헌 <strong>{documents.length}건</strong></span>
         {average && <span>평균 <strong>{average}점</strong></span>}
@@ -65,11 +64,11 @@ function ResultsTable({ models, openDocument }: {
       <table>
         <caption className="ui-sr-only">모델별 선행기술 평가 결과</caption>
         <thead><tr>
-          {['AI 모델', '특허 여부', '선행기술 명', '품질 점수', '인용 여부'].map(label => <th scope="col" key={label}>{label}</th>)}
+          {['AI 모델', '유형', '문헌', '품질 점수', '인용 여부'].map(label => <th scope="col" key={label}>{label}</th>)}
         </tr></thead>
         {models.map(({ jobId, model, documents }) => <tbody key={jobId}>
           {documents.length === 0 && <tr className="pp-eval-empty">
-            <td>{modelText(model)}</td><td colSpan={4}>납품된 선행기술이 없습니다.</td>
+            <td>{modelText(model)}</td><td colSpan={4}>조사 문헌 없음</td>
           </tr>}
           {documents.map(doc => {
             const { title, subtitle } = citationLabel(doc, true);
@@ -98,17 +97,20 @@ function ResultsTable({ models, openDocument }: {
   </section>;
 }
 
-function ConfirmEvaluation({ path, models, onSubmitted }: {
-  path: string; models: EvaluationPreview['models']; onSubmitted: () => void;
+function ConfirmEvaluation({ path, models, onSubmitted, back }: {
+  path: string; models: EvaluationPreview['models']; onSubmitted: () => void; back: () => void;
 }) {
   const { bureau, busy, run, flushSaves } = usePortal();
   const [confirmed, setConfirmed] = useState(false);
   const [key] = useState(() => crypto.randomUUID());
   const editing = models.every(model => model.submitted);
   if (confirmed || (editing && !models.some(model => model.hasDraft))) {
-    return <div className="pp-eval-complete" role="status">
-      <span className="pp-tick" aria-hidden="true" />평가 완료
-    </div>;
+    return <footer className="pp-eval-confirm">
+      <span className="pp-eval-complete" role="status">
+        <span className="pp-tick" aria-hidden="true" />{confirmed && editing ? '수정 저장 완료' : '평가 제출 완료'}
+      </span>
+      <button type="button" disabled={busy} onClick={back}>내 의뢰로 돌아가기</button>
+    </footer>;
   }
   function finish() {
     run(async () => {
@@ -117,19 +119,18 @@ function ConfirmEvaluation({ path, models, onSubmitted }: {
       await call(bureau, path, 'POST', { versions }, key);
       setConfirmed(true);
       onSubmitted();
-    }, editing ? '평가를 수정했습니다.' : '모든 모델의 평가를 완료했습니다.');
+    });
   }
   return <footer className="pp-eval-confirm">
-    <p>{editing ? '수정한 내용을 확인해 주세요.' : '모든 모델의 평가를 한 번에 제출합니다.'}
-      {models.some(model => model.documents.length > 0) && ' 선행기술 명을 누르면 평가를 수정할 수 있습니다.'}</p>
+    {models.some(model => model.documents.length > 0) && <p>문헌을 누르면 평가를 수정할 수 있습니다.</p>}
     <button type="button" className="pp-primary" disabled={busy} onClick={finish}>
-      <span className="pp-tick" aria-hidden="true" />{editing ? '수정 저장' : '평가 제출'}
+      <span className="pp-tick" aria-hidden="true" />{editing ? '수정 저장' : models.length > 1 ? '전체 평가 제출' : '평가 제출'}
     </button>
   </footer>;
 }
 
-export default function EvaluationResults({ requestId, openDocument, onSubmitted }: {
-  requestId: string; openDocument: OpenDocument; onSubmitted: () => void;
+export default function EvaluationResults({ requestId, openDocument, onSubmitted, back }: {
+  requestId: string; openDocument: OpenDocument; onSubmitted: () => void; back: () => void;
 }) {
   const { dataPrefix } = usePortal();
   const path = dataPrefix + '/requests/' + requestId + '/evaluation';
@@ -137,7 +138,7 @@ export default function EvaluationResults({ requestId, openDocument, onSubmitted
     <Data<EvaluationPreview> path={path + '?preview=1'}>{data => <>
       <ResultsTable models={data.models} openDocument={openDocument} />
       <OverallMemo path={path + '?memo=1'} data={data}>
-        <ConfirmEvaluation path={path} models={data.models} onSubmitted={onSubmitted} />
+        <ConfirmEvaluation path={path} models={data.models} onSubmitted={onSubmitted} back={back} />
       </OverallMemo>
     </>}</Data>
   </div>;

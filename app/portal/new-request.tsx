@@ -3,7 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import { SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import ApplicationNumberForm from './application-number';
 import { compareClaims, originalVersion, previousVersion, type Version } from './claim-comparison';
-import { call, Heading, numberText, timeText, usePortal } from './common';
+import { ApiError, call, Heading, numberText, timeText, usePortal } from './common';
 import type { Lookup } from './types';
 
 function versionName(set: Version) {
@@ -127,16 +127,20 @@ function ApplicationInfo({ lookup }: { lookup: Lookup }) {
   </section>;
 }
 
-function RequestSettings({ lookup, onCreated }: { lookup: Lookup; onCreated: () => void }) {
+function RequestSettings({ lookup, openRequests, retry }: {
+  lookup: Lookup; openRequests: (number?: string) => void; retry: () => void;
+}) {
   const { bureau, busy, run } = usePortal();
   const [selected, select] = useState(lookup.claimSets[0]);
   const [date, setDate] = useState(lookup.applicationDate);
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState('');
+  const [recovery, setRecovery] = useState<'existing' | 'expired'>();
   const [token, resetToken] = useState(() => crypto.randomUUID());
 
   function clearSubmission() {
     setError('');
+    setRecovery(undefined);
     resetToken(crypto.randomUUID());
   }
 
@@ -144,12 +148,21 @@ function RequestSettings({ lookup, onCreated }: { lookup: Lookup; onCreated: () 
   return <>
     <form className="pp-request-settings" onSubmit={event => {
       event.preventDefault();
+      if (busy || recovery) return;
       setError('');
       run(async () => {
-        await call(bureau, '/requests', 'POST', {
-          lookupId: lookup.lookupId, claimSetId: selected.claimSetId, searchReferenceDate: date,
-        }, token);
-        onCreated();
+        try {
+          await call(bureau, '/requests', 'POST', {
+            lookupId: lookup.lookupId, claimSetId: selected.claimSetId, searchReferenceDate: date,
+          }, token);
+        } catch (error) {
+          if (error instanceof ApiError) {
+            if (error.code === 'DUPLICATE_REQUEST') setRecovery('existing');
+            if (error.code === 'LOOKUP_EXPIRED') setRecovery('expired');
+          }
+          throw error;
+        }
+        openRequests();
       }, '조사 의뢰를 접수했습니다.', setError);
     }}>
       <div className="pp-request-inputs">
@@ -157,7 +170,7 @@ function RequestSettings({ lookup, onCreated }: { lookup: Lookup; onCreated: () 
           <strong>조사할 청구범위</strong>
           <button type="button" className="pp-version-choice" aria-haspopup="dialog" disabled={busy} onClick={() => setChoosing(true)}>
             <span>{versionName(selected)} <small>{selected.sourceDate} · 전체 {selected.claims.length}항</small></span>
-            <span>청구범위 선택 <span className="pp-chevron pp-chevron-right" aria-hidden="true" /></span>
+            <span>{lookup.claimSets.length > 1 ? '비교·변경' : '청구항 보기'} <span className="pp-chevron pp-chevron-right" aria-hidden="true" /></span>
           </button>
         </div>
         <label>검색 기준일
@@ -167,10 +180,13 @@ function RequestSettings({ lookup, onCreated }: { lookup: Lookup; onCreated: () 
       </div>
       {error && <div role="alert" className="pp-alert pp-hint">{error}</div>}
       <footer className="pp-head">
-        <small className="pp-expiry" title={timeText(lookup.expiresAt)}><AppIcon name="clock-circle" size={16} />
+        {!recovery && <small className="pp-expiry" title={timeText(lookup.expiresAt)}><AppIcon name="clock-circle" size={16} />
           조회 만료 {new Date(lookup.expiresAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Seoul' })}
-        </small>
-        <button className="pp-primary" disabled={busy || !date}>{busy ? '접수 중' : '의뢰하기'}</button>
+        </small>}
+        {recovery ? <button type="button" className="pp-primary" disabled={busy}
+          onClick={recovery === 'existing' ? () => openRequests(lookup.applicationNumber) : retry}>
+          {recovery === 'existing' ? '기존 의뢰 보기' : '출원번호 다시 조회'}
+        </button> : <button className="pp-primary" disabled={busy || !date}>{busy ? '접수 중' : '의뢰하기'}</button>}
       </footer>
     </form>
     {choosing && <VersionDialog sets={lookup.claimSets} current={selected} close={() => setChoosing(false)} apply={set => {
@@ -180,24 +196,39 @@ function RequestSettings({ lookup, onCreated }: { lookup: Lookup; onCreated: () 
   </>;
 }
 
-export default function NewRequest({ close, onCreated }: { close: () => void; onCreated: () => void }) {
+export default function NewRequest({ close, openRequests }: { close: () => void; openRequests: (number?: string) => void }) {
   const { bureau, run, busy } = usePortal();
   const [lookup, setLookup] = useState<Lookup>();
   const [error, setError] = useState('');
+  const result = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!lookup || !result.current) return;
+    result.current.focus({ preventScroll: true });
+    if (result.current.getBoundingClientRect().bottom > window.innerHeight) {
+      result.current.scrollIntoView({ block: 'start' });
+    }
+  }, [lookup]);
+
+  function search(applicationNumber: string) {
+    setLookup(undefined);
+    setError('');
+    run(async () => {
+      setLookup(await call<Lookup>(bureau, '/applications/lookup', 'POST', { applicationNumber }));
+    }, undefined, setError);
+  }
   return <>
     <Heading title="새 의뢰">
       <button type="button" disabled={busy} onClick={close}><AppIcon name="arrow-left" />내 의뢰로 돌아가기</button>
     </Heading>
     <div className="pp-card pp-lookup">
-      <ApplicationNumberForm loading={busy && !lookup} onEdit={() => { setError(''); setLookup(undefined); }}
-        onLookup={applicationNumber => run(async () => {
-          setLookup(await call<Lookup>(bureau, '/applications/lookup', 'POST', { applicationNumber }));
-        }, undefined, setError)} />
+      <ApplicationNumberForm loading={busy && !lookup} found={!!lookup}
+        onEdit={() => { setError(''); setLookup(undefined); }} onLookup={search} />
       {error && <div role="alert" className="pp-alert pp-hint">{error}</div>}
     </div>
-    {lookup && <div className="pp-card">
+    {lookup && <div className="pp-card pp-lookup-result" ref={result} tabIndex={-1}
+      role="region" aria-label={numberText(lookup.applicationNumber) + ' 조회 결과'}>
       <ApplicationInfo lookup={lookup} />
-      <RequestSettings key={lookup.lookupId} lookup={lookup} onCreated={onCreated} />
+      <RequestSettings key={lookup.lookupId} lookup={lookup} openRequests={openRequests} retry={() => search(lookup.applicationNumber)} />
     </div>}
   </>;
 }
