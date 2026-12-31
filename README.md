@@ -1,6 +1,8 @@
 # AI 선행기술조사 포털
 
-홈에서 공유코드를 입력하고 심사국과 심사과를 선택한 다음 아이디를 입력합니다. 다른 심사과에서는 같은 아이디를 사용할 수 있습니다. 처음 사용하는 계정은 같은 화면에서 등록합니다. 로그인 후 왼쪽 업무 메뉴에서 내 의뢰를 열고 새 조사 의뢰를 선택합니다. 특허 출원번호는 앞자리, 출원연도, 일련번호를 나눠 입력하거나 전체 번호를 붙여넣을 수 있습니다.
+홈에서 발급받은 아이디와 비밀번호로 로그인합니다. 첫 로그인과 비밀번호 초기화 후에는 임시 비밀번호를 개인 비밀번호로 바꿉니다. 소속은 계정에 미리 지정되며 본인이 바꿀 수 없습니다. 총괄 관리자와 담당 AI 프론티어는 **관리 → 심사관 관리**에서 계정을 개별 또는 일괄 생성하고 소속을 변경할 수 있습니다.
+
+로그인 후 왼쪽 업무 메뉴에서 내 의뢰를 열고 새 조사 의뢰를 선택합니다. 특허 출원번호는 앞자리, 출원연도, 일련번호를 나눠 입력하거나 전체 번호를 붙여넣을 수 있습니다.
 
 운영 서비스는 Cloudflare Pages와 기존 D1을 사용합니다. [초기 관리자 설정과 API 안내](docs/PORTAL_V1.md), [KIPRIS 공개공보 검증 기록](docs/PORTAL_CLAIMS.md), [프론티어 PC 연결 방법](frontier/README.md)을 참고하세요.
 
@@ -148,6 +150,7 @@ Cloudflare Pages 프로젝트 `priorartportal`은 `sohnjun96/PriorArtPortal` 저
 - Secret: `KIPRIS_API_KEY`
 - Secret: `KIPRIS_SERVICE_KEY` (별도 키가 있을 때만)
 - Secret: `OPENAI_API_KEY`
+- 총괄 관리자 `admin`의 비밀번호는 `PORTAL_ADMIN_CODE` Secret에 32~256자 무작위 값으로 지정합니다. 기존 설정은 계속 사용할 수 있습니다.
 - Variable: `OPENAI_MODEL` (선택, 통지서 분석 기본값 `gpt-6-luna`, 기존 특허 요약 기본값 `gpt-5-mini`)
 - 공개 주소를 변경하면 `wrangler.jsonc`의 `env.production.vars.NEXT_PUBLIC_SITE_URL`도 함께 수정합니다.
 

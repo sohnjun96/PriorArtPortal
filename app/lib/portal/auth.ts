@@ -1,6 +1,7 @@
 import { managedBureaus, SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import { envValue } from '@/app/lib/runtime-env';
 import { parseLoginId } from './accounts';
+import { equalSecret, hashPassword, reserveAttempt, verifyPassword } from './passwords';
 import { organizations } from './auth-organizations';
 import { PortalError, conflict, digest, id, iso, required, value } from './common';
 
@@ -73,10 +74,26 @@ export const ORG_LOGIN_SCHEMA = [
     WHERE NOT EXISTS (SELECT 1 FROM portal_org_logins n WHERE n.user_id=l.user_id)`,
 ];
 
+// Old divisions could legitimately use the same name. Keep those rows intact
+// until a manager renames them. Enforce uniqueness even for concurrent writes.
+export const PASSWORD_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS portal_passwords (
+    user_id TEXT PRIMARY KEY REFERENCES portal_users(id),
+    password_hash TEXT NOT NULL, must_change INTEGER NOT NULL CHECK(must_change IN (0,1))
+  )`,
+  'CREATE INDEX IF NOT EXISTS portal_login_by_name ON portal_org_logins(scope,login_id)',
+  `CREATE TRIGGER IF NOT EXISTS portal_unique_login_insert BEFORE INSERT ON portal_org_logins
+    WHEN EXISTS (SELECT 1 FROM portal_org_logins WHERE scope=NEW.scope AND login_id=NEW.login_id AND user_id<>NEW.user_id)
+    BEGIN SELECT RAISE(ABORT,'portal_login_conflict'); END`,
+  `CREATE TRIGGER IF NOT EXISTS portal_unique_login_update BEFORE UPDATE OF scope,login_id ON portal_org_logins
+    WHEN EXISTS (SELECT 1 FROM portal_org_logins WHERE scope=NEW.scope AND login_id=NEW.login_id AND user_id<>NEW.user_id)
+    BEGIN SELECT RAISE(ABORT,'portal_login_conflict'); END`,
+];
+
 const ready = new WeakMap<D1Database, Promise<void>>();
 async function init(db: D1Database) {
   if (!ready.has(db)) {
-    ready.set(db, db.batch([...AUTH_SCHEMA, ...LOGIN_SCHEMA, ...ORG_LOGIN_SCHEMA].map(sql => db.prepare(sql))).then(() => undefined)
+    ready.set(db, db.batch([...AUTH_SCHEMA, ...LOGIN_SCHEMA, ...ORG_LOGIN_SCHEMA, ...PASSWORD_SCHEMA].map(sql => db.prepare(sql))).then(() => undefined)
       .catch(error => { ready.delete(db); throw error; }));
   }
   await ready.get(db);
@@ -84,32 +101,29 @@ async function init(db: D1Database) {
 
 const ADMIN_ID = 'portal-admin';
 const MAX_AGE = 8 * 3600;
-const unauthorized = () => new PortalError(401, '공유코드와 아이디를 확인해 주세요.', 'UNAUTHENTICATED');
+const sample = (bureau: string) => bureau === SAMPLE_BUREAU;
+const loginScope = (bureau: string) => sample(bureau) ? 'sample' : 'live';
+const unauthorized = () => new PortalError(401, '아이디 또는 비밀번호를 확인해 주세요.', 'UNAUTHENTICATED');
 const forbidden = () => new PortalError(403, '해당 작업을 수행할 권한이 없습니다.', 'FORBIDDEN');
 const notFound = () => new PortalError(404, '대상을 찾을 수 없습니다.', 'NOT_FOUND');
-const sample = (bureau: string) => bureau === SAMPLE_BUREAU;
 
 function randomToken(prefix: string) {
   return prefix + Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function codeHash(db: D1Database, purpose: 'shared' | 'admin') {
-  const configured = envValue(purpose === 'admin' ? 'PORTAL_ADMIN_CODE' : 'PORTAL_SHARED_CODE');
-  if (configured) {
-    return configured.length >= (purpose === 'admin' ? 32 : 12) && configured.length <= 256
-      ? digest(configured) : null;
-  }
-  const row = await db.prepare('SELECT code_hash FROM portal_access_codes WHERE purpose=?')
-    .bind(purpose).first<{code_hash:string}>();
+// Keep the existing dedicated admin secret and the D1 fallback so a deployed
+// administrator can provision the first password accounts after the upgrade.
+async function adminHash(db: D1Database) {
+  const configured = envValue('PORTAL_ADMIN_CODE');
+  if (configured) return configured.length >= 32 && configured.length <= 256 ? digest(configured) : null;
+  const row = await db.prepare("SELECT code_hash FROM portal_access_codes WHERE purpose='admin'")
+    .first<{code_hash:string}>();
   return row?.code_hash ?? null;
 }
 
-// Bind production sessions to the code that authorized them. A code rotation
-// invalidates those sessions without touching an examiner's records.
 async function fingerprint(db: D1Database, token: string) {
-  const root = token.startsWith('root_');
-  if (!root && !token.startsWith('shared_')) return digest(token);
-  const binding = await codeHash(db, root ? 'admin' : 'shared');
+  if (!token.startsWith('root_')) return digest(token);
+  const binding = await adminHash(db);
   if (!binding) return null;
   // Existing administrator PC keys were issued using the original Pages secret.
   if (token.startsWith('root_pk_') && envValue('PORTAL_ADMIN_CODE'))
@@ -125,7 +139,7 @@ function cookieName(request: Request, bureau: string) {
 function cookieValue(request: Request, bureau: string) {
   const prefix = cookieName(request, bureau) + '=';
   const raw = request.headers.get('cookie')?.split(';').map(s => s.trim()).find(s => s.startsWith(prefix))?.slice(prefix.length);
-  const pattern = sample(bureau) ? /^ps_[a-f0-9]{64}$/ : /^(?:root|shared)_ps_[a-f0-9]{64}$/;
+  const pattern = sample(bureau) ? /^ps_[a-f0-9]{64}$/ : /^(?:root_)?pwd_ps_[a-f0-9]{64}$/;
   return raw && pattern.test(raw) ? raw : '';
 }
 
@@ -139,7 +153,7 @@ function sessionResponse(request: Request, bureau: string, token: string, data: 
 }
 
 type UserRow = { id: string; login_id: string | null; bureau: string; division: string; is_admin: number; scopes: string | null; disabled_at: string | null };
-const users = `SELECT u.id,u.bureau,u.division,u.is_admin,u.disabled_at,l.login_id,
+const users = `SELECT u.id,u.bureau,u.division,u.is_admin,u.disabled_at,u.created_at,l.login_id,
   (SELECT group_concat(g.bureau) FROM portal_grants g WHERE g.user_id=u.id) AS scopes FROM portal_users u
   LEFT JOIN portal_org_logins l ON l.user_id=u.id`;
 
@@ -154,11 +168,6 @@ function actorOf(row: UserRow, frontierBureaus = row.scopes?.split(',') ?? []): 
 function mayEnter(actor: Actor, bureau: string) {
   if (sample(actor.bureau) !== sample(bureau)) return false;
   return actor.role === 'admin' || actor.bureau === bureau || actor.frontierBureaus.includes(bureau);
-}
-
-async function findUser(db: D1Database, userId: string) {
-  const row = await db.prepare(users + ' WHERE u.id=? AND u.disabled_at IS NULL').bind(userId).first<UserRow>();
-  return row && actorOf(row);
 }
 
 export async function authenticate(request: Request, db: D1Database, bureau: string): Promise<Actor | null> {
@@ -206,136 +215,108 @@ async function browserSession(request: Request, db: D1Database, bureau: string):
 }
 
 type LoginBody = Record<string, unknown>;
+type LoginRow = UserRow & { password_hash: string; must_change: number };
 
-async function verifyCode(request: Request, db: D1Database, bureau: string, body: LoginBody, purpose?: 'admin' | 'shared') {
-  if (typeof body.sharedCode !== 'string' || !body.sharedCode.trim() || body.sharedCode.length > 256) throw unauthorized();
-  const input = body.sharedCode.trim();
-  if (sample(bureau)) {
-    if (purpose === 'admin' || input !== 'sample') throw unauthorized();
-    return 'shared';
-  }
-  const ip = request.headers.get('CF-Connecting-IP');
-  const source = ip ? await digest(ip + '/' + (purpose || 'check-code')) : null;
-  if (source) {
-    const locked = await db.prepare('SELECT 1 FROM portal_login_failures WHERE source=? AND failures>=20 AND expires>?')
-      .bind(source, iso()).first();
-    if (locked) throw new PortalError(429, '로그인 시도가 많습니다. 잠시 후 다시 시도하세요.', 'RATE_LIMITED');
-  }
-  const [given, shared, admin] = await Promise.all([
-    digest(input), codeHash(db, 'shared'), purpose === 'shared' ? null : codeHash(db, 'admin'),
-  ]);
-  const matched = given === shared ? 'shared' : given === admin ? 'admin' : null;
-  if (!matched || (purpose && matched !== purpose)) {
-    if (source) {
-      await db.batch([
-        db.prepare('DELETE FROM portal_login_failures WHERE expires<=?').bind(iso()),
-        db.prepare(`INSERT INTO portal_login_failures VALUES(?,1,?)
-          ON CONFLICT(source) DO UPDATE SET failures=failures+1`).bind(source, iso(60_000)),
-      ]);
-    }
-    throw unauthorized();
-  }
-  return matched;
+async function passwordAccount(db: D1Database, bureau: string, loginId: string) {
+  const { results } = await db.prepare(`SELECT a.*,p.password_hash,p.must_change FROM (${users}
+    WHERE l.scope=? AND l.login_id=?) a LEFT JOIN portal_passwords p ON p.user_id=a.id LIMIT 2`)
+    .bind(loginScope(bureau), loginId).all<LoginRow>();
+  // Count disabled names as well: never guess which pre-migration user a name denotes.
+  const row = results.length === 1 ? results[0] : undefined;
+  return row && !row.disabled_at && !row.is_admin && !row.id.startsWith('sample-') &&
+    row.id !== ADMIN_ID && sample(row.bureau) === sample(bureau) ? row : undefined;
 }
 
-async function checkCode(request: Request, db: D1Database, bureau: string, body: LoginBody) {
-  const purpose = await verifyCode(request, db, bureau, body);
-  if (purpose === 'admin') {
-    // The single portal administrator signs in with the registered affiliation.
-    const admin = await findUser(db, ADMIN_ID);
-    if (admin) return Response.json({ organizations: [{ bureau: admin.bureau, divisions: [admin.division] }] });
-  }
-  return Response.json({ organizations: organizations(bureau) });
-}
-
-async function registerUser(db: D1Database, bureau: string, body: LoginBody,
-  identity: { loginId: string; admin: boolean; scope: string; org: ReturnType<typeof profile> }) {
-  const { loginId, admin, scope, org } = identity;
-  const legacyCode = value(body.legacyCode, 256, true);
-  let userId = admin ? ADMIN_ID : id();
-  const writes: D1PreparedStatement[] = [];
-  if (legacyCode) {
-    if (admin) throw unauthorized();
-    const hash = await digest(legacyCode);
-    const old = await db.prepare(`SELECT id,bureau,division FROM portal_users
-      WHERE code_hash=? AND is_admin=0 AND disabled_at IS NULL AND (bureau=?)=?
-      AND NOT EXISTS(SELECT 1 FROM portal_org_logins WHERE user_id=portal_users.id)`)
-      .bind(hash, SAMPLE_BUREAU, Number(sample(bureau))).first<{id:string; bureau:string; division:string}>();
-    if (!old) throw unauthorized();
-    required(old.bureau === org.bureau && old.division === org.division, '기존 계정의 심사국과 심사과를 선택하세요.');
-    userId = old.id;
-    // The conditional insert fails atomically if the old code was consumed or revoked in the meantime.
-    writes.push(db.prepare(`INSERT INTO portal_org_logins (scope,bureau,division,login_id,user_id)
-      VALUES (?,?,?,?,(SELECT id FROM portal_users WHERE id=? AND code_hash=? AND bureau=? AND division=?
-        AND disabled_at IS NULL AND is_admin=0))`)
-      .bind(scope, org.bureau, org.division, loginId, userId, hash, org.bureau, org.division));
-    writes.push(db.prepare('UPDATE portal_users SET code_hash=NULL WHERE id=?').bind(userId));
-    writes.push(db.prepare('DELETE FROM portal_sessions WHERE user_id=?').bind(userId));
-  } else {
-    writes.push(db.prepare(`INSERT INTO portal_users (id,bureau,division,is_admin,created_at)
-      VALUES (?,?,?,?,?)`).bind(userId, org.bureau, org.division, Number(admin), iso()));
-    writes.push(db.prepare('INSERT INTO portal_org_logins (scope,bureau,division,login_id,user_id) VALUES (?,?,?,?,?)')
-      .bind(scope, org.bureau, org.division, loginId, userId));
-  }
-  writes.push(db.prepare('INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at) VALUES (?,?,?,?,?,?)')
-    .bind(id(), userId, legacyCode ? 'user.link' : 'user.register', userId, org.bureau, iso()));
-  try {
-    await db.batch(writes);
-  } catch (error) {
-    if (error instanceof Error && /UNIQUE constraint failed|NOT NULL constraint failed/i.test(error.message))
-      throw conflict('이미 등록된 아이디 또는 계정입니다. 로그인 화면에서 다시 시도하세요.');
-    throw error;
-  }
-  return userId;
-}
-
-async function login(request: Request, db: D1Database, bureau: string, body: LoginBody, register: boolean) {
+async function login(request: Request, db: D1Database, bureau: string, body: LoginBody) {
   let userId: string;
-  let org: ReturnType<typeof profile> | undefined;
-  if (!register && sample(bureau) && ['admin', 'examiner', 'frontier'].some(role => role === body.sampleRole)) {
+  let expectedHash: string | undefined;
+  let expectedLogin: string | undefined;
+  const writes: D1PreparedStatement[] = [];
+  if (sample(bureau) && ['admin', 'examiner', 'frontier'].some(role => role === body.sampleRole)) {
     userId = 'sample-' + body.sampleRole;
-    const seed = [db.prepare(`INSERT OR IGNORE INTO portal_users (id,bureau,division,is_admin,created_at)
-      VALUES (?,?,?,?,?)`).bind(userId, SAMPLE_BUREAU, '샘플심사과', body.sampleRole === 'admin' ? 1 : 0, iso())];
-    if (body.sampleRole === 'frontier') seed.push(db.prepare('INSERT OR IGNORE INTO portal_grants (user_id,bureau) VALUES (?,?)').bind(userId, bureau));
-    await db.batch(seed);
+    writes.push(db.prepare(`INSERT OR IGNORE INTO portal_users (id,bureau,division,is_admin,created_at)
+      VALUES (?,?,?,?,?)`).bind(userId, SAMPLE_BUREAU, '샘플심사과', body.sampleRole === 'admin' ? 1 : 0, iso()));
+    if (body.sampleRole === 'frontier') writes.push(db.prepare('INSERT OR IGNORE INTO portal_grants (user_id,bureau) VALUES (?,?)').bind(userId, bureau));
   } else {
-    if (typeof body.sharedCode !== 'string' || !body.sharedCode.trim()) throw unauthorized();
-    const { loginId, reserved, error } = parseLoginId(value(body.loginId, 128));
-    const admin = loginId === 'admin';
-    if (!admin && reserved) throw unauthorized();
-    if (!admin) required(!error, error);
-    await verifyCode(request, db, bureau, body, admin ? 'admin' : 'shared');
-    org = profile(bureau, body);
-    const scope = sample(bureau) ? 'sample' : 'live';
-    const existing = admin
-      ? await db.prepare('SELECT id FROM portal_users WHERE id=? AND is_admin=1').bind(ADMIN_ID).first<{id:string}>()
-      : await db.prepare(`SELECT user_id AS id FROM portal_org_logins
-          WHERE scope=? AND bureau=? AND division=? AND login_id=?`)
-        .bind(scope, org.bureau, org.division, loginId).first<{id:string}>();
-    if (register) {
-      if (existing) throw conflict('이미 등록된 아이디입니다. 로그인 화면에서 다시 시도하세요.');
-      userId = await registerUser(db, bureau, body, { loginId, admin, scope, org });
-    } else if (!existing) {
-      return Response.json({ needsRegistration: true, loginId });
+    const { password, newPassword } = body;
+    if (typeof body.loginId !== 'string' || body.loginId.length > 128 ||
+        typeof password !== 'string' || !password || password.length > 256) throw unauthorized();
+    const { loginId, error } = parseLoginId(body.loginId);
+    const admin = !sample(bureau) && loginId === 'admin';
+    if (!admin && error) throw unauthorized();
+    const release = await reserveAttempt(db, request, loginScope(bureau), loginId);
+    if (admin) {
+      const expected = await adminHash(db);
+      if (!expected || !equalSecret(await digest(password), expected)) throw unauthorized();
+      userId = ADMIN_ID;
+      const home = organizations(bureau)[0];
+      writes.push(db.prepare(`INSERT OR IGNORE INTO portal_users (id,bureau,division,is_admin,created_at)
+        VALUES (?,?,?,1,?)`).bind(userId, home.bureau, home.divisions[0], iso()));
     } else {
-      userId = existing.id;
+      const row = await passwordAccount(db, bureau, loginId);
+      if (!await verifyPassword(password, row?.password_hash) || !row) throw unauthorized();
+      userId = row.id;
+      expectedLogin = loginId;
+      expectedHash = row.password_hash;
+      if (row.must_change) {
+        if (newPassword === undefined) {
+          await db.batch(release);
+          return Response.json({ mustChangePassword: true });
+        }
+        expectedHash = await hashPassword(newPassword, password);
+        writes.push(...changePasswordStatements(db, row, expectedHash));
+      } else if (newPassword !== undefined) throw unauthorized();
     }
-    if ((userId === ADMIN_ID) !== admin || userId.startsWith('sample-')) throw unauthorized();
+    writes.push(...release);
   }
-  const actor = await findUser(db, userId);
-  if (!actor || sample(actor.bureau) !== sample(bureau)) throw unauthorized();
-  if (org && (actor.bureau !== org.bureau || actor.division !== org.division)) throw unauthorized();
-  if (!sample(bureau) && (actor.role === 'admin') !== (userId === ADMIN_ID)) throw unauthorized();
-  const token = randomToken(sample(bureau) ? 'ps_' : userId === ADMIN_ID ? 'root_ps_' : 'shared_ps_');
+  const token = randomToken(sample(bureau) ? 'ps_' : userId === ADMIN_ID ? 'root_pwd_ps_' : 'pwd_ps_');
   const previous = cookieValue(request, bureau);
   const hash = await fingerprint(db, token);
   if (!hash) throw unauthorized();
-  await db.batch([
+  // Check the verified credential again when writing the session. A simultaneous
+  // reset, rename, suspension or first sign-in cannot revive the old password.
+  writes.push(
     db.prepare('DELETE FROM portal_sessions WHERE expires_at<=? OR token_hash=?').bind(iso(), await fingerprint(db, previous)),
-    db.prepare('INSERT INTO portal_sessions (token_hash,user_id,expires_at) VALUES (?,?,?)')
-      .bind(hash, userId, iso(MAX_AGE * 1000)),
+    db.prepare(`INSERT INTO portal_sessions (token_hash,user_id,expires_at)
+      SELECT ?,u.id,? FROM portal_users u WHERE u.id=? AND u.disabled_at IS NULL AND u.is_admin=?
+      AND (u.bureau=?)=? AND (? IS NULL OR EXISTS (
+        SELECT 1 FROM portal_passwords p JOIN portal_org_logins l ON l.user_id=p.user_id
+        WHERE p.user_id=u.id AND p.password_hash=? AND p.must_change=0 AND l.login_id=? AND l.scope=?))`)
+      .bind(hash, iso(MAX_AGE * 1000), userId, Number(userId === ADMIN_ID || userId === 'sample-admin'),
+        SAMPLE_BUREAU, Number(sample(bureau)), expectedHash ?? null, expectedHash ?? null, expectedLogin ?? null, loginScope(bureau)),
+    db.prepare(users + ' JOIN portal_sessions s ON s.user_id=u.id WHERE s.token_hash=?').bind(hash),
+  );
+  const results = await db.batch<UserRow>(writes);
+  const row = results.at(-1)?.results[0];
+  if (!row) throw unauthorized();
+  return sessionResponse(request, bureau, token, { ...actorOf(row), via: 'session' });
+}
+
+function changePasswordStatements(db: D1Database, row: LoginRow, nextHash: string) {
+  return [
+    db.prepare(`UPDATE portal_passwords SET password_hash=?,must_change=0 WHERE user_id=? AND password_hash=?
+      AND EXISTS (SELECT 1 FROM portal_org_logins l JOIN portal_users u ON u.id=l.user_id
+        WHERE u.id=? AND l.login_id=? AND u.disabled_at IS NULL)`)
+      .bind(nextHash, row.id, row.password_hash, row.id, row.login_id),
+    db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
+      SELECT ?,?,'password.change',?,?,? WHERE changes()=1`).bind(id(), row.id, row.id, row.bureau, iso()),
+    db.prepare('DELETE FROM portal_sessions WHERE user_id=? AND changes()=1').bind(row.id),
+  ];
+}
+
+async function changePassword(request: Request, db: D1Database, bureau: string, actor: Actor, body: LoginBody) {
+  if (actor.via !== 'session' || actor.role === 'admin' || !actor.loginId) throw forbidden();
+  const { password, newPassword } = body;
+  required(typeof password === 'string' && !!password && password.length <= 128, '현재 비밀번호를 입력하세요.');
+  const release = await reserveAttempt(db, request, loginScope(bureau), actor.loginId);
+  const row = await passwordAccount(db, bureau, actor.loginId);
+  if (!row || row.id !== actor.id || row.must_change || !await verifyPassword(password, row.password_hash))
+    throw new PortalError(400, '현재 비밀번호를 확인해 주세요.');
+  const [updated] = await db.batch([
+    ...changePasswordStatements(db, row, await hashPassword(newPassword, password)), ...release,
   ]);
-  return sessionResponse(request, bureau, token, { ...actor, via: 'session' });
+  if (!updated.meta.changes) throw stale();
+  return sessionResponse(request, bureau, '', { loggedOut: true });
 }
 
 function profile(bureau: string, body: Record<string, unknown>) {
@@ -387,14 +368,61 @@ async function apiKeys(db: D1Database, bureau: string, actor: Actor, path: strin
 
 const stale = () => conflict('계정 상태가 변경되었습니다. 목록을 새로고침해 주세요.');
 
+function accountError(error: unknown): never {
+  if (error instanceof Error && /portal_login_conflict|UNIQUE constraint failed: portal_org_logins/i.test(error.message))
+    throw conflict('이미 등록된 아이디입니다. 중지된 계정을 포함해 포털 전체에서 다른 아이디를 사용하세요.');
+  throw error;
+}
+
+function validatedGrants(bureau: string, actor: Actor, scopes: unknown) {
+  if (actor.role !== 'admin') throw forbidden();
+  const allowed = new Set(organizations(bureau).map(item => item.bureau));
+  required(Array.isArray(scopes) && scopes.length <= allowed.size && scopes.every(item => allowed.has(item)), '담당 심사국을 확인해 주세요.');
+  return [...new Set<string>(scopes)];
+}
+
+async function createAccount(db: D1Database, bureau: string, actor: Actor, body: LoginBody) {
+  if (actor.role !== 'admin' && body.bureau !== bureau) throw forbidden();
+  const org = profile(bureau, body);
+  const { loginId, error } = parseLoginId(value(body.loginId, 128));
+  required(!error, error);
+  const grants = body.bureaus === undefined ? [] : validatedGrants(bureau, actor, body.bureaus);
+  const passwordHash = await hashPassword(body.password);
+  const userId = id();
+  const now = iso();
+  try {
+    const [created] = await db.batch([
+      db.prepare(`INSERT INTO portal_users (id,bureau,division,created_at)
+        SELECT ?,?,?,? FROM portal_users a WHERE a.id=? AND a.disabled_at IS NULL AND
+        (a.is_admin=1 OR EXISTS (SELECT 1 FROM portal_grants WHERE user_id=a.id AND bureau=?))`)
+        .bind(userId, org.bureau, org.division, now, actor.id, org.bureau),
+      db.prepare(`INSERT INTO portal_org_logins (scope,bureau,division,login_id,user_id)
+        SELECT ?,bureau,division,?,id FROM portal_users WHERE id=?`).bind(loginScope(bureau), loginId, userId),
+      db.prepare(`INSERT INTO portal_passwords (user_id,password_hash,must_change)
+        SELECT id,?,1 FROM portal_users WHERE id=?`).bind(passwordHash, userId),
+      db.prepare(`INSERT INTO portal_grants (user_id,bureau)
+        SELECT u.id,b.value FROM portal_users u CROSS JOIN json_each(?) b WHERE u.id=?`).bind(JSON.stringify(grants), userId),
+      db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
+        SELECT ?,?,'user.create',id,bureau,? FROM portal_users WHERE id=?`).bind(id(), actor.id, now, userId),
+    ]);
+    if (!created.meta.changes) throw forbidden();
+  } catch (error) {
+    accountError(error);
+  }
+  return Response.json({ id: userId, loginId, ...org, role: grants.length ? 'frontier' : 'examiner',
+    frontierBureaus: grants, passwordStatus: 'temporary' }, { status: 201 });
+}
+
 // Recheck the target and the manager's authority in the write batch.
 function accountTarget(bureau: string, actor: Actor, row: UserRow, requireLogin: boolean) {
   let eligible = `SELECT u.id FROM portal_users u WHERE u.id=? AND u.bureau=? AND u.division=? AND u.disabled_at IS ? AND u.is_admin=0`;
   const match = [row.id, row.bureau, row.division, row.disabled_at];
-  if (requireLogin || actor.role !== 'admin') {
+  if (!row.login_id) {
+    eligible += ' AND NOT EXISTS (SELECT 1 FROM portal_org_logins WHERE user_id=u.id)';
+  } else if (requireLogin || actor.role !== 'admin') {
     eligible += ` AND EXISTS (SELECT 1 FROM portal_org_logins l WHERE l.user_id=u.id
       AND l.scope=? AND l.bureau=u.bureau AND l.division=u.division AND l.login_id=?)`;
-    match.push(sample(bureau) ? 'sample' : 'live', row.login_id);
+    match.push(loginScope(bureau), row.login_id);
   }
   if (actor.role !== 'admin') {
     eligible += ` AND NOT EXISTS (SELECT 1 FROM portal_grants WHERE user_id=u.id)
@@ -404,26 +432,53 @@ function accountTarget(bureau: string, actor: Actor, row: UserRow, requireLogin:
   return { eligible, match };
 }
 
+// Bulk issuance may run from an old directory. It must never overwrite a
+// password, grant access to a duplicate ID, or revert another manager's edit.
+async function issueInitialPassword(db: D1Database, bureau: string, actor: Actor, row: UserRow, body: LoginBody) {
+  if (!row.login_id || body.loginId !== row.login_id || body.bureau !== row.bureau || body.division !== row.division)
+    throw stale();
+  const { eligible, match } = accountTarget(bureau, actor, row, true);
+  const [created] = await db.batch([
+    db.prepare(`INSERT INTO portal_passwords(user_id,password_hash,must_change)
+      SELECT id,?,1 FROM (${eligible}) WHERE NOT EXISTS (
+        SELECT 1 FROM portal_org_logins WHERE scope=? AND login_id=? AND user_id<>?)
+      ON CONFLICT(user_id) DO NOTHING`)
+      .bind(await hashPassword(body.password), ...match, loginScope(bureau), row.login_id, row.id),
+    db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
+      SELECT ?,?,'password.issue',?,?,? WHERE changes()=1`).bind(id(), actor.id, row.id, row.bureau, iso()),
+    db.prepare('DELETE FROM portal_sessions WHERE user_id=? AND changes()=1').bind(row.id),
+  ]);
+  if (!created.meta.changes) throw conflict('계정 상태가 바뀌었거나 아이디가 중복되어 발급하지 않았습니다. 목록을 확인하세요.');
+  return Response.json({ issued: true });
+}
+
 async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: UserRow,
   changes: Record<string, unknown> | null, scopes: unknown) {
-  if (changes && (!row.login_id || (actor.role !== 'admin' && changes.bureau !== bureau))) throw forbidden();
+  if (changes && actor.role !== 'admin' && !managedBureaus(actor).includes(String(changes.bureau))) throw forbidden();
+  if (changes && ((changes.currentBureau !== undefined && changes.currentBureau !== row.bureau) ||
+    (changes.currentDivision !== undefined && changes.currentDivision !== row.division) ||
+    ((changes.currentLoginId !== undefined || changes.newLoginId !== undefined) && changes.currentLoginId !== row.login_id)))
+    throw stale();
   const org = changes && profile(bureau, changes);
   let loginId = row.login_id;
   if (changes?.newLoginId !== undefined) {
-    if (changes.currentLoginId !== row.login_id) throw stale();
     const next = parseLoginId(value(changes.newLoginId, 128));
     required(!next.error, next.error);
     loginId = next.loginId;
   }
-  const { eligible, match } = accountTarget(bureau, actor, row, !!org);
+  if (org) required(loginId, '로그인 아이디를 입력하세요.');
+  const passwordHash = changes?.password === undefined ? undefined : await hashPassword(changes.password);
+  const target = accountTarget(bureau, actor, row, !!org);
+  if (org && actor.role !== 'admin' && org.bureau !== bureau) {
+    target.eligible += ' AND EXISTS (SELECT 1 FROM portal_grants WHERE user_id=? AND bureau=?)';
+    target.match.push(actor.id, org.bureau);
+  }
+  const { eligible, match } = target;
   const writes: D1PreparedStatement[] = [];
   let grants: string[] | undefined;
   // Match the original affiliation until the last step. A login collision rolls back grants and key revocations too.
   if (!org || scopes !== undefined) {
-    if (actor.role !== 'admin') throw forbidden();
-    const allowed = new Set(organizations(bureau).map(item => item.bureau));
-    required(Array.isArray(scopes) && scopes.length <= allowed.size && scopes.every(item => allowed.has(item)), '담당 심사국을 확인해 주세요.');
-    grants = [...new Set<string>(scopes)];
+    grants = validatedGrants(bureau, actor, scopes);
     writes.push(
       db.prepare(`DELETE FROM portal_grants WHERE user_id IN (${eligible})`).bind(...match),
       db.prepare(`INSERT INTO portal_grants (user_id,bureau)
@@ -434,12 +489,24 @@ async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: 
         SELECT ?,?,'frontier.replace',id,?,? FROM (${eligible})`).bind(id(), actor.id, bureau, iso(), ...match),
     );
   }
+  if (passwordHash) {
+    writes.push(
+      db.prepare(`INSERT INTO portal_passwords(user_id,password_hash,must_change)
+        SELECT id,?,1 FROM (${eligible}) WHERE 1 ON CONFLICT(user_id) DO UPDATE SET password_hash=excluded.password_hash,must_change=1`)
+        .bind(passwordHash, ...match),
+      db.prepare(`DELETE FROM portal_sessions WHERE user_id IN (${eligible})`).bind(...match),
+      db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
+        SELECT ?,?,'password.reset',id,?,? FROM (${eligible})`).bind(id(), actor.id, bureau, iso(), ...match),
+    );
+  }
   if (org) {
     writes.push(
-      db.prepare(`UPDATE portal_users SET bureau=?,division=? WHERE id IN (${eligible})`)
+      db.prepare(`UPDATE portal_users SET bureau=?,division=?,code_hash=NULL WHERE id IN (${eligible})`)
         .bind(org.bureau, org.division, ...match),
-      db.prepare('UPDATE portal_org_logins SET bureau=?,division=?,login_id=? WHERE user_id=? AND changes()=1')
-        .bind(org.bureau, org.division, loginId, row.id),
+      db.prepare(`INSERT INTO portal_org_logins (scope,bureau,division,login_id,user_id)
+        SELECT ?,?,?,?,? WHERE changes()=1 ON CONFLICT(user_id) DO UPDATE SET
+        bureau=excluded.bureau,division=excluded.division,login_id=excluded.login_id`)
+        .bind(loginScope(bureau), org.bureau, org.division, loginId, row.id),
       db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
         SELECT ?,?,'user.profile',?,?,? WHERE changes()=1`).bind(id(), actor.id, row.id, org.bureau, iso()),
     );
@@ -448,9 +515,7 @@ async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: 
     const results = await db.batch(writes);
     if (!results.at(-1)?.meta.changes) throw stale();
   } catch (error) {
-    if (org && error instanceof Error && /UNIQUE constraint failed/i.test(error.message))
-      throw conflict('해당 심사과에 같은 아이디가 있습니다. 이름이나 심사과를 확인해 주세요.');
-    throw error;
+    accountError(error);
   }
   return Response.json(actorOf({ ...row, ...org, login_id: loginId }, grants));
 }
@@ -483,18 +548,22 @@ async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: s
   const method = request.method;
   if (path === '/admin/users' && method === 'GET') {
     const includeDisabled = new URL(request.url).searchParams.get('includeDisabled') === '1';
-    const rows = await db.prepare(users + ` WHERE (u.disabled_at IS NULL OR ?=1) AND ${scope} ORDER BY u.created_at DESC`)
-      .bind(Number(includeDisabled), home).all<UserRow>();
+    const rows = await db.prepare(`SELECT a.*,p.must_change,EXISTS (
+      SELECT 1 FROM portal_org_logins other WHERE other.scope=? AND other.login_id=a.login_id AND other.user_id<>a.id
+      ) AS duplicate FROM (${users} WHERE (u.disabled_at IS NULL OR ?=1) AND ${scope}) a
+      LEFT JOIN portal_passwords p ON p.user_id=a.id ORDER BY a.created_at DESC,a.id`)
+      .bind(loginScope(bureau), Number(includeDisabled), home).all<UserRow & { must_change: number | null; duplicate: number }>();
     return Response.json({ items: rows.results.map(row => {
       const user = actorOf(row);
       if (!admin) user.frontierBureaus = user.frontierBureaus.filter(name => name === bureau);
-      return row.disabled_at ? { ...user, disabledAt: row.disabled_at } : user;
+      const passwordStatus = row.is_admin || user.id.startsWith('sample-') ? undefined :
+        row.duplicate ? 'duplicate' : row.must_change == null ? 'missing' : row.must_change ? 'temporary' : undefined;
+      return { ...user, passwordStatus, disabledAt: row.disabled_at ?? undefined };
     }) });
   }
-  if (path === '/admin/users' && method === 'POST')
-    throw new PortalError(405, '새 사용자는 로그인 화면에서 직접 등록하세요.', 'METHOD_NOT_ALLOWED');
+  if (path === '/admin/users' && method === 'POST') return createAccount(db, bureau, actor, body);
 
-  const target = /^\/admin\/users\/([^/]+)(?:\/(frontier|restore|profile))?$/.exec(path);
+  const target = /^\/admin\/users\/([^/]+)(?:\/(frontier|restore|profile|initial-password))?$/.exec(path);
   if (!target) return null;
   const [, userId, action] = target;
   if (action === 'frontier' && !admin) throw forbidden();
@@ -503,6 +572,8 @@ async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: s
   if (!user || (!restore && user.disabled_at)) throw notFound();
   if (user.is_admin || userId === ADMIN_ID || userId.startsWith('sample-') || userId === actor.id ||
     (!admin && (user.scopes || !user.login_id))) throw forbidden();
+  if (action === 'initial-password' && method === 'POST')
+    return issueInitialPassword(db, bureau, actor, user, body);
   if (action === 'profile' && method === 'PUT')
     return updateAccount(db, bureau, actor, user, body, body.bureaus);
   if (restore || (!action && method === 'DELETE'))
@@ -517,9 +588,7 @@ export async function authEndpoint(
 ): Promise<Response | null> {
   const method = request.method;
   if (actor?.via === 'key') return null;
-  if (method === 'POST' && path === '/auth/check-code') return checkCode(request, db, bureau, body);
-  if (method === 'POST' && (path === '/auth/login' || path === '/auth/register'))
-    return login(request, db, bureau, body, path === '/auth/register');
+  if (method === 'POST' && path === '/auth/login') return login(request, db, bureau, body);
   if (method === 'POST' && path === '/auth/logout') {
     const token = cookieValue(request, bureau);
     if (token) await db.prepare('DELETE FROM portal_sessions WHERE token_hash=?').bind(await fingerprint(db, token)).run();
@@ -528,6 +597,7 @@ export async function authEndpoint(
   if (!actor) return null;
   if (method === 'GET' && path === '/organizations') return Response.json({ items: organizations(bureau) });
   if (method === 'GET' && path === '/me') return Response.json(actor);
+  if (method === 'PUT' && path === '/me/password') return changePassword(request, db, bureau, actor, body);
   if (path === '/me/api-keys' || path.startsWith('/me/api-keys/')) return apiKeys(db, bureau, actor, path, method, body);
   if (path === '/admin/users' || path.startsWith('/admin/users/')) return manageUsers(db, bureau, actor, path, request, body);
   return null;

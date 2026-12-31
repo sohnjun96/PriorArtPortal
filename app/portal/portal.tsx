@@ -202,7 +202,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'cases':
       case 'literature': page = target && <AdminRecords key={view.page} section={view.page} admin={actor.role === 'admin'} />; break;
       case 'keys': page = target && <Accounts key={target} />; break;
-      case 'profile': page = <Profile actor={actor} />; break;
+      case 'profile': page = <Profile actor={actor} onSignedOut={reload} />; break;
       default: page = <Requests key={actor.id} go={go} actor={actor} filters={filters} setFilters={setFilters} returnTo={returnTo} />;
     }
   }

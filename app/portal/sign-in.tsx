@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { SAMPLE_BUREAU } from '@/app/lib/bureaus';
-import { ApiError, call, problem, usePortal } from './common';
-import type { Actor, Organization } from './types';
+import { passwordError, passwordHint } from '@/app/lib/portal/accounts';
+import { call, usePortal } from './common';
+import type { Actor } from './types';
 
 export const roles = {
   examiner: { label: '심사관', icon: 'user' },
@@ -11,194 +11,85 @@ export const roles = {
   admin: { label: '총괄 관리자', icon: 'shield-user' },
 } as const;
 
-type CodeCheck = { organizations: Organization[] };
-type Registration = { needsRegistration: true; loginId: string };
+type Credentials = { loginId: string; password: string };
 
 export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticated: (me: Actor) => void; clearNotice: () => void }) {
   const { bureau, run, busy } = usePortal();
   const sample = bureau === SAMPLE_BUREAU;
-  const [sharedCode, setSharedCode] = useState('');
-  const [showCode, setShowCode] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [codeError, setCodeError] = useState('');
-  const [organizations, setOrganizations] = useState<Organization[]>();
-  const [selectedBureau, setSelectedBureau] = useState('');
-  const [division, setDivision] = useState('');
-  const [loginError, setLoginError] = useState('');
-  const [loginId, setLoginId] = useState('');
-  const [registering, setRegistering] = useState(false);
-  const [linkAccount, setLinkAccount] = useState(false);
-  const pending = useRef<Promise<CodeCheck> | null>(null);
-  const codeField = useRef<HTMLInputElement>(null);
-  const bureauField = useRef<HTMLSelectElement>(null);
-  const identifier = useRef<HTMLInputElement>(null);
-  const code = sharedCode.trim();
-  const org = organizations?.find(item => item.bureau === selectedBureau);
+  const [initial, setInitial] = useState<Credentials>();
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState('');
 
-  const checkCode = useCallback(async () => {
-    if (!code || pending.current) return;
-    const request = call<CodeCheck>(bureau, '/auth/check-code', 'POST', { sharedCode: code });
-    pending.current = request;
-    setChecking(true);
-    try {
-      const result = await request;
-      if (pending.current !== request) return;
-      setShowCode(false);
-      setCodeError('');
-      setOrganizations(result.organizations);
-    } catch (error) {
-      if (pending.current !== request) return;
-      setCodeError(error instanceof ApiError && error.status === 401 ? '공유코드를 확인해 주세요.' : problem(error));
-    } finally {
-      if (pending.current === request) {
-        pending.current = null;
-        setChecking(false);
-      }
-    }
-  }, [bureau, code]);
-
-  useEffect(() => {
-    if (busy || organizations || codeError || code.length < 6) return;
-    const timer = window.setTimeout(checkCode, 700);
-    return () => window.clearTimeout(timer);
-  }, [busy, organizations, codeError, code, checkCode]);
-
-  useEffect(() => { if (organizations) bureauField.current?.focus(); }, [organizations]);
-  useEffect(() => { if (division) identifier.current?.focus(); }, [division]);
-
-  function editId(value: string) {
+  function clearError() {
     clearNotice();
-    setLoginError('');
-    setLoginId(value);
-    setRegistering(false);
-    setLinkAccount(false);
-  }
-
-  function editCode(value: string) {
-    setSharedCode(value);
-    if (value.trim() === code) return;
-    // A response for an earlier value must never reveal the next fields.
-    pending.current = null;
-    setChecking(false);
-    setCodeError('');
-    clearNotice();
-  }
-
-  function resetCode() {
-    editCode('');
-    setOrganizations(undefined);
-    setSelectedBureau('');
-    setDivision('');
-    editId('');
-    requestAnimationFrame(() => codeField.current?.focus());
+    setError('');
   }
 
   function submit(form: HTMLFormElement) {
     if (busy) return;
-    if (!organizations) return checkCode();
-    if (!org || !division) return;
-    const body = { sharedCode: code, bureau: org.bureau, division, loginId: loginId.trim() };
-    const legacyCode = linkAccount ? String(new FormData(form).get('legacyCode') || '').trim() : undefined;
-    setLoginError('');
+    const data = new FormData(form);
+    const credentials = initial ?? { loginId: String(data.get('loginId')).trim(), password: String(data.get('password')) };
+    const newPassword = initial ? String(data.get('newPassword')) : undefined;
+    if (initial) {
+      const issue = passwordError(newPassword);
+      if (issue) return setError(issue);
+      if (newPassword !== data.get('confirmPassword')) return setError('새 비밀번호가 서로 다릅니다.');
+    }
+    clearError();
+    setShow(false);
     run(async () => {
-      if (registering) {
-        try {
-          onAuthenticated(await call<Actor>(bureau, '/auth/register', 'POST', { ...body, legacyCode }));
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 409) editId(loginId);
-          throw error;
-        }
-        return;
-      }
-      const response = await call<Actor | Registration>(bureau, '/auth/login', 'POST', body);
-      if ('needsRegistration' in response) {
-        setLoginId(response.loginId);
-        setRegistering(true);
-      } else onAuthenticated(response);
-    }, undefined, setLoginError);
+      const result = await call<Actor | { mustChangePassword: true }>(bureau, '/auth/login', 'POST', { ...credentials, newPassword });
+      if ('mustChangePassword' in result) setInitial(credentials);
+      else onAuthenticated(result);
+    }, undefined, setError);
   }
 
   return <div className="pp-welcome">
     <h1 className="pp-service"><span className="pp-brand-mark"><AppIcon name="receipt-search" size={30} /></span>AI 선행기술조사 포털</h1>
     <section className="pp-login pp-stack">
       <div className="pp-head">
-        <h2>{sample ? '샘플 로그인' : '로그인'}</h2>
-        {organizations
-          ? <button type="button" className="pp-text" disabled={busy} onClick={resetCode}>공유코드 변경</button>
-          : sample && <Link className="pp-text" href="/" prefetch={false}><AppIcon name="home" size={18} />포털 홈</Link>}
+        <h2>{initial ? '새 비밀번호 설정' : sample ? '샘플 로그인' : '로그인'}</h2>
+        {initial && <button type="button" className="pp-text" disabled={busy} onClick={() => {
+          setInitial(undefined); setShow(false); clearError();
+        }}>로그인으로 돌아가기</button>}
       </div>
-      {sample && <p className="pp-sample"><AppIcon name="info-circle" size={18} />실제 업무 자료와 개인정보를 입력하지 마세요.</p>}
-      <form className="fieldset" autoComplete="off" onSubmit={event => { event.preventDefault(); submit(event.currentTarget); }}>
-        {!organizations ? <>
-          <div className="form-group">
-            <div className="form-tit pp-code">
-              <label htmlFor="pp-shared-code">공유코드</label>
-              {sample && <small id="pp-code-hint">샘플용 코드 <code>sample</code></small>}
-            </div>
-            <div className="form-conts btn-ico-wrap">
-              <input id="pp-shared-code" className="krds-input large" ref={codeField} type={showCode ? 'text' : 'password'} value={sharedCode}
-                required pattern=".*\S.*" disabled={busy} maxLength={256} spellCheck={false} autoCapitalize="none"
-                aria-invalid={!!codeError} aria-describedby={codeError ? 'pp-code-error' : sample ? 'pp-code-hint' : undefined}
-                autoComplete="off" enterKeyHint="next" onChange={event => editCode(event.target.value)} />
-              <button type="button" className="krds-btn medium icon pp-reveal" aria-label={showCode ? '공유코드 숨기기' : '공유코드 보기'}
-                disabled={busy} onClick={() => setShowCode(!showCode)}>
-                <AppIcon name={showCode ? 'eye-off' : 'eye'} size={24} />
-              </button>
-            </div>
-            {codeError && <span id="pp-code-error" role="alert">{codeError}</span>}
-          </div>
-          <button type="submit" className="krds-btn large primary" disabled={busy || checking || !code}>
-            {checking ? '확인 중' : '다음'}<AppIcon name="arrow-right" size={22} />
-          </button>
-        </> : <>
-          <div className="pp-login-org">
-            <label>심사국
-              <select className={'krds-form-select large' + (org ? ' completed' : '')} name="bureau" ref={bureauField}
-                value={selectedBureau} required disabled={busy} onChange={event => {
-                  setSelectedBureau(event.target.value);
-                  setDivision('');
-                  editId('');
-                }}>
-                <option value="">선택</option>
-                {organizations.map(item => <option key={item.bureau} value={item.bureau}>{item.bureau}</option>)}
-              </select>
-            </label>
-            <label>심사과
-              <select className={'krds-form-select large' + (division ? ' completed' : '')} name="division"
-                value={division} required disabled={!org || busy} onChange={event => { setDivision(event.target.value); editId(''); }}>
-                <option value="">선택</option>
-                {org?.divisions.map(name => <option key={name} value={name}>{name}</option>)}
-              </select>
-            </label>
-          </div>
-          {org && division && <>
-            <div className="form-group">
-              <div className="form-tit"><label htmlFor="pp-login-id">아이디</label></div>
-              <input id="pp-login-id" className="krds-input large" ref={identifier} value={loginId} onChange={event => editId(event.target.value)}
-                required minLength={2} maxLength={32} pattern=".*\S.*" disabled={busy} autoComplete="off" autoCapitalize="none" spellCheck={false}
-                placeholder="2~32자" aria-describedby={loginError ? 'pp-id-error' : undefined} />
-            </div>
-            {registering && <div className="pp-login-link">
-              <label className="pp-check">
-                <input type="checkbox" checked={linkAccount} disabled={busy} onChange={event => {
-                  clearNotice();
-                  setLoginError('');
-                  setLinkAccount(event.target.checked);
-                }} />기존 계정 연결
-              </label>
-              {linkAccount && <label>기존 개인 접속코드
-                <input className="krds-input large" name="legacyCode" type="password" autoComplete="off"
-                  maxLength={256} required disabled={busy} pattern=".*\S.*" onChange={() => { setLoginError(''); clearNotice(); }} />
-              </label>}
-            </div>}
-            {loginError && <div id="pp-id-error" className="pp-hint pp-alert" role="alert">{loginError}</div>}
-            <button type="submit" disabled={busy || !loginId.trim()} className="krds-btn large primary">
-              {registering ? (linkAccount ? '연결 후 로그인' : '등록 후 로그인') : '로그인'}<AppIcon name="arrow-right" size={22} />
+      {sample && !initial && <p className="pp-sample"><AppIcon name="info-circle" size={18} />실제 업무 자료와 개인정보를 입력하지 마세요.</p>}
+      <form key={initial ? 'change' : 'login'} className="fieldset" onChange={clearError}
+        onSubmit={event => { event.preventDefault(); submit(event.currentTarget); }}>
+        {initial ? <>
+          <input type="hidden" name="loginId" autoComplete="username" value={initial.loginId} />
+          <p><strong>{initial.loginId}</strong>님, 임시 비밀번호를 개인 비밀번호로 바꿔 주세요.</p>
+        </> : <div className="form-group">
+          <div className="form-tit"><label htmlFor="pp-login-id">아이디</label></div>
+          <input id="pp-login-id" name="loginId" className="krds-input large" required maxLength={32} pattern=".*\S.*"
+            disabled={busy} autoComplete="username" autoCapitalize="none" spellCheck={false} enterKeyHint="next" />
+        </div>}
+        <div className="form-group">
+          <div className="form-tit"><label htmlFor="pp-login-password">{initial ? '새 비밀번호' : '비밀번호'}</label></div>
+          <div className="form-conts btn-ico-wrap">
+            <input id="pp-login-password" className="krds-input large" name={initial ? 'newPassword' : 'password'}
+              type={show ? 'text' : 'password'} required disabled={busy} maxLength={initial ? 128 : 256}
+              spellCheck={false} autoCapitalize="none" autoComplete={initial ? 'new-password' : 'current-password'}
+              aria-describedby={initial ? 'pp-password-hint' : undefined} />
+            <button type="button" className="krds-btn medium icon pp-reveal" aria-label={show ? '비밀번호 숨기기' : '비밀번호 보기'}
+              disabled={busy} onClick={() => setShow(!show)}>
+              <AppIcon name={show ? 'eye-off' : 'eye'} size={23} />
             </button>
-          </>}
-        </>}
+          </div>
+          {initial && <small id="pp-password-hint">{passwordHint}</small>}
+        </div>
+        {initial && <div className="form-group">
+          <div className="form-tit"><label htmlFor="pp-confirm-password">새 비밀번호 확인</label></div>
+          <input id="pp-confirm-password" type="password" className="krds-input large" required name="confirmPassword"
+            autoComplete="new-password" maxLength={128} disabled={busy} />
+        </div>}
+        {error && <div className="pp-hint pp-alert" role="alert">{error}</div>}
+        <button type="submit" disabled={busy} className="krds-btn large primary">
+          {initial ? '변경 후 로그인' : '로그인'}<AppIcon name="arrow-right" size={22} />
+        </button>
       </form>
-      {sample && <div className="pp-shortcuts" role="group" aria-labelledby="pp-trial">
+      {!initial && <small className="pp-login-help">계정 발급과 비밀번호 초기화는 AI 프론티어 또는 관리자에게 요청하세요.</small>}
+      {sample && !initial && <div className="pp-shortcuts" role="group" aria-labelledby="pp-trial">
         <h3 id="pp-trial">역할별 체험</h3>
         {(Object.keys(roles) as Actor['role'][]).map(role => (
           <button type="button" className="krds-btn medium tertiary pp-role" key={role} disabled={busy}

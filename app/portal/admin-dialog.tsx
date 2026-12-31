@@ -30,7 +30,7 @@ export function RecordDialog({ title, children, close, back, size }: {
 type Action = {
   label: string;
   submit: () => Promise<unknown>;
-  success: string;
+  success?: string;
   confirm?: string;
   disabled?: boolean;
   danger?: boolean;
@@ -38,7 +38,7 @@ type Action = {
 
 export function AdminDialog({ title, children, changed, close, action, secondary, wide }: {
   title: string; children: ReactNode; changed: boolean; close: (saved: boolean) => void;
-  action: Action; secondary?: Action; wide?: boolean;
+  action?: Action; secondary?: Action; wide?: boolean;
 }) {
   const { busy, run, setDirty, refresh } = usePortal();
   const id = useId();
@@ -84,7 +84,7 @@ export function AdminDialog({ title, children, changed, close, action, secondary
       <h2 id={id}>{review?.label ?? title}</h2>
       <button disabled={busy} aria-label={review ? '수정 화면으로 돌아가기' : '닫기'} onClick={cancel}><AppIcon name="x" size={21} /></button>
     </header>
-    <form aria-busy={busy} onSubmit={e => { e.preventDefault(); submit(primary); }}>
+    <form aria-busy={busy} onSubmit={e => { e.preventDefault(); if (primary) submit(primary); }}>
       <div className="pp-admin-body">
         {error && <div ref={feedback} tabIndex={-1} className="pp-hint pp-alert" role="alert">{error}</div>}
         {review ? <p className="pp-admin-confirm" role="alert">{review.confirm}</p> : children}
@@ -92,10 +92,12 @@ export function AdminDialog({ title, children, changed, close, action, secondary
       <footer className="pp-admin-actions">
         {!review && secondary && <button type="button" className="pp-danger pp-small" disabled={busy || secondary.disabled}
           onClick={() => submit(secondary)}>{secondary.label}</button>}
-        <button type="button" data-cancel="" disabled={busy} onClick={cancel}>취소</button>
-        <button type="submit" disabled={busy || primary.disabled} className={primary.danger ? 'pp-admin-danger' : 'pp-primary'}>
-          {busy ? '저장 중' : primary.label}
+        <button type="button" data-cancel="" disabled={busy} onClick={cancel} className={primary ? undefined : 'pp-primary'}>
+          {primary ? '취소' : '확인 후 닫기'}
         </button>
+        {primary && <button type="submit" disabled={busy || primary.disabled} className={primary.danger ? 'pp-admin-danger' : 'pp-primary'}>
+          {busy ? '저장 중' : primary.label}
+        </button>}
       </footer>
     </form>
   </dialog>;

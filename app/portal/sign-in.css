@@ -26,8 +26,8 @@
   box-shadow: 0 12px 35px #1738640d;
 }
 .pp-guest .pp-brand-mark { width: 46px; height: 46px; border-radius: 13px; }
-.pp-guest .pp-login :is(.krds-btn,.krds-input,.krds-form-select) { border-radius: 9px; }
-.pp-guest .pp-login :is(.krds-input,.krds-form-select,.tertiary) { border-color: var(--pp-field); color: var(--pp-text); }
+.pp-guest .pp-login :is(.krds-btn,.krds-input) { border-radius: 9px; }
+.pp-guest .pp-login :is(.krds-input,.tertiary) { border-color: var(--pp-field); color: var(--pp-text); }
 .pp-guest .pp-login .primary:enabled { color: white; background: var(--pp-primary); border-color: var(--pp-primary); }
 .pp-guest .pp-login .primary:enabled:hover { background: var(--pp-blue); }
 .pp-guest .pp-head { align-items: center; gap: 8px; }
@@ -38,20 +38,13 @@
 .pp-guest .fieldset { align-items: stretch; gap: 24px; }
 .pp-guest .form-group, .pp-guest .pp-login label { gap: 8px; }
 .pp-guest .pp-login label { color: var(--pp-ink); font-size: 17px; }
-.pp-guest .pp-code { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.pp-guest .pp-code code { margin-left: 4px; padding: 2px 6px; border-radius: 4px; background: var(--badge-neutral); color: white; font-weight: 700; }
-.pp-guest .pp-login .krds-input, .pp-guest .pp-login .krds-form-select { font-size: 17px; font-weight: 400; }
-.pp-guest .krds-form-select:not(.completed):enabled { color: var(--pp-muted); }
+.pp-guest .pp-login .krds-input { font-size: 17px; font-weight: 400; }
 .pp-guest .form-group .btn-ico-wrap .pp-reveal { right: 8px; width: 44px; height: 44px; color: var(--pp-muted); }
 .pp-guest .pp-reveal:hover { color: var(--pp-blue); background: var(--pp-light); }
 .pp-guest .pp-login .primary { width: 100%; font-weight: 700; }
 .pp-guest .fieldset > .primary { margin-top: 8px; }
-.pp-guest .pp-login #pp-code-error { font-size: 15px; color: #a12620; }
 .pp-guest .pp-login .pp-alert { padding: 12px 14px; font-size: 15px; }
-.pp-guest .pp-login-org { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3.2fr); gap: 12px; }
-.pp-guest .pp-login-org select { min-width: 0; text-overflow: ellipsis; }
-.pp-guest .pp-login-link { display: grid; gap: 12px; margin-top: -14px; }
-.pp-guest .pp-login-link .pp-check { align-items: center; font-size: 15px; padding-inline: 0; }
+.pp-guest .pp-login-help { display: block; line-height: 1.65; word-break: keep-all; text-wrap: pretty; }
 .pp-guest .pp-shortcuts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -72,7 +65,6 @@
   .pp-guest .fieldset { gap: 20px; }
   .pp-guest .pp-shortcuts { padding-top: 20px; }
   .pp-guest .pp-shortcuts .pp-role { flex-direction: column; height: auto; padding-block: 12px; font-size: 14px; }
-  .pp-guest .pp-login-org { grid-template-columns: minmax(0, 1fr); gap: 20px; }
 }
 @media (max-width: 360px) {
   .pp-guest .pp-shortcuts { grid-template-columns: 1fr; }

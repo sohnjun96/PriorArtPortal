@@ -56,10 +56,10 @@ async function verifyPageStyles() {
     'pp-reader-models', 'pp-reader-evaluation', 'pp-reader-memo', 'pp-reader-autosave', 'pp-reader-results',
     'pp-eval-results', 'pp-eval-documents', 'pp-overall-memo',
     'pp-import', 'pp-delivery-submit', 'pp-citation-kind', 'pp-citation-editor', 'pp-report-editor', 'pp-work-dialog',
-    'pp-rail-toggle', 'pp-login-org', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search', 'pp-reader-actions', 'pp-reader-cite', 'pp-reader-facts']) {
+    'pp-rail-toggle', 'pp-login-help', 'pp-password-field', 'pp-work-filters', 'pp-request-tabs', 'pp-request-search', 'pp-reader-actions', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
   }
-  for (const name of ['pp-login-steps', 'pp-verified-code', 'pp-stat-ring', 'pp-reader-progress', 'pp-reader-dialog', 'pp-reader-claims', 'pp-delivery-list', 'pp-overall-row', 'pp-result-edit', 'pp-reader-comment', 'pp-eval-jump']) {
+  for (const name of ['pp-login-org', 'pp-login-link', 'pp-login-steps', 'pp-verified-code', 'pp-stat-ring', 'pp-reader-progress', 'pp-reader-dialog', 'pp-reader-claims', 'pp-delivery-list', 'pp-overall-row', 'pp-result-edit', 'pp-reader-comment', 'pp-eval-jump']) {
     assert.ok(!css.some(text => text.includes('.' + name)), 'Unexpected obsolete portal style .' + name);
   }
   assert.ok(css.some(text => text.includes('Noto Sans KR Variable') && text.includes('noto-sans-kr-')),
@@ -84,8 +84,8 @@ function client(key) {
     const type = res.headers.get('content-type') ?? '';
     const data = type.includes('application/json') ? await res.json() : null;
     assert.ok([expected].flat().includes(res.status), method + ' ' + path + ' returned ' + res.status + ' ' + (data?.code ?? ''));
-    if (path === '/auth/check-code' || data?.needsRegistration || !res.ok) {
-      assert.equal(res.headers.has('set-cookie'), false, 'Rejected or incomplete registration must not create a session');
+    if (data?.mustChangePassword || !res.ok) {
+      assert.equal(res.headers.has('set-cookie'), false, 'Rejected or incomplete sign-in must not create a session');
     }
     if (res.headers.has('set-cookie')) {
       const value = res.headers.get('set-cookie');
@@ -100,24 +100,23 @@ function client(key) {
 const admin = client(), examiner = client(), frontier = client(), other = client();
 const users = [];
 async function createUser(api, loginId = '연습-' + randomUUID().slice(0, 18), selectedDivision = division) {
-  const { organizations } = await api('/auth/check-code', 'POST', { sharedCode: 'sample' });
-  assert.deepEqual(organizations.map(org => org.bureau), [bureau]);
-  assert.ok(organizations[0].divisions.includes(selectedDivision));
+  const { items } = await admin('/organizations');
+  assert.deepEqual(items.map(org => org.bureau), [bureau]);
+  assert.ok(items[0].divisions.includes(selectedDivision));
   await api('/me', 'GET', undefined, 401);
-  const credentials = { sharedCode: 'sample', bureau, division: selectedDivision, loginId };
-  const firstVisit = await api('/auth/login', 'POST', credentials);
-  assert.deepEqual(firstVisit, { needsRegistration: true, loginId });
-  await api('/me', 'GET', undefined, 401);
-
-  const signup = { ...credentials, role: 'admin', frontierBureaus: [bureau] };
-  const user = await api('/auth/register', 'POST', signup);
+  const initial = { loginId, password: randomUUID() };
+  const user = await admin('/admin/users', 'POST', { ...initial, bureau, division: selectedDivision });
   users.push(user.id);
   assert.equal(user.loginId, loginId);
   assert.equal(user.role, 'examiner');
   assert.deepEqual(user.frontierBureaus, []);
+  assert.deepEqual(await api('/auth/login', 'POST', initial), { mustChangePassword: true });
+  await api('/me', 'GET', undefined, 401);
+  const password = randomUUID();
+  await api('/auth/login', 'POST', { ...initial, newPassword: password });
   assert.equal((await api('/me')).id, user.id);
   await api('/auth/logout', 'POST', {});
-  const actor = await api('/auth/login', 'POST', { ...credentials, loginId: loginId.toUpperCase() });
+  const actor = await api('/auth/login', 'POST', { password, loginId: loginId.toUpperCase() });
   assert.equal(actor.id, user.id);
   assert.equal(actor.loginId, loginId);
   assert.equal(actor.bureau, bureau);
@@ -156,32 +155,33 @@ async function checkNotices(pc) {
 
 async function checkRegistration() {
   const loginId = 'qa-' + randomUUID().slice(0, 18);
-  const form = { loginId, sharedCode: 'sample', bureau, division };
-  const wrong = { ...form, sharedCode: 'wrong' };
+  const form = { loginId, password: randomUUID(), bureau, division };
+  const wrong = { loginId, password: randomUUID() };
   const probe = client();
-  await probe('/auth/check-code', 'POST', { sharedCode: 'wrong' }, 401);
+  await probe('/auth/check-code', 'POST', { sharedCode: 'sample' }, 401);
   await probe('/auth/login', 'POST', wrong, 401);
-  await probe('/auth/register', 'POST', wrong, 401);
-  await probe('/auth/register', 'POST', { ...form, division: '미지정' }, 400);
+  await probe('/auth/register', 'POST', form, 401);
+  await probe('/admin/users', 'POST', form, 401);
+  await admin('/admin/users', 'POST', { ...form, division: '미지정' }, 400);
   const count = async () => (await admin('/admin/users')).items.length;
   const initial = await count();
   const attempts = await Promise.all([loginId, loginId.toUpperCase()].map(name =>
-    client()('/auth/register', 'POST', { ...form, loginId: name }, [...success, 409])));
+    admin('/admin/users', 'POST', { ...form, loginId: name, division: name === loginId ? division : '예시심사과' }, [...success, 409])));
   const created = attempts.filter(row => row.id);
   users.push(...created.map(row => row.id));
   assert.equal(created.length, 1);
   assert.equal(attempts.filter(row => row.status === 409).length, 1);
   assert.equal(await count(), initial + 1, 'Concurrent signup left an orphaned account');
   await probe('/auth/login', 'POST', wrong, 401);
-  await probe('/auth/login', 'POST', { loginId, sharedCode: 'sample' }, 400);
-  await probe('/auth/login', 'POST', { ...form, division: '미지정' }, 400);
+  await probe('/auth/login', 'POST', { loginId, sharedCode: 'sample' }, 401);
+  assert.deepEqual(await probe('/auth/login', 'POST', form), { mustChangePassword: true });
   await probe('/me', 'GET', undefined, 401);
   await admin('/admin/users/' + created[0].id, 'DELETE');
   users.pop();
   await probe('/auth/login', 'POST', form, 401);
-  await probe('/auth/register', 'POST', form, 409);
+  await admin('/admin/users', 'POST', form, 409);
   assert.equal(await count(), initial);
-  console.log('Passed first login, concurrent signup, shared-code validation and disabled ID checks.');
+  console.log('Passed provisioned login, concurrent creation, closed registration and disabled ID checks.');
 }
 const randomNumber = () => '10-2024-' + String(randomInt(1_000_000, 10_000_000));
 async function lookup(api = examiner, applicationNumber = randomNumber()) {
@@ -360,7 +360,7 @@ async function checkIntake(request, inputs, requestToken, initialUsed) {
   console.log('Passed admin intake overview, partial updates, pause, replay, shared quota, concurrent submissions and cancellation.');
 }
 
-async function checkStatisticsFilters(request, examinerLogin, cancelledDivision) {
+async function checkStatisticsFilters(request, examinerLogin, cancelledDivision, otherLogin) {
   const path = '/stats/monthly?detail=filters';
   await examiner(path, 'GET', undefined, 403);
   await frontier(path + '&all=1', 'GET', undefined, 403);
@@ -373,7 +373,7 @@ async function checkStatisticsFilters(request, examinerLogin, cancelledDivision)
   assert.ok(options.months.includes(month));
   assert.ok(options.examiners.includes(examinerLogin));
   const cancelled = await admin(path + '&division=' + encodeURIComponent(cancelledDivision));
-  assert.ok(!cancelled.examiners.includes(examinerLogin), 'Cancelled namesake must not appear in the other division');
+  assert.ok(!cancelled.examiners.includes(otherLogin), 'Cancelled examiner must not appear in the other division');
   assert.deepEqual(await admin(path + '&month=2000-02'), {
     months: options.months, divisions: [], examiners: [], models: [], cpcs: [],
   });
@@ -817,7 +817,8 @@ try {
   const examinerId = await createUser(examiner);
   const examinerLogin = (await examiner('/me')).loginId;
   const staffId = await createUser(frontier);
-  const otherId = await createUser(other, examinerLogin, '예시심사과');
+  const otherId = await createUser(other, undefined, '예시심사과');
+  const otherLogin = (await other('/me')).loginId;
   assert.notEqual(otherId, examinerId);
   await admin('/admin/users/' + otherId + '/frontier', 'PUT', { bureaus: [bureau] });
   assert.equal((await other('/me')).role, 'frontier');
@@ -878,26 +879,29 @@ try {
   await examiner('/jobs?includeModels=1', 'GET', undefined, 403);
   const requestPath = '/requests/' + request.requestId;
   await other(requestPath, 'GET', undefined, 404);
-  // Namesakes can request the same application independently, with distinct quotas and histories.
+  // Different divisions can request the same application independently, with distinct quotas and histories.
   assert.equal((await other('/requests')).used, 0);
   const parallel = await other('/requests', 'POST', await lookup(other, request.applicationNumber));
   assert.notEqual(parallel.requestId, request.requestId);
   assert.equal(parallel.division, '예시심사과');
   assert.equal((await examiner('/requests')).used, 1);
   await examiner('/requests/' + parallel.requestId, 'GET', undefined, 404);
-  const namesakes = await admin('/stats/monthly?examiner=' + encodeURIComponent(examinerLogin));
-  assert.equal(namesakes.participants, 2);
-  assert.equal(namesakes.applications, 1);
-  assert.equal(namesakes.bureauPerformance[0].applications, 1);
-  assert.deepEqual(namesakes.divisionPerformance.map(d=>d.applications), [1,1]);
-  assert.deepEqual(namesakes.accounts.map(row => row.division).sort(), [division, '예시심사과'].sort());
+  for (const [name, org] of [[examinerLogin, division], [otherLogin, parallel.division]]) {
+    const filtered = await admin('/stats/monthly?examiner=' + encodeURIComponent(name));
+    assert.equal(filtered.participants, 1);
+    assert.equal(filtered.applications, 1);
+    assert.equal(filtered.bureauPerformance[0].applications, 1);
+    assert.deepEqual(filtered.divisionPerformance.map(d => d.applications), [1]);
+    assert.deepEqual(filtered.accounts.map(row => row.division), [org]);
+  }
   const candidates = await admin('/stats/monthly?detail=filters&division=' + encodeURIComponent(parallel.division));
   assert.ok(candidates.divisions.includes(division) && candidates.divisions.includes(parallel.division));
-  assert.ok(candidates.examiners.includes(examinerLogin));
+  assert.ok(candidates.examiners.includes(otherLogin));
+  assert.ok(!candidates.examiners.includes(examinerLogin));
   await other('/requests/' + parallel.requestId + '/cancel', 'POST', {});
   assert.equal((await other('/requests')).used, 0);
-  console.log('Passed division-scoped identity, permissions, request ownership and examiner statistics.');
-  await checkStatisticsFilters(request, examinerLogin, parallel.division);
+  console.log('Passed portal-wide identity, permissions, request ownership and examiner statistics.');
+  await checkStatisticsFilters(request, examinerLogin, parallel.division, otherLogin);
   const versions = await examiner('/applications/lookup', 'POST', { applicationNumber: example });
   const [amendment, publication] = versions.claimSets;
   assert.equal(amendment.claimSetId, request.claimSetId);

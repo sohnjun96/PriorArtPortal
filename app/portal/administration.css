@@ -13,6 +13,18 @@
   border-radius: var(--pp-radius);
   overflow: hidden;
 }
+.pp .pp-admin-create { padding: 18px var(--pad); align-items: center; border-bottom: 1px solid var(--pp-line); }
+.pp .pp-admin-create .pp-row { gap: 8px; }
+.pp .pp-admin-create h2 { font-size: 19px; }
+.pp .pp-admin-password, .pp .pp-issued-account { display: grid; gap: 10px; }
+.pp .pp-admin-password { border-top: 1px solid var(--pp-soft); padding-top: 15px; }
+.pp .pp-admin-password .pp-head { align-items: center; }
+.pp .pp-password-field { display: flex; gap: 6px; }
+.pp .pp-password-field input { flex: 1; font-variant-numeric: tabular-nums; }
+.pp .pp-password-field button { padding-inline: 10px; flex-shrink: 0; }
+.pp .pp-password-status { display: block; color: var(--pp-pending); margin-top: 3px; }
+.pp .pp-password-status[data-status=duplicate] { color: var(--pp-error); }
+.pp .pp-password-status[data-status=temporary] { color: var(--pp-muted); }
 .pp .pp-admin-participation {
   padding: calc(var(--pad) - 4px) var(--pad) var(--pad);
   border-bottom: 1px solid var(--pp-line);

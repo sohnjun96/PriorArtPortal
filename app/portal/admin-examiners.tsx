@@ -1,27 +1,34 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { parseLoginId, participation } from '@/app/lib/portal/accounts';
+import { parseLoginId, participation, passwordError, passwordHint } from '@/app/lib/portal/accounts';
 import { AdminDialog } from './admin-dialog';
+import { AccountBatch, IssuedPasswords, randomPassword, type IssuedPassword } from './account-issuance';
 import { call, Data, problem, timeText, useData, usePortal } from './common';
 import { roles } from './sign-in';
 import type { Actor, Organization } from './types';
 
-type Account = Actor & { disabledAt?: string };
+type Account = Actor & { disabledAt?: string; passwordStatus?: 'missing' | 'duplicate' | 'temporary' };
+const passwordStates = { missing: '비밀번호 미설정', duplicate: '아이디 중복', temporary: '첫 로그인 대기' };
 const accountName = (user: Account) => user.loginId || user.id;
 const accountLabel = (user: Account) => accountName(user) + ' (' + user.bureau + ' · ' + user.division + ')';
 
 type AccountDialogProps = {
   user: Account; orgs: Organization[]; admin: boolean; close: (saved: boolean) => void;
+  onIssued: (rows: IssuedPassword[]) => void;
 };
 
-function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
+function AccountDialog({ user, orgs, admin, close, onIssued }: AccountDialogProps) {
   const { bureau, busy } = usePortal();
   const path = '/admin/users/' + encodeURIComponent(user.id);
+  const creating = !user.id;
   const account = accountLabel(user);
+  const [reset, setReset] = useState(creating);
+  const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
   const [name, setName] = useState(user.loginId ?? '');
   const { loginId, error } = parseLoginId(name);
-  const renamed = !!user.loginId && loginId !== user.loginId;
-  const nameError = renamed ? error : '';
+  const renamed = !creating && loginId !== (user.loginId ?? '');
+  const nameError = name || user.loginId ? error || (!renamed && user.passwordStatus === 'duplicate' ? '다른 계정과 아이디가 겹칩니다. 새 아이디를 지정하세요.' : '') : '';
   const [home, setHome] = useState(user.bureau);
   const [division, setDivision] = useState(user.division);
   const divisions = orgs.find(org => org.bureau === home)?.divisions ?? [];
@@ -31,7 +38,7 @@ function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
   const grants = frontier ? selected ?? [home] : [];
   const removed = user.frontierBureaus.filter(b => !grants.includes(b));
   const permissionsChanged = admin && (removed.length > 0 || grants.length !== user.frontierBureaus.length || frontier !== (user.role === 'frontier'));
-  const changed = renamed || moved || permissionsChanged;
+  const changed = (creating ? !!name : renamed || reset) || moved || permissionsChanged || !!password;
   if (user.disabledAt) return <AdminDialog title="중지된 계정" changed={false} close={close}
     action={{ label: '계정 활성화', submit: () => call(bureau, path + '/restore', 'POST', { disabledAt: user.disabledAt }),
       success: '심사관 계정으로 활성화했습니다.' }}>
@@ -41,37 +48,48 @@ function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
   const warning = removed.length ? removed.join(', ') + ' 담당 권한이 회수되고 해당 심사국의 API 키가 폐기됩니다.' : '';
   const review = [
     renamed && '새 로그인 아이디 · ' + loginId,
-    moved && (renamed || home !== user.bureau) && '새 소속 · ' + home + ' · ' + division,
+    moved && '새 소속 · ' + home + ' · ' + division,
+    reset && '기존 비밀번호를 초기화하고 모든 기기에서 로그아웃합니다.',
     warning,
   ].filter(Boolean);
-  function save() {
-    if (moved || renamed) return call(bureau, path + '/profile', 'PUT', {
-      bureau: home, division, ...(renamed && { currentLoginId: user.loginId, newLoginId: loginId }),
-      ...(permissionsChanged && { bureaus: grants }),
-    });
-    return call(bureau, path + '/frontier', frontier ? 'PUT' : 'DELETE', { bureaus: grants });
+  async function save() {
+    const info = { bureau: home, division, ...(reset && { password }), ...(permissionsChanged && { bureaus: grants }) };
+    if (creating) {
+      await call(bureau, '/admin/users', 'POST', { ...info, loginId });
+    } else if (moved || renamed || reset) {
+      await call(bureau, path + '/profile', 'PUT', {
+        ...info, currentBureau: user.bureau, currentDivision: user.division,
+        currentLoginId: user.loginId ?? null, ...(renamed && { newLoginId: loginId }),
+      });
+    } else {
+      await call(bureau, path + '/frontier', frontier ? 'PUT' : 'DELETE', { bureaus: grants });
+    }
+    if (reset) onIssued([{ loginId, password, bureau: home, division }]);
   }
-  return <AdminDialog wide={admin} title="심사관 정보 수정" changed={changed} close={close}
+  return <AdminDialog wide={admin} title={creating ? '계정 만들기' : '심사관 정보 수정'} changed={changed} close={close}
     action={{
-      label: '변경 저장', disabled: !changed || !!nameError || (moved && !divisions.includes(division)) || (frontier && !grants.length),
-      submit: save, success: renamed ? '새 로그인 아이디는 ' + loginId + '입니다.' : accountName(user) + '의 정보를 저장했습니다.',
-      confirm: review.length ? [account, ...review, '변경 내용을 저장할까요?'].join('\n') : undefined,
+      label: creating ? '계정 만들기' : '변경 저장',
+      disabled: !changed || !loginId || !!nameError || !divisions.includes(division) || (frontier && !grants.length) ||
+        (reset && !!passwordError(password)),
+      submit: save, success: creating ? undefined : loginId + ' 계정 정보를 저장했습니다.',
+      confirm: !creating && review.length ? [account, ...review, '변경 내용을 저장할까요?'].join('\n') : undefined,
     }}
-    secondary={{
+    secondary={creating ? undefined : {
       label: '계정 중지', danger: true, submit: () => call(bureau, path, 'DELETE'), success: '계정을 중지했습니다.',
       confirm: account + '\n모든 기기에서 로그아웃되고 담당 권한과 API 키가 모두 폐기됩니다. ' +
         (changed ? '수정 내용을 저장하지 않고 계정을 중지할까요?' : '계정을 중지할까요?'),
     }}>
-    {user.loginId ? <div className="pp-admin-affiliation">
-      <label className="pp-admin-name">이름 (로그인 아이디)
+    <div className="pp-admin-affiliation">
+      <label className="pp-admin-name">아이디
         <input required data-initial="" disabled={busy} autoComplete="off" autoCapitalize="none" spellCheck={false}
           maxLength={32} value={name} onChange={e => setName(e.target.value)}
           aria-invalid={!!nameError} aria-describedby="pp-admin-name-hint" />
       </label>
       <small id="pp-admin-name-hint" className={nameError ? 'pp-admin-warning' : undefined} aria-live="polite">
-        {nameError || (renamed ? '다음 로그인에 사용할 아이디 · ' + loginId : '이름을 바꾸면 로그인 아이디도 변경됩니다.')}
+        {nameError || (creating || !user.loginId ? '한글·영문·숫자로 시작하는 2~32자입니다. 영문 대소문자는 구분하지 않습니다.' :
+          renamed ? '다음 로그인에 사용할 아이디 · ' + loginId : '아이디를 바꿔도 기존 의뢰와 평가는 유지됩니다.')}
       </small>
-      {admin ? <label>심사국<select disabled={busy} value={home} onChange={e => {
+      {orgs.length > 1 ? <label>심사국<select disabled={busy} value={home} onChange={e => {
         setHome(e.target.value);
         setDivision(e.target.value === user.bureau ? user.division : '');
       }}>
@@ -82,13 +100,36 @@ function AccountDialog({ user, orgs, admin, close }: AccountDialogProps) {
         <option value="">심사과 선택</option>
         {divisions.map(name => <option key={name}>{name}</option>)}
       </select></label>
-      {moved && <small>다음 로그인부터 새 소속을 선택하세요.</small>}
-    </div> : <div className="pp-admin-identity"><strong>{accountName(user)}</strong><span>{user.bureau} · {user.division}</span></div>}
+      {moved && !creating && <small>다음 로그인부터 새 소속으로 자동 연결됩니다.</small>}
+    </div>
+    <div className="pp-admin-password">
+      {!creating && <div className="pp-head">
+        <strong>{user.passwordStatus === 'missing' || !user.loginId ? '비밀번호 미설정' : '비밀번호'}</strong>
+        <button type="button" className="pp-small" disabled={busy} onClick={() => {
+          setReset(!reset); setPassword(''); setShow(false);
+        }}>{reset ? '설정 취소' : user.passwordStatus === 'missing' || !user.loginId ? '임시 비밀번호 설정' : '비밀번호 초기화'}</button>
+      </div>}
+      {reset && <>
+        <div className="pp-head">
+          <label htmlFor="pp-temporary">임시 비밀번호</label>
+          <button type="button" className="pp-small" disabled={busy} onClick={() => {
+            setPassword(randomPassword()); setShow(true);
+          }}><AppIcon name="refresh" size={16} />자동 생성</button>
+        </div>
+        <div className="pp-password-field">
+          <input type={show ? 'text' : 'password'} id="pp-temporary" required autoComplete="new-password" disabled={busy}
+            value={password} onChange={e => setPassword(e.target.value)} maxLength={128} spellCheck={false} />
+          <button type="button" aria-label={show ? '비밀번호 숨기기' : '비밀번호 보기'} disabled={busy}
+            onClick={() => setShow(!show)}><AppIcon name={show ? 'eye-off' : 'eye'} size={19} /></button>
+        </div>
+        <small className={password && passwordError(password) ? 'pp-admin-warning' : ''}>{passwordHint} 첫 로그인 때 본인이 변경합니다.</small>
+      </>}
+    </div>
     {admin && <fieldset disabled={busy}>
       <legend>권한</legend>
       <div className="pp-admin-roles">
-        <button data-initial={!user.loginId && !frontier ? '' : undefined} type="button" aria-pressed={!frontier} onClick={() => setFrontier(false)}>심사관</button>
-        <button data-initial={!user.loginId && frontier ? '' : undefined} type="button" aria-pressed={frontier} onClick={() => setFrontier(true)}>AI 프론티어</button>
+        <button type="button" aria-pressed={!frontier} onClick={() => setFrontier(false)}>심사관</button>
+        <button type="button" aria-pressed={frontier} onClick={() => setFrontier(true)}>AI 프론티어</button>
       </div>
     </fieldset>}
     {admin && frontier && <fieldset disabled={busy}>
@@ -151,13 +192,15 @@ function Participation({ accounts, groups, home, division, selectBureau, selectD
   </section>;
 }
 
-function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
+function Directory({ accounts, orgs, actor, filter, remember, takePosition, onIssued }: {
+  onIssued: (rows: IssuedPassword[]) => void;
   accounts: Account[]; orgs: Organization[]; actor: Actor; filter: { keyword: string; role: string; division: string; status: string };
   remember: (value: Position) => void; takePosition: () => Position | null;
 }) {
   const { busy } = usePortal();
   const admin = actor.role === 'admin';
   const [editing, edit] = useState<Account>();
+  const [issuing, setIssuing] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   // The refreshed directory remounts after saving. Keep the administrator on the edited row.
   useLayoutEffect(() => {
@@ -169,25 +212,37 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
   const keyword = filter.keyword.trim().toLowerCase();
   const filtered = accounts.filter(user => (!filter.role || user.role === filter.role) &&
     (!filter.division || user.division === filter.division) &&
-    (!filter.status || filter.status === (user.disabledAt ? 'disabled' : 'active')) &&
+    (!filter.status || filter.status === (user.disabledAt ? 'disabled' : 'active') ||
+      (!user.disabledAt && user.passwordStatus === filter.status)) &&
     [accountName(user), user.bureau, user.division].some(text => text.toLowerCase().includes(keyword)));
+  const locked = (user: Account) => user.id === actor.id || user.role === 'admin' || user.id.startsWith('sample-') ||
+    (user.disabledAt && !user.loginId) || (!admin && (user.role !== 'examiner' || !user.loginId));
+  const missing = filtered.flatMap(user =>
+    user.passwordStatus === 'missing' && user.loginId && !user.disabledAt && !locked(user)
+      ? [{ id: user.id, loginId: user.loginId, bureau: user.bureau, division: user.division }] : []);
   return <>
     <div className="pp-admin-count" aria-live="polite">{filtered.length === accounts.length ? '전체 계정 ' : '검색 결과 '}
       <b>{filtered.length}</b>{filtered.length !== accounts.length && ' / ' + accounts.length}개
-      {' · 행을 선택하면 '}{admin ? '이름, 소속과 권한을' : '이름과 심사과를'} 수정할 수 있습니다.
+      {' · 행을 선택하면 아이디와 소속을 수정하거나 비밀번호를 초기화할 수 있습니다.'}
       {accounts.some(user => user.id.startsWith('sample-')) && ' 기본 샘플 계정은 변경할 수 없습니다.'}
     </div>
+    {missing.length > 0 && <div className="pp-admin-create pp-head">
+      <strong>비밀번호 미설정 {missing.length}명</strong>
+      <button type="button" disabled={busy} aria-haspopup="dialog" onClick={() => setIssuing(true)}>
+        <AppIcon name="key" size={18} />임시 비밀번호 일괄 발급
+      </button>
+    </div>}
+    {issuing && <AccountBatch orgs={orgs} existing={missing} close={() => setIssuing(false)} onIssued={onIssued} />}
     {filtered.length > 0 ? <div ref={list} className="pp-admin-directory">
       <table aria-label="심사관 목록">
         <thead><tr>
-          <th scope="col">이름 (아이디)</th><th scope="col">심사국</th><th scope="col">심사과</th>
+          <th scope="col">아이디</th><th scope="col">심사국</th><th scope="col">심사과</th>
           <th scope="col">권한</th><th scope="col">담당 심사국</th><th scope="col">상태</th>
         </tr></thead>
         <tbody>{filtered.map(user => {
-          const locked = user.role === 'admin' || user.id.startsWith('sample-') || (user.disabledAt && !user.loginId) ||
-            (!admin && (user.role !== 'examiner' || user.id === actor.id || !user.loginId));
-          const editable = !locked && !busy;
-          return <tr key={user.id} data-account={locked ? undefined : user.id}
+          const readOnly = locked(user);
+          const editable = !readOnly && !busy;
+          return <tr key={user.id} data-account={readOnly ? undefined : user.id}
             tabIndex={editable ? 0 : undefined} aria-haspopup={editable ? 'dialog' : undefined}
             aria-label={editable ? accountLabel(user) + (user.disabledAt ? ' 계정 활성화' : ' 정보 수정') : undefined}
             onClick={editable ? event => {
@@ -200,7 +255,11 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
               event.preventDefault();
               if (!event.repeat) edit(user);
             } : undefined}>
-            <th scope="row">{accountName(user)}</th>
+            <th scope="row">{accountName(user)}
+              {!user.disabledAt && user.passwordStatus && <small className="pp-password-status" data-status={user.passwordStatus}>
+                {passwordStates[user.passwordStatus]}
+              </small>}
+            </th>
             <td>{user.bureau}</td>
             <td>{user.division}</td>
             <td><span className="pp-admin-badge" data-role={user.role}>{roles[user.role].label}</span></td>
@@ -209,12 +268,12 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
               : <span className="pp-admin-desktop">—</span>}</td>
             <td><span className="pp-admin-badge" data-role={user.disabledAt ? 'inactive' : 'active'}>
               {user.disabledAt ? '중지' : '활성'}
-            </span>{!locked && <span className="pp-chevron pp-chevron-right" aria-hidden="true" />}</td>
+            </span>{!readOnly && <span className="pp-chevron pp-chevron-right" aria-hidden="true" />}</td>
           </tr>;
         })}</tbody>
       </table>
     </div> : <p className="pp-admin-none">조건에 맞는 계정이 없습니다.</p>}
-    {editing && <AccountDialog user={editing} orgs={orgs} admin={admin} close={saved => {
+    {editing && <AccountDialog user={editing} orgs={orgs} admin={admin} onIssued={onIssued} close={saved => {
       if (saved) remember({ id: editing.id, scrollTop: list.current?.scrollTop ?? 0 });
       edit(undefined);
     }} />}
@@ -222,7 +281,9 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition }: {
 }
 
 export function Examiners({ actor }: { actor: Actor }) {
-  const { bureau } = usePortal();
+  const { bureau, busy } = usePortal();
+  const [adding, setAdding] = useState<'single' | 'batch'>();
+  const [issued, setIssued] = useState<IssuedPassword[]>([]);
   const admin = actor.role === 'admin';
   const [attempt, retry] = useState(0);
   const { data, error } = useData<{ items: Organization[] }>(bureau, '/organizations', attempt);
@@ -239,7 +300,8 @@ export function Examiners({ actor }: { actor: Actor }) {
   const [status, setStatus] = useState('');
   if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={() => retry(n => n + 1)}>다시 시도</button></div>;
   if (!data) return <div className="pp-wait" role="status">불러오는 중</div>;
-  const orgs = data.items;
+  const orgs = data.items.filter(org => admin || actor.frontierBureaus.includes(org.bureau));
+  const createOrgs = admin ? orgs : orgs.filter(org => org.bureau === bureau);
   const home = admin ? selectedBureau : bureau;
   const bureaus = orgs.map(org => org.bureau);
   const divisions = orgs.find(org => org.bureau === home)?.divisions ?? [];
@@ -250,7 +312,7 @@ export function Examiners({ actor }: { actor: Actor }) {
   const visibleRole = (value: string) => admin || value !== 'admin';
   const filters = (
     <div className="pp-admin-filters" data-drill={admin && !!home}>
-      <input type="search" aria-label="심사관 검색" placeholder="이름·심사국·심사과 검색" value={keyword}
+      <input type="search" aria-label="심사관 검색" placeholder="아이디·심사국·심사과 검색" value={keyword}
         onChange={e => setKeyword(e.target.value)} />
       {admin && <select aria-label="소속 심사국" value={home} onChange={e => selectBureau(e.target.value)}>
         <option value="">전체 심사국</option>
@@ -267,10 +329,29 @@ export function Examiners({ actor }: { actor: Actor }) {
       </select>
       <select aria-label="계정 상태" value={status} onChange={e => setStatus(e.target.value)}>
         <option value="">전체 상태</option><option value="active">활성</option><option value="disabled">중지</option>
+        {Object.entries(passwordStates).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
       </select>
     </div>
   );
+  const newAccount: Account = {
+    id: '', bureau: home || bureau, division, role: 'examiner', frontierBureaus: [],
+  };
   return <section className="pp-admin-panel" aria-label="심사관 관리">
+    <div className="pp-admin-create pp-head">
+      <h2>계정 관리</h2>
+      <div className="pp-row">
+        <button type="button" disabled={busy} aria-haspopup="dialog" onClick={() => setAdding('batch')}>
+          <AppIcon name="users" size={18} />일괄 추가
+        </button>
+        <button type="button" disabled={busy} aria-haspopup="dialog" className="pp-primary" onClick={() => setAdding('single')}>
+          <AppIcon name="plus" size={18} />계정 만들기
+        </button>
+      </div>
+    </div>
+    {adding === 'single' && <AccountDialog user={newAccount} orgs={createOrgs} admin={admin}
+      close={() => setAdding(undefined)} onIssued={setIssued} />}
+    {adding === 'batch' && <AccountBatch orgs={createOrgs} close={() => setAdding(undefined)} onIssued={setIssued} />}
+    {issued.length > 0 && <IssuedPasswords rows={issued} close={() => setIssued([])} />}
     <Data<{ items: Account[] }> path="/admin/users?includeDisabled=1">{({ items }) => {
       const accounts = items.filter(user => visibleRole(user.role) && (!home || user.bureau === home));
       return <>
@@ -278,7 +359,7 @@ export function Examiners({ actor }: { actor: Actor }) {
           selectBureau={admin ? selectBureau : undefined} selectDivision={setDivision} />
         {filters}
         <Directory key={home + '/' + division} accounts={accounts} orgs={orgs} actor={actor} filter={{ keyword, division, role, status }}
-          remember={value => { position.current = value; }} takePosition={takePosition} />
+          onIssued={setIssued} remember={value => { position.current = value; }} takePosition={takePosition} />
       </>;
     }}</Data>
   </section>;

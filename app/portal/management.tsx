@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import { passwordError, passwordHint } from '@/app/lib/portal/accounts';
+import { AdminDialog } from './admin-dialog';
 import { BureauPicker, call, Data, Heading, timeText, usePortal } from './common';
 import { ApiGuide, downloadPcKit } from './api-guide';
 import type { Actor } from './types';
@@ -73,14 +75,48 @@ export function Accounts() {
   </>;
 }
 
-export function Profile({ actor }: { actor: Actor }) {
-  const { bureau, bureaus } = usePortal();
+function PasswordDialog({ loginId, close }: { loginId: string; close: (saved: boolean) => void }) {
+  const { bureau, busy } = usePortal();
+  const [password, setPassword] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const mismatch = confirm && next !== confirm;
+  return <AdminDialog title="비밀번호 변경" changed={!!(password || next || confirm)} close={close} action={{
+    label: '비밀번호 변경', success: '비밀번호를 변경했습니다. 새 비밀번호로 로그인하세요.',
+    disabled: !password || !next || !confirm || !!mismatch || !!passwordError(next),
+    submit: () => call(bureau, '/me/password', 'PUT', { password, newPassword: next }),
+  }}>
+    <input type="hidden" name="loginId" value={loginId} autoComplete="username" />
+    <label>현재 비밀번호<input type="password" autoComplete="current-password" data-initial=""
+      required disabled={busy} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} /></label>
+    <label>새 비밀번호<input type="password" autoComplete="new-password" required disabled={busy}
+      maxLength={128} value={next} onChange={e => setNext(e.target.value)} /><small>{passwordHint}</small></label>
+    <label>새 비밀번호 확인<input type="password" autoComplete="new-password" required disabled={busy}
+      maxLength={128} value={confirm} onChange={e => setConfirm(e.target.value)} />
+      {mismatch && <small className="pp-admin-warning">새 비밀번호가 서로 다릅니다.</small>}</label>
+    <p>변경하면 모든 기기에서 로그아웃됩니다.</p>
+  </AdminDialog>;
+}
+
+export function Profile({ actor, onSignedOut }: { actor: Actor; onSignedOut: () => void }) {
+  const { bureau, bureaus, busy } = usePortal();
+  const [editing, setEditing] = useState(false);
   const others = [...new Set([actor.bureau, ...bureaus])].filter(name => name !== bureau);
   return <>
     <Heading title="내 정보" info={actor.loginId ? '아이디 · ' + actor.loginId : '사용자 번호 · ' + actor.id} />
     <section className="pp-card pp-stack">
       <h2>소속</h2>
       <p>{actor.bureau} · {actor.division}</p>
+      {actor.role !== 'admin' && <small>소속 변경은 담당 AI 프론티어 또는 총괄 관리자에게 요청하세요.</small>}
+      {actor.loginId && actor.role !== 'admin' && <div className="pp-row">
+        <button disabled={busy} onClick={() => setEditing(true)} aria-haspopup="dialog">
+          <AppIcon name="key" size={18} />비밀번호 변경
+        </button>
+        {editing && <PasswordDialog loginId={actor.loginId} close={saved => {
+          setEditing(false);
+          if (saved) onSignedOut();
+        }} />}
+      </div>}
       {others.length > 0 && <>
         <h3>다른 심사국으로 이동</h3>
         <div className="pp-row">
