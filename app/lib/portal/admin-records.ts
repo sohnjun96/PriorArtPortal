@@ -54,6 +54,43 @@ const caseStatus = `CASE
   WHEN sum(j.state='in_progress')>0 THEN 'in_progress'
   WHEN sum(j.state='failed')>0 THEN 'failed' ELSE 'pending' END`;
 
+// Use the same current deliveries and document-level denominators as the displayed cells.
+// These subqueries are only included when the requested ordering needs them.
+const evaluationOrder = (metric: string) => `CASE WHEN state='evaluated' THEN
+  (SELECT ${metric} FROM portal_jobs j ${ratingJoins} WHERE j.request_id=cases.requestId) END`;
+const caseSort = {
+  applicationNumber: 'applicationNumber', title: 'title COLLATE NOCASE',
+  examiner: "nullif(examiner,'') COLLATE NOCASE", requestedAt: 'requestedAt',
+  cited: evaluationOrder('1.0 * coalesce(sum(t.cited),0) / count(a.id)'),
+  score: evaluationOrder('avg(t.score)'),
+  state: `CASE state WHEN 'pending' THEN 1 WHEN 'in_progress' THEN 2 WHEN 'partial' THEN 2
+    WHEN 'failed' THEN 3 WHEN 'waiting' THEN 4 WHEN 'rating' THEN 5 WHEN 'evaluated' THEN 6 WHEN 'cancelled' THEN 7 END`,
+  utilization: `CASE WHEN state='evaluated' THEN CASE coalesce(manualGrade,
+    (SELECT ${primaryUtilizationSql} FROM portal_requests r WHERE r.id=cases.requestId))
+    WHEN 'full' THEN 1 WHEN 'partial' THEN 2 WHEN 'none' THEN 3 WHEN 'pending' THEN 4
+    WHEN 'review' THEN 5 WHEN 'awaiting' THEN 5 WHEN 'stale' THEN 6 ELSE 7 END END`,
+};
+const referenceSort = {
+  applicationNumber: 'r.number',
+  referenceTitle: "coalesce(nullif(referenceTitle,''), nullif(documentNumber,''), bibliography) COLLATE NOCASE",
+  examiner: "nullif(examiner,'') COLLATE NOCASE", model: 'j.model COLLATE NOCASE',
+  cited: 't.score IS NULL, t.cited', score: 't.score',
+};
+export type CaseSort = keyof typeof caseSort;
+export type ReferenceSort = keyof typeof referenceSort;
+
+function recordOrder(c: Ctx, literature: boolean) {
+  const field = c.query.get('sort');
+  const order = c.query.get('order') || 'asc';
+  const columns: Record<string, string> = literature ? referenceSort : caseSort;
+  required(order === 'asc' || order === 'desc', '정렬 방향을 확인해 주세요.');
+  const fallback = literature ? 'r.created DESC,r.id DESC,j.model,a.rank,a.id' : 'requestedAt DESC,requestId DESC';
+  if (!field) return fallback;
+  required(Object.hasOwn(columns, field), '정렬 항목을 확인해 주세요.');
+  // Keep ties stable across page boundaries, including rows with no evaluation.
+  return columns[field] + (order === 'asc' ? ' ASC' : ' DESC') + ' NULLS LAST,' + fallback;
+}
+
 async function choices(c:Ctx, scope:string, args:string[], month:string, division:string, literature:boolean):Promise<RecordOptions> {
   const owner = accountNameSql(c,'r.owner');
   const base = ' FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id' +
@@ -84,6 +121,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     ${owner} AS examiner,r.created AS requestedAt`;
   const page = integer(Number(c.query.get('page') || 1),1,1_000_000);
   const offset = (page-1)*size;
+  const orderBy = recordOrder(c, literature);
   const model = value(c.query.get('model'),40,true);
   const examiner = value(c.query.get('examiner'),200,true);
   const state = value(c.query.get('state'),30,true);
@@ -131,7 +169,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
       FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id JOIN portal_results s ON s.id=j.result_id
       JOIN portal_citations a ON a.result_id=s.id LEFT JOIN portal_ratings t ON t.citation_id=a.id
       LEFT JOIN portal_report_logins l ON l.user_id=r.owner LEFT JOIN portal_report_logins u ON u.user_id=j.assignee
-      WHERE ${filters.join(' AND ')} ORDER BY r.created DESC,r.id DESC,j.model,a.rank LIMIT ? OFFSET ?`, ...args,size,offset);
+      WHERE ${filters.join(' AND ')} ORDER BY ${orderBy} LIMIT ? OFFSET ?`, ...args,size,offset);
     const total = rows[0]?.total ?? 0;
     const items = rows.map(row => ({...row, demo:row.bureau === c.demoBureau}));
     return { items, page, total, pages:Math.ceil(total/size) } satisfies RecordPage<AdminReference>;
@@ -156,7 +194,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
     WHERE ${filters.join(' AND ')} GROUP BY r.id ${having}
   ) SELECT *,count(*) OVER() AS total FROM cases
     WHERE (?='' OR state=? OR (?='in_progress' AND state='partial'))
-    ORDER BY requestedAt DESC,requestId DESC LIMIT ? OFFSET ?`, ...args,state,state,state,size,offset);
+    ORDER BY ${orderBy} LIMIT ? OFFSET ?`, ...args,state,state,state,size,offset);
   type JobRow = Omit<RecordJob,'avgScore'> & RatingTotals;
   const jobs = rows.length ? await c.all<JobRow>(`SELECT j.request_id AS requestId,j.id AS jobId,j.version,j.model,j.state,
       ${versionSql.model} AS modelVersion,${versionSql.prompt} AS promptVersion,${author} AS author,

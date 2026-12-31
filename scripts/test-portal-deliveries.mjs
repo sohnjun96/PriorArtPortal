@@ -26,8 +26,12 @@ assert.deepEqual(quotaPeriod(Date.parse('2024-02-29T14:59:59.999Z')), {
 assert.deepEqual(quotaPeriod(Date.parse('2024-12-31T15:00:00.000Z')), {
   start:'2024-12-31T15:00:00.000Z', end:'2025-01-31T15:00:00.000Z',
 });
+const tableSorting = await loadModule('app/portal/table-sorting.ts', id => {
+  assert.equal(id, '@tanstack/react-table');
+  return tanstack;
+});
 const report = await loadModule('app/portal/statistics-report.ts', id => {
-  if (id === '@tanstack/react-table') return tanstack;
+  if (id === './table-sorting') return tableSorting;
   assert.equal(id, './common');
   return { modelText: String, numberText: String, timeText: String };
 });
@@ -226,6 +230,8 @@ async function checkNoticeStats(admin, items, db) {
   assert.deepEqual(await byUsage('review,none,pending'),ids(5,6,8));
   assert.deepEqual(await byUsage('pending&utilization=none&utilization=pending'),ids(5,8));
   assert.deepEqual(await byUsage('unchecked'),ids(9));
+  assert.deepEqual(await byUsage('&sort=utilization&order=asc'),ids(3,4,7,5,8,6,9,0,1,2));
+  assert.deepEqual(await byUsage('full,none,pending&sort=utilization&order=desc'),ids(8,5,3,4,7));
   assert.deepEqual(await byUsage('partial,full&state=waiting'),[]);
   assert.deepEqual(await byUsage('full,none&state=evaluated&model=claude'),ids(4));
   assert.deepEqual(await byUsage('full,none&q=' + items[5].applicationNumber),ids(5));
@@ -577,6 +583,35 @@ async function checkAdminRecords(admin) {
   assert.equal(new Set(docs.map(r=>r.citationId)).size,30);
   assert.ok(docs.every(r=>r.demo && r.author && r.version===1 && !r.reportMd));
   const rated = docs.filter(r=>r.score!=null);
+  const numericOrder = (items, value, order) => [...items].sort((a,b) => {
+    const x=value(a), y=value(b);
+    if (x==null || y==null) return Number(x==null)-Number(y==null);
+    return order==='desc' ? y-x : x-y;
+  });
+  for (const order of ['asc','desc']) {
+    const query=references+'?includeDemo=1&sort=score&order='+order;
+    const sorted=[...(await admin(query)).items,...(await admin(query+'&page=2')).items];
+    assert.deepEqual(sorted.map(r=>r.citationId),numericOrder(docs,r=>r.score,order).map(r=>r.citationId));
+    const filtered=await admin(query+'&score=4,5');
+    assert.deepEqual(filtered.items.map(r=>r.citationId),sorted.filter(r=>r.score>=4).map(r=>r.citationId));
+    for (const [sort, value] of [
+      ['cited',r=>r.evaluation?.documents ? r.evaluation.cited/r.evaluation.documents : null],
+      ['score',r=>r.evaluation?.avgScore],
+    ]) {
+      const result=await admin(cases+'?includeDemo=1&sort='+sort+'&order='+order);
+      assert.deepEqual(result.items.map(value),numericOrder(demos.items,value,order).map(value));
+    }
+  }
+  for (const [endpoint, keys, total] of [
+    [cases,['applicationNumber','title','examiner','requestedAt','state','utilization'],10],
+    [references,['applicationNumber','referenceTitle','examiner','model','cited'],30],
+  ]) {
+    for (const key of keys) assert.equal((await admin(endpoint+'?includeDemo=1&sort='+key)).total,total);
+    for (const query of ['sort=constructor','sort=score&order=unknown',endpoint===cases?'sort=model':'sort=title']) {
+      await admin(endpoint+'?'+query,'GET',undefined,400);
+    }
+  }
+  console.log('Passed admin list sorting across pages, filters, missing evaluations and allowed sort keys.');
   const path = ratingsPath+'&includeDemo=1';
   assert.equal((await admin(ratingsPath)).total,0);
   assert.equal((await admin(path+'&month=1999-01')).total,0);

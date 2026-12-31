@@ -1,7 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { SortingState } from '@tanstack/react-table';
 import AppIcon from '@/app/components/app-icon';
 import { parseLoginId, participation, passwordError } from '@/app/lib/portal/accounts';
 import { AdminDialog } from './admin-dialog';
+import { AdminTable, type AdminColumn, type AdminSort } from './admin-table';
 import { AccountBatch, IssuedPasswords, randomPassword, type IssuedPassword } from './account-issuance';
 import { call, Data, problem, timeText, useData, usePortal } from './common';
 import { roles } from './sign-in';
@@ -173,12 +175,13 @@ function Participation({ accounts, groups, home, division, selectBureau, selectD
       </div>
       <small>활성 계정 기준 · AI 프론티어 포함{selectBureau && ' · 총괄 관리자 제외'}</small>
     </header>
-    <table aria-label={column + '별 참여 인원'}>
-      <thead><tr><th scope="col">{column}</th><th scope="col">참여 인원</th></tr></thead>
-      <tbody>{Array.from(counts, ([group, count]) => {
+    <AdminTable key={column} label={column + '별 참여 인원'} data={Array.from(counts, ([group, count]) => ({ group, count }))}
+      columns={[{ id: 'group', header: column }, { id: 'count', header: '참여 인원', sortDescFirst: true }]}
+      getRowId={row => row.group}>
+      {({ group, count }) => {
         const selected = division === group;
         const select = () => home ? selectDivision(selected ? '' : group) : showBureau(group);
-        return <tr key={group} onClick={busy ? undefined : select}>
+        return <tr onClick={busy ? undefined : select}>
           <th scope="row">
             <button type="button" disabled={busy} aria-pressed={home ? selected : undefined}>
               {group}
@@ -188,12 +191,23 @@ function Participation({ accounts, groups, home, division, selectBureau, selectD
           </th>
           <td>{count.toLocaleString('ko-KR')}명</td>
         </tr>;
-      })}</tbody>
-    </table>
+      }}
+    </AdminTable>
   </section>;
 }
 
-function Directory({ accounts, orgs, actor, filter, remember, takePosition, onIssued }: {
+const assignedBureaus = (user: Account) => user.role === 'admin' ? '전체 심사국' : user.frontierBureaus.join(', ') || undefined;
+const directoryColumns: AdminColumn<Account>[] = [
+  { id: 'loginId', header: '아이디', accessorFn: accountName },
+  { id: 'bureau', header: '심사국' },
+  { id: 'division', header: '심사과' },
+  { id: 'role', header: '권한', accessorFn: user => roles[user.role].label },
+  { id: 'grants', header: '담당 심사국', accessorFn: assignedBureaus },
+  { id: 'status', header: '상태', accessorFn: user => user.disabledAt ? 1 : 0 },
+];
+
+function Directory({ accounts, orgs, actor, filter, remember, takePosition, onIssued, sort }: {
+  sort: AdminSort;
   onIssued: (rows: IssuedPassword[]) => void;
   accounts: Account[]; orgs: Organization[]; actor: Actor; filter: { keyword: string; role: string; division: string; status: string };
   remember: (value: Position) => void; takePosition: () => Position | null;
@@ -222,16 +236,16 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition, onIs
       {accounts.some(user => user.id.startsWith('sample-')) && ' 기본 샘플 계정은 변경할 수 없습니다.'}
     </div>
     {filtered.length > 0 ? <div ref={list} className="pp-admin-directory">
-      <table aria-label="심사관 목록">
-        <thead><tr>
-          <th scope="col">아이디</th><th scope="col">심사국</th><th scope="col">심사과</th>
-          <th scope="col">권한</th><th scope="col">담당 심사국</th><th scope="col">상태</th>
-        </tr></thead>
-        <tbody>{filtered.map(user => {
+      <AdminTable label="심사관 목록" columns={directoryColumns} data={filtered} getRowId={user => user.id} mobile
+        sort={{ sorting: sort.sorting, onChange: next => {
+          list.current?.scrollTo(0, 0);
+          sort.onChange(next);
+        } }}>
+        {user => {
           const readOnly = user.id === actor.id || user.role === 'admin' || user.id.startsWith('sample-') ||
             (!admin && user.role !== 'examiner');
           const editable = !readOnly && !busy;
-          return <tr key={user.id} data-account={readOnly ? undefined : user.id}
+          return <tr data-account={readOnly ? undefined : user.id}
             tabIndex={editable ? 0 : undefined} aria-haspopup={editable ? 'dialog' : undefined}
             aria-label={editable ? accountLabel(user) + (user.disabledAt ? ' 계정 활성화' : ' 정보 수정') : undefined}
             onClick={editable ? event => {
@@ -251,14 +265,14 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition, onIs
             <td>{user.division}</td>
             <td><span className="pp-admin-badge" data-role={user.role}>{roles[user.role].label}</span></td>
             <td>{user.role === 'admin' ? '전체 심사국' : user.frontierBureaus.length
-              ? <span><span className="pp-admin-mobile">담당 </span>{user.frontierBureaus.join(', ')}</span>
+              ? <span><span className="pp-admin-mobile">담당 </span>{assignedBureaus(user)}</span>
               : <span className="pp-admin-desktop">—</span>}</td>
             <td><span className="pp-admin-badge" data-role={user.disabledAt ? 'inactive' : 'active'}>
               {user.disabledAt ? '중지' : '활성'}
             </span>{!readOnly && <span className="pp-chevron pp-chevron-right" aria-hidden="true" />}</td>
           </tr>;
-        })}</tbody>
-      </table>
+        }}
+      </AdminTable>
     </div> : <p className="pp-admin-none">조건에 맞는 계정이 없습니다.</p>}
     {editing && <AccountDialog user={editing} orgs={orgs} admin={admin} onIssued={onIssued} close={saved => {
       if (saved) remember({ id: editing.id, scrollTop: list.current?.scrollTop ?? 0 });
@@ -285,6 +299,7 @@ export function Examiners({ actor }: { actor: Actor }) {
   const [division, setDivision] = useState('');
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
+  const [sorting, setSorting] = useState<SortingState>([]);
   if (error) return <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={() => retry(n => n + 1)}>다시 시도</button></div>;
   if (!data) return <div className="pp-wait" role="status">불러오는 중</div>;
   const orgs = data.items.filter(org => admin || actor.frontierBureaus.includes(org.bureau));
@@ -346,6 +361,7 @@ export function Examiners({ actor }: { actor: Actor }) {
           selectBureau={admin ? selectBureau : undefined} selectDivision={setDivision} />
         {filters}
         <Directory key={home + '/' + division} accounts={accounts} orgs={orgs} actor={actor} filter={{ keyword, division, role, status }}
+          sort={{ sorting, onChange: setSorting }}
           onIssued={setIssued} remember={value => { position.current = value; }} takePosition={takePosition} />
       </>;
     }}</Data>

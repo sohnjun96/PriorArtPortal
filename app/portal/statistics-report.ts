@@ -1,4 +1,4 @@
-import { constructSortFn, createSortedRowModel, rowSortingFeature, tableFeatures } from '@tanstack/react-table';
+import { compareValues, sortFeatures } from './table-sorting';
 import { modelText } from './common';
 import type { NoticeCounts, NoticeReason } from '@/app/lib/portal/notice-stats';
 
@@ -282,18 +282,12 @@ export function cpcSeries(groups: ReturnType<typeof cpcChartGroups>, key: CpcMet
   });
 }
 
-const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() });
-const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
-const compare = constructSortFn({
-  sort: (a, b) => typeof a === 'number' && typeof b === 'number' ? a - b : collator.compare(String(a), String(b)),
-});
-
 export const outcomes = ['full', 'partial', 'none'] as const;
 export type PerformanceSection = 'evaluation' | 'usage';
 
 export function performanceGridOptions(rows: PerformanceRow[], group: Breakdown, section: PerformanceSection) {
   const column = (id: string, header: string, accessorFn: (row: PerformanceRow) => string | number | undefined) => ({
-    id, header, accessorFn, sortFn: compare, sortUndefined: 'last' as const, sortDescFirst: id !== 'name',
+    id, header, accessorFn, sortFn: compareValues, sortUndefined: 'last' as const, sortDescFirst: id !== 'name',
   });
   // Compare the actual rates, including measured zeroes, before formatting and rounding.
   const rate = (n: number, total: number) => total ? n / total : undefined;
@@ -308,7 +302,7 @@ export function performanceGridOptions(rows: PerformanceRow[], group: Breakdown,
     column('primaryMatch', noticeLabels.primaryMatch, row => noticeCount(row.notice, 'primaryMatch')),
   ];
   return {
-    features, data: rows, enableSortingRemoval: false, enableMultiSort: false,
+    features: sortFeatures, data: rows, enableSortingRemoval: false, enableMultiSort: false,
     getRowId: (row: PerformanceRow) => performanceRowKey(group, row),
     columns: [column('name', breakdownLabels[group], row => row.name), ...metrics],
   };
@@ -316,7 +310,7 @@ export function performanceGridOptions(rows: PerformanceRow[], group: Breakdown,
 
 export function gridOptions({ rows, columns }: Pick<Table, 'rows' | 'columns'>) {
   return {
-    features, data: rows, enableSortingRemoval: false, enableMultiSort: false,
+    features: sortFeatures, data: rows, enableSortingRemoval: false, enableMultiSort: false,
     columns: columns.map((header, index) => ({
       id: String(index), header,
       accessorFn: (row: Row) => {
@@ -326,7 +320,7 @@ export function gridOptions({ rows, columns }: Pick<Table, 'rows' | 'columns'>) 
         return typeof value === 'string' && (/^\d+(?:\.\d+)?(?:%|점|시간|위)$/.test(value) || rateParts(value))
           ? parseFloat(value) : value;
       },
-      sortFn: compare, sortUndefined: 'last' as const,
+      sortFn: compareValues, sortUndefined: 'last' as const,
       sortDescFirst: index !== 0 && !['비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(header),
     })),
   };

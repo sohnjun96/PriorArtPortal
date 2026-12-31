@@ -1,10 +1,12 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import type { SortingState } from '@tanstack/react-table';
 import AppIcon from '@/app/components/app-icon';
-import type { AdminCase, AdminReference, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
+import type { AdminCase, AdminReference, CaseSort, ReferenceSort, RecordJob, RecordOptions, RecordOwner, RecordPage } from '@/app/lib/portal/admin-records';
 import { utilizationFilters } from '@/app/lib/portal/utilization';
 import { BureauPicker, Empty, evaluationColumns, modelText, numberText, PortalContext, problem, RequestEvaluationCells, Status, useData, usePortal } from './common';
 import { ReportDocument } from './report-reader';
 import { RecordDialog } from './admin-dialog';
+import { AdminTable, type AdminSort } from './admin-table';
 import { Pager } from './pager';
 import { Utilization, UtilizationBadge } from './utilization';
 import type { Evaluation, Result } from './types';
@@ -139,23 +141,42 @@ function CaseDetails({ item, open }: { item: AdminCase; open: Open }) {
   </div>;
 }
 
-function RecordTable({ section, items, select, open, showUsage }: {
+const recordColumns = {
+  cases: [
+    { id: 'applicationNumber', header: '출원번호' }, { id: 'title', header: '발명의 명칭' },
+    { id: 'examiner', header: '심사관' }, { id: 'requestedAt', header: '의뢰일' },
+    { id: 'cited', header: evaluationColumns[0], sortDescFirst: true },
+    { id: 'score', header: evaluationColumns[1], sortDescFirst: true },
+    { id: 'state', header: '진행 상태' }, { id: 'utilization', header: '활용여부' },
+  ],
+  literature: [
+    { id: 'applicationNumber', header: '출원번호' }, { id: 'referenceTitle', header: '선행기술 문헌' },
+    { id: 'examiner', header: '심사관' }, { id: 'model', header: 'AI 모델' },
+    { id: 'cited', header: '인용여부', sortDescFirst: true }, { id: 'score', header: '품질점수', sortDescFirst: true },
+  ],
+} satisfies { [S in Section]: { id: S extends 'cases' ? CaseSort : ReferenceSort; header: string; sortDescFirst?: boolean }[] };
+
+function RecordTable({ section, items, sort, select, open, showUsage }: {
+  sort: AdminSort;
   section: Section; items: (AdminCase | AdminReference)[]; select: (item: AdminCase) => void; open: Open;
   showUsage: (item: AdminCase) => void;
 }) {
-  const columns = section === 'cases' ? ['출원번호','발명의 명칭','심사관','의뢰일',...evaluationColumns,'진행 상태','활용여부']
-    : ['출원번호','선행기술 문헌','심사관','AI 모델','인용여부','품질점수'];
-  return <div className="pp-record-table" data-section={section}>
-    <table aria-label={names[section]}>
-      <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
-      <tbody>{items.map(item => {
+  const list = useRef<HTMLDivElement>(null);
+  return <div ref={list} className="pp-record-table" data-section={section}>
+    <AdminTable label={names[section]} columns={recordColumns[section]} data={items} manual mobile
+      getRowId={item => 'jobs' in item ? item.requestId : item.citationId}
+      sort={{ sorting: sort.sorting, onChange: next => {
+        list.current?.scrollTo(0, 0);
+        sort.onChange(next);
+      } }}>
+      {item => {
         const isCase = 'jobs' in item;
         const evaluation = isCase ? item.evaluation : undefined;
         const show = () => isCase ? select(item) : open(item);
         const number = numberText(item.applicationNumber);
         const demo = item.demo && <span className="pp-demo-label">데모</span>;
         const title = isCase ? item.title : item.referenceTitle || item.documentNumber || item.bibliography;
-        return <tr key={isCase ? item.requestId : item.citationId} data-evaluated={isCase ? !!evaluation : undefined} onClick={event => {
+        return <tr data-evaluated={isCase ? !!evaluation : undefined} onClick={event => {
           if ((event.target as Element).closest('button') || window.getSelection()?.type === 'Range') return;
           show();
         }}>
@@ -192,8 +213,8 @@ function RecordTable({ section, items, select, open, showUsage }: {
             </td>
           </>}
         </tr>;
-      })}</tbody>
-    </table>
+      }}
+    </AdminTable>
   </div>;
 }
 
@@ -204,6 +225,7 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
   const [draft, setDraft] = useState<typeof extra>();
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
+  const [sorting, setSorting] = useState<SortingState>([]);
   const [selected, select] = useState<AdminCase>();
   const [report, open] = useState<Report>();
   const [usage, showUsage] = useState<AdminCase>();
@@ -220,10 +242,14 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
   const options = useData<RecordOptions>(bureau, root + '?detail=filters&' + choices, revision);
   for (const [key, val] of Object.entries(filters)) if (val) params.set(key, val);
   params.set('page', String(page));
+  if (sorting[0]) {
+    params.set('sort', sorting[0].id);
+    params.set('order', sorting[0].desc ? 'desc' : 'asc');
+  }
   const result = useData<RecordPage<AdminCase | AdminReference>>(bureau, root + '?' + params, revision);
   const data = result.data;
   const error = result.error || (!draft && options.error);
-  const hasFilters = Object.values(filters).some(Boolean);
+  const hasFilters = !!sorting.length || Object.values(filters).some(Boolean);
   const active = (Object.keys(extra) as (keyof typeof extra)[]).filter(field => filters[field]);
   const selectedUsage = filters.utilization ? filters.utilization.split(',') : [];
 
@@ -242,6 +268,7 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
   }
   function reset() {
     setPage(1);
+    setSorting([]);
     setQuery('');
     setFilters(initial);
   }
@@ -319,11 +346,12 @@ export function AdminRecords({ section, admin }: { section: Section; admin: bool
       })}
     </div>}
     {error ? <div className="pp-hint pp-alert" role="alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
-      : !data ? <div className="pp-wait" role="status">목록 불러오는 중</div>
-      : !data.items.length ? <Empty>{page > 1
+      : data && !data.items.length ? <Empty>{page > 1
           ? <button className="pp-small" onClick={() => setPage(1)}>첫 페이지로 돌아가기</button>
           : '조회 결과가 없습니다.'}</Empty>
-      : <RecordTable section={section} items={data.items} select={select} open={open} showUsage={showUsage} />}
+      : <RecordTable section={section} items={data?.items ?? []} select={select} open={open} showUsage={showUsage}
+          sort={{ sorting, onChange: next => { setSorting(next); setPage(1); } }} />}
+    {!error && !data && <div className="pp-wait" role="status">목록 불러오는 중</div>}
     {data && data.pages > 1 && <Pager label={names[section]} page={page} pages={data.pages}
       onChange={next => { setPage(next); window.scrollTo(0, 0); }} />}
     {draft && <RecordDialog size="filters" title="상세 필터" close={() => setDraft(undefined)}>

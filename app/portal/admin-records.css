@@ -77,11 +77,12 @@
 .pp .pp-record-table thead th:first-child { width: calc(154px + var(--pad)); }
 .pp .pp-record-table thead th:nth-child(3) { width: clamp(100px, 14cqw, 190px); }
 .pp .pp-record-table thead th:nth-child(4) { width: clamp(110px, 12cqw, 164px); }
-.pp .pp-record-table thead th:nth-child(n+5):not(:last-child) { width: clamp(74px, 9cqw, 104px); }
+.pp .pp-record-table thead th:nth-child(n+5):not(:last-child) { width: clamp(82px, 9cqw, 104px); padding-inline: 4px; }
+.pp .pp-record-table thead th:nth-child(n+5) button { justify-content: center; }
 .pp .pp-record-table thead th:last-child { width: 128px; }
 .pp .pp-record-table[data-section=cases] thead th:nth-child(3) { width: clamp(90px, 11cqw, 160px); }
 .pp .pp-record-table[data-section=cases] thead th:nth-child(4) { width: clamp(104px, 10cqw, 128px); }
-.pp .pp-record-table[data-section=cases] thead th:is(:nth-child(5),:nth-child(6)) { width: clamp(74px, 7cqw, 94px); }
+.pp .pp-record-table[data-section=cases] thead th:is(:nth-child(5),:nth-child(6)) { width: clamp(84px, 7cqw, 94px); }
 .pp .pp-record-table[data-section=cases] thead th:nth-child(7) { width: 108px; }
 .pp .pp-record-table[data-section=cases] thead th:last-child { width: calc(108px + var(--pad)); }
 .pp .pp-record-table .pp-record-usage { padding-block: 8px; }
@@ -91,12 +92,12 @@
 .pp .pp-record-table tbody tr { cursor: pointer; }
 .pp .pp-record-table tbody tr + tr > * { border-top: 1px solid var(--krds-gray-10); }
 .pp .pp-record-table tbody tr:is(:hover,:focus-within) { background: var(--pp-light); }
-.pp .pp-record-table button {
+.pp .pp-record-table tbody button {
   display: block; min-height: 32px; border: 0; border-radius: 3px; background: transparent;
   color: var(--pp-blue); padding: 0; font-size: 15px; font-weight: 600; text-align: left;
 }
-.pp .pp-record-table button:hover:not(:disabled) { background: transparent; }
-.pp .pp-record-table tr:is(:hover,:focus-within) button:not(.pp-util-link) { text-decoration: underline; text-underline-offset: 4px; }
+.pp .pp-record-table tbody button:hover:not(:disabled) { background: transparent; }
+.pp .pp-record-table tbody tr:is(:hover,:focus-within) button:not(.pp-util-link) { text-decoration: underline; text-underline-offset: 4px; }
 .pp .pp-record-number, .pp .pp-record-meta, .pp .pp-record-cited, .pp .pp-record-score { font-variant-numeric: tabular-nums; }
 .pp .pp-record-number { white-space: nowrap; }
 .pp .pp-record-table .pp-record-number button { min-height: 40px; font-size: 16px; font-weight: 500; color: var(--pp-text); }
@@ -174,7 +175,7 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-table thead th:last-child { width: 104px; }
   .pp .pp-record-table .pp-record-number button { font-size: 15px; }
 }
-@container (700px < width <= 880px) {
+@container (740px < width <= 920px) {
   .pp .pp-record-table[data-section=cases] { --pad: 12px; }
   .pp .pp-record-table[data-section=cases] :is(td,th) { font-size: 14px; }
   .pp .pp-record-table[data-section=cases] tr > :not(:first-child) { padding-left: 5px; }
@@ -182,7 +183,9 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-table[data-section=cases] thead th:first-child { width: 142px; }
   .pp .pp-record-table[data-section=cases] thead th:nth-child(3) { width: 72px; }
   .pp .pp-record-table[data-section=cases] thead th:nth-child(4) { width: 92px; }
-  .pp .pp-record-table[data-section=cases] thead th:is(:nth-child(5),:nth-child(6)) { width: 65px; }
+  .pp .pp-record-table[data-section=cases] thead th:is(:nth-child(5),:nth-child(6)) { width: 72px; padding-inline: 2px; }
+  .pp .pp-record-table[data-section=cases] thead th button { gap: 1px; font-size: 13px; }
+  .pp .pp-record-table[data-section=cases] thead th button svg { width: 13px; }
   .pp .pp-record-table[data-section=cases] thead th:nth-child(7) { width: 88px; }
   .pp .pp-record-table[data-section=cases] thead th:last-child { width: 101px; }
   .pp .pp-record-table[data-section=cases] .pp-record-number button { font-size: 14px; }
@@ -227,9 +230,11 @@ body:has(.pp-record-dialog[open]) { overflow: hidden; }
   .pp .pp-record-name { gap: 8px; }
   .pp .pp-record-name > span { font-size: 15px; }
 }
-@container (max-width: 700px) {
+@container (max-width: 740px) {
   .pp .pp-record-table :is(table,tbody) { display: block; }
   .pp .pp-record-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pp .pp-record-table thead th button { display: none; }
+  .pp .pp-record-table .pp-list-sort { display: flex; }
   .pp .pp-record-table tbody tr {
     display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
     gap: 6px 8px; padding: 12px 14px;

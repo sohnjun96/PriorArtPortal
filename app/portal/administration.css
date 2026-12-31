@@ -53,8 +53,8 @@
 .pp .pp-admin-participation tbody tr:has(button:enabled) { cursor: pointer; }
 .pp .pp-admin-participation tbody tr:is(:hover,:focus-within) { background: var(--pp-head); }
 .pp .pp-admin-participation tbody tr:has([aria-pressed=true]) { background: var(--pp-light); color: var(--pp-blue); }
-.pp .pp-admin-participation th button,
-.pp .pp-admin-participation th button:hover:enabled {
+.pp .pp-admin-participation tbody th button,
+.pp .pp-admin-participation tbody th button:hover:enabled {
   background: transparent;
   border: 0;
   margin-left: -7px;
@@ -106,6 +106,27 @@
   font-weight: 500;
   z-index: 1;
 }
+.pp table.pp-admin-table thead th:has(button) { padding-block: 0; }
+.pp table.pp-admin-table thead th[aria-sort] { color: var(--pp-blue); background: #e8efff; font-weight: 700; }
+.pp .pp-admin-table thead th button {
+  display: inline-flex; align-items: center; justify-content: flex-start; gap: 4px; min-height: 46px;
+  width: 100%; border: 0; border-radius: 0; padding: 0; background: transparent; color: inherit;
+  font: inherit; letter-spacing: inherit; white-space: nowrap; vertical-align: middle;
+}
+.pp .pp-admin-table thead th button:hover:enabled { background: transparent; color: var(--pp-blue); }
+.pp .pp-admin-table thead th button:focus-visible { outline-offset: -3px; }
+.pp .pp-admin-table thead th button svg { flex: none; color: #77869c; }
+.pp .pp-admin-table thead th[aria-sort] button svg { color: currentColor; }
+.pp .pp-admin-directory thead th:last-child button { justify-content: center; }
+.pp .pp-admin-participation thead th:last-child button { justify-content: flex-end; }
+.pp .pp-list-sort {
+  display: none; align-items: center; justify-content: flex-end; gap: 6px;
+  padding: 8px var(--pad); background: var(--pp-head); font-size: 14px;
+}
+.pp .pp-list-sort > span { margin-right: auto; color: var(--pp-muted); font-weight: 500; }
+.pp .pp-list-sort :is(button,select) { height: 38px; min-height: 38px; font-size: 14px; }
+.pp .pp-list-sort select { width: auto; min-width: 132px; padding-block: 0; }
+.pp .pp-list-sort button { padding: 0; width: 38px; color: var(--pp-blue); }
 .pp .pp-admin-directory tbody tr { transition: background-color var(--pp-speed); }
 .pp .pp-admin-directory tr[tabindex] { cursor: pointer; scroll-margin-top: 56px; }
 .pp .pp-admin-directory tr[tabindex]:is(:hover,:focus-visible) { background: var(--pp-light); }
@@ -280,13 +301,15 @@ body:has(.pp .pp-admin-dialog[open]) { overflow: hidden; }
 }
 @container (max-width: 740px) {
   .pp .pp-admin-participation :is(th, td) { padding-inline: 10px; }
-  .pp .pp-admin-participation th button { min-height: 44px; }
+  .pp .pp-admin-participation tbody th button { min-height: 44px; }
   .pp .pp-admin-filters { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
   .pp .pp-admin-filters input { grid-column: 1 / -1; }
   .pp .pp-admin-filters select { padding-inline: 6px; font-size: 15px; }
   .pp .pp-admin-directory { max-height: none; }
   .pp .pp-admin-directory :is(table,tbody) { display: block; }
   .pp .pp-admin-directory thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .pp .pp-admin-directory thead th button { display: none; }
+  .pp .pp-admin-directory .pp-list-sort { display: flex; }
   .pp .pp-admin-directory tbody tr {
     position: relative;
     display: grid;
