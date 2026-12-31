@@ -1,15 +1,94 @@
 .pp-guest .pp-inner {
+  --pp-login-width: 512px;
+  position: relative;
+  isolation: isolate;
   min-height: 100dvh;
   display: grid;
   place-items: center;
   grid-template-columns: minmax(0, 1fr);
   padding-block: clamp(32px, 6vh, 72px);
   max-width: none;
-  background: radial-gradient(ellipse at top, #e8f0ff 0%, var(--krds-gray-5) 65%);
+  background:
+    radial-gradient(ellipse at 12% 62%, #045992 0%, transparent 44%),
+    radial-gradient(ellipse at 90% 60%, #2047a8 0%, transparent 48%),
+    linear-gradient(155deg, #081730 2%, #0a2551 43%, #0a1e4a 72%, #060f28);
 }
-.pp-guest .pp-welcome { width: min(100%, 512px); }
+.pp-guest .pp-inner > .pp-wait { color: #d3e6ff; }
+.pp-guest .pp-inner > .pp-wait::before { border-color: #ffffff42; border-top-color: #b1ecff; }
+.pp-guest .pp-login-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 42% 17% at 15% 62%, #0ea2de38, transparent),
+    radial-gradient(ellipse 42% 21% at 88% 70%, #6671ff38, transparent);
+}
+.pp-guest .pp-login-art::before, .pp-guest .pp-login-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.pp-guest .pp-login-art::before {
+  background:
+    radial-gradient(circle, #99c7ff55 .85px, transparent 1.15px) 0 0 / 64px 64px,
+    linear-gradient(#9bccff0c 1px, transparent 1px) 32px 32px / 64px 64px,
+    linear-gradient(90deg, #9bccff0c 1px, transparent 1px) 32px 32px / 64px 64px;
+  mask-image: linear-gradient(180deg, #0006, black 30%, #0005 85%, transparent);
+}
+.pp-guest .pp-login-art::after {
+  background:
+    radial-gradient(circle at 18% 88%, #7fd9ff80 .8px, transparent 1.5px) 0 0 / 183px 139px,
+    radial-gradient(circle at 60% 47%, #bcdcff99 .8px, transparent 1.4px) 0 0 / 267px 243px,
+    radial-gradient(circle at 73% 27%, #effeff55 .65px, transparent 1.1px) 0 0 / 129px 192px;
+}
+.pp-guest .pp-patent {
+  --side: calc((100% - var(--pp-login-width)) / 2);
+  position: absolute;
+  top: 33%;
+  width: min(calc(var(--side) * .96), 51vh, 610px);
+  transform: translate(-50%, -50%);
+  fill: none;
+  color: #91e5ff;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: .64;
+  overflow: visible;
+}
+.pp-guest .pp-optics { left: calc(var(--side) / 2); }
+.pp-guest .pp-silicon { left: calc(100% - var(--side) / 2); color: #9acbff; top: 35%; }
+.pp-guest .pp-callouts { stroke-width: .9; }
+.pp-guest .pp-callouts :is(circle,text) { fill: currentColor; stroke: none; }
+.pp-guest .pp-callouts text { font: 14px ui-monospace, monospace; letter-spacing: .09em; }
+.pp-guest .pp-login-art canvas { position: absolute; inset: auto 0 0; width: 100%; height: 56%; }
+.pp-guest .pp-lens-glass { animation: pp-lens-focus 7s ease-in-out infinite alternate; }
+.pp-guest .pp-chip-core { animation: pp-chip-lift 6s ease-in-out infinite alternate; }
+.pp-guest .pp-login-art[data-paused=true] :is(.pp-lens-glass,.pp-chip-core) { animation-play-state: paused; }
+@keyframes pp-lens-focus { from { transform: translateY(-7px); } to { transform: translateY(8px); } }
+@keyframes pp-chip-lift { from { transform: translateY(6px); } to { transform: translateY(-6px); } }
+.pp-guest button.pp-motion {
+  position: fixed;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  padding: 0;
+  width: 42px;
+  min-height: 42px;
+  border-radius: 50%;
+  border: 1px solid #bfdfff50;
+  background: #102d59aa;
+  color: #e7f4ff;
+}
+.pp-guest button.pp-motion:hover:not(:disabled) { background: #215397; }
+.pp-guest button.pp-motion:focus-visible { outline-color: white; }
+@media (prefers-reduced-motion: reduce) {
+  .pp-guest button.pp-motion { display: none; }
+}
+.pp-guest .pp-welcome { width: min(100%, var(--pp-login-width)); }
 .pp-guest .pp-service {
   display: flex;
+  color: white;
   justify-content: center;
   align-items: center;
   gap: 14px;
@@ -21,11 +100,17 @@
   gap: 26px;
   padding: 36px 40px 40px;
   background: white;
-  border: 1px solid var(--pp-line);
-  border-radius: 16px;
-  box-shadow: 0 12px 35px #1738640d;
+  border: 1px solid white;
+  border-radius: 20px;
+  box-shadow: 0 24px 70px #020d2f4d, 0 4px 14px #020d2f1a;
 }
-.pp-guest .pp-brand-mark { width: 46px; height: 46px; border-radius: 13px; }
+.pp-guest .pp-service .pp-brand-mark {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #4197ff, #2655ef);
+  box-shadow: inset 0 1px 1px #ffffff4d, 0 3px 19px #4385ff40;
+}
 .pp-guest .pp-login :is(.krds-btn,.krds-input) { border-radius: 9px; }
 .pp-guest .pp-login :is(.krds-input,.tertiary) { border-color: var(--pp-field); color: var(--pp-text); }
 .pp-guest .pp-login .primary:enabled { color: white; background: var(--pp-primary); border-color: var(--pp-primary); }
@@ -55,8 +140,28 @@
 .pp-guest .pp-shortcuts h3 { grid-column: 1 / -1; font-size: 17px; }
 .pp-guest .pp-shortcuts .pp-role { padding-inline: 4px; gap: 6px; font-size: 15px; }
 .pp-guest .pp-role .app-icon { color: var(--pp-blue); }
+@media (max-height: 830px) {
+  .pp-guest .pp-inner { padding-block: 22px; }
+  .pp-guest .pp-service { margin-bottom: 22px; }
+  .pp-guest .pp-login:has(.pp-shortcuts) { padding-block: 26px; gap: 18px; }
+  .pp-guest .pp-sample { margin-top: -8px; }
+  .pp-guest .fieldset { gap: 18px; }
+  .pp-guest .pp-shortcuts { padding-top: 16px; row-gap: 8px; }
+}
+@media (max-width: 940px) {
+  .pp-guest .pp-patent { width: calc(var(--side) * 1.1); stroke-width: 1.5; }
+  .pp-guest .pp-callouts { display: none; }
+}
+@media (max-width: 720px) {
+  .pp-guest .pp-patent { display: none; }
+  .pp-guest .pp-inner { padding-block: 44px 72px; }
+  .pp-guest .pp-login-art canvas { top: 0; height: 176px; opacity: .64; }
+  .pp-guest .pp-login-art { background: radial-gradient(ellipse at 20% 10%, #1a70c566, transparent 36%); }
+  .pp-guest .pp-service { text-shadow: 0 1px 10px #021e46; }
+  .pp-guest button.pp-motion { position: absolute; right: 16px; bottom: max(14px, env(safe-area-inset-bottom)); }
+}
 @media (max-width: 600px) {
-  .pp-guest .pp-inner { padding: 32px 16px; }
+  .pp-guest .pp-inner { padding-inline: 16px; }
   .pp-guest .pp-service { margin-bottom: 24px; gap: 10px; font-size: clamp(21px, 6vw, 25px); }
   .pp-guest .pp-service .app-icon { width: 24px; height: 24px; }
   .pp-guest .pp-login { padding: 24px 20px 28px; gap: 20px; border-radius: 12px; }

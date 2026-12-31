@@ -49,7 +49,7 @@ async function verifyPageStyles() {
     assert.match(result.headers.get('Content-Type'), /^text\/css/i);
     return result.text();
   }));
-  for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-role', 'notice-markdown',
+  for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-login-art', 'pp-motion', 'pp-role', 'notice-markdown',
     'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog', 'pp-notice',
     'pp-stat-metrics', 'pp-performance-chart', 'pp-notice-overview', 'pp-notice-table',
     'pp-api', 'pp-reader-stage', 'pp-reader-layout', 'pp-reader-choice', 'pp-reader-inspector', 'pp-reader-copy',

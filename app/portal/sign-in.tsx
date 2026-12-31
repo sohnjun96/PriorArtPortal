@@ -3,6 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import { SAMPLE_BUREAU } from '@/app/lib/bureaus';
 import { passwordError } from '@/app/lib/portal/accounts';
 import { call, usePortal } from './common';
+import LoginBackground from './login-background';
 import type { Actor } from './types';
 
 export const roles = {
@@ -106,5 +107,6 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
         ))}
       </div>}
     </section>
+    <LoginBackground />
   </div>;
 }
