@@ -52,3 +52,5 @@ verify('migrations/0018_family_cache.sql', 'Cache public patent identifiers and 
   statements('FAMILY_CACHE', 'app/lib/portal/schema.ts'));
 verify('migrations/0019_account_passwords.sql', 'Manager-provisioned passwords and unique new login names. Retain existing users and flag old collisions.',
   statements('PASSWORD_SCHEMA', 'app/lib/portal/auth.ts'));
+verify('migrations/0020_account_logins.sql', 'Reserve login names for password accounts and keep historical report ownership separate.',
+  statements('ACCOUNT_LOGIN_SCHEMA', 'app/lib/portal/auth.ts'));

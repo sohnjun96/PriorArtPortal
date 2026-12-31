@@ -51,7 +51,7 @@ async function filterOptions(c:Ctx, scope:string, scopeArgs:string[], month:stri
     c.sql(`SELECT DISTINCT upper(trim(code.value)) AS item FROM portal_requests r, json_each(r.cpc) code
       WHERE ${selected} AND code.type='text' AND trim(code.value)<>'' ORDER BY item`, ...args),
     ...(c.admin ? [c.sql(`SELECT DISTINCT coalesce(l.login_id,r.owner) AS item FROM portal_requests r
-      LEFT JOIN portal_org_logins l ON l.user_id=r.owner WHERE ${selected} ORDER BY item COLLATE NOCASE`, ...args)] : []),
+      LEFT JOIN portal_report_logins l ON l.user_id=r.owner WHERE ${selected} ORDER BY item COLLATE NOCASE`, ...args)] : []),
   ]);
   const [months, divisions, models, cpcs, examiners] = lists.map(list => list.results.map(row => row.item));
   return { months, divisions, models, cpcs, ...(c.admin ? { examiners } : {}) };
@@ -91,7 +91,7 @@ export async function monthlyStats(c:Ctx) {
   required(model || !(versionsOnly || modelVersion || promptVersion), 'AI 모델을 먼저 선택해 주세요.');
   if (model) { filters.push('j.model=?'); args.push(model); }
   if (c.query.get('examiner')) {
-    filters.push('coalesce((SELECT login_id FROM portal_org_logins WHERE user_id=r.owner),r.owner)=?');
+    filters.push('coalesce((SELECT login_id FROM portal_report_logins WHERE user_id=r.owner),r.owner)=?');
     args.push(value(c.query.get('examiner')).normalize('NFKC').toLowerCase());
   }
   if (c.query.get('cpc')) {
@@ -141,7 +141,7 @@ export async function monthlyStats(c:Ctx) {
         coalesce(l.login_id,j.owner) AS examiner,j.evaluated,
         j.state,
         COUNT(a.id) AS documents,${counts}
-      FROM selected j LEFT JOIN portal_org_logins l ON l.user_id=j.owner
+      FROM selected j LEFT JOIN portal_report_logins l ON l.user_id=j.owner
       LEFT JOIN portal_citations a ON a.result_id=j.result_id LEFT JOIN portal_ratings t ON t.citation_id=a.id
       GROUP BY j.id ORDER BY j.created DESC,j.request_id,j.model`,...args,size+1,(page-1)*size);
     return { items: items.slice(0,size), page, hasMore: items.length>size };
@@ -215,7 +215,7 @@ export async function monthlyStats(c:Ctx) {
     ...(c.admin ? [
       c.sql(totals + `SELECT bureau,division,${progress} FROM totals GROUP BY bureau,division ORDER BY bureau,division`,...args),
       c.sql(totals + `SELECT t.bureau,t.division,coalesce(l.login_id,t.owner) AS examiner,${progress}
-        FROM totals t LEFT JOIN portal_org_logins l ON l.user_id=t.owner
+        FROM totals t LEFT JOIN portal_report_logins l ON l.user_id=t.owner
         GROUP BY t.bureau,t.division,t.owner ORDER BY t.bureau,t.division,examiner`,...args),
     ] : []),
   ]);

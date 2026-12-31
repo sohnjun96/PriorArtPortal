@@ -90,10 +90,31 @@ export const PASSWORD_SCHEMA = [
     BEGIN SELECT RAISE(ABORT,'portal_login_conflict'); END`,
 ];
 
+// Only accounts provisioned with a password own a sign-in name. Keep the
+// historical directory intact for reports, separate from the new namespace.
+export const ACCOUNT_LOGIN_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS portal_account_logins (
+    user_id TEXT PRIMARY KEY REFERENCES portal_passwords(user_id),
+    scope TEXT NOT NULL CHECK(scope IN ('sample','live')), login_id TEXT NOT NULL,
+    UNIQUE (scope,login_id)
+  )`,
+  `INSERT INTO portal_account_logins (user_id,scope,login_id)
+    SELECT l.user_id,l.scope,l.login_id FROM portal_org_logins l
+    JOIN portal_passwords p ON p.user_id=l.user_id
+    WHERE NOT EXISTS (SELECT 1 FROM portal_account_logins a WHERE a.user_id=l.user_id)`,
+  `CREATE VIEW IF NOT EXISTS portal_report_logins AS
+    SELECT user_id,login_id FROM portal_account_logins
+    UNION ALL
+    SELECT l.user_id,l.login_id FROM portal_org_logins l
+    WHERE NOT EXISTS (SELECT 1 FROM portal_account_logins a WHERE a.user_id=l.user_id)
+      AND NOT EXISTS (SELECT 1 FROM portal_account_logins a WHERE a.scope=l.scope AND a.login_id=l.login_id)`,
+];
+
 const ready = new WeakMap<D1Database, Promise<void>>();
 async function init(db: D1Database) {
   if (!ready.has(db)) {
-    ready.set(db, db.batch([...AUTH_SCHEMA, ...LOGIN_SCHEMA, ...ORG_LOGIN_SCHEMA, ...PASSWORD_SCHEMA].map(sql => db.prepare(sql))).then(() => undefined)
+    ready.set(db, db.batch([...AUTH_SCHEMA, ...LOGIN_SCHEMA, ...ORG_LOGIN_SCHEMA, ...PASSWORD_SCHEMA, ...ACCOUNT_LOGIN_SCHEMA]
+      .map(sql => db.prepare(sql))).then(() => undefined)
       .catch(error => { ready.delete(db); throw error; }));
   }
   await ready.get(db);
@@ -155,7 +176,9 @@ function sessionResponse(request: Request, bureau: string, token: string, data: 
 type UserRow = { id: string; login_id: string | null; bureau: string; division: string; is_admin: number; scopes: string | null; disabled_at: string | null };
 const users = `SELECT u.id,u.bureau,u.division,u.is_admin,u.disabled_at,u.created_at,l.login_id,
   (SELECT group_concat(g.bureau) FROM portal_grants g WHERE g.user_id=u.id) AS scopes FROM portal_users u
-  LEFT JOIN portal_org_logins l ON l.user_id=u.id`;
+  LEFT JOIN portal_account_logins l ON l.user_id=u.id`;
+// Sessions, PC keys and directory entries must refer to the same set of accounts.
+const account = "(l.user_id IS NOT NULL OR u.is_admin=1 OR u.id IN ('sample-examiner','sample-frontier'))";
 
 function actorOf(row: UserRow, frontierBureaus = row.scopes?.split(',') ?? []): Actor {
   return {
@@ -182,7 +205,7 @@ export async function authenticate(request: Request, db: D1Database, bureau: str
     // Never fall back to a browser session for a failed API key.
     const token = /^Bearer ((?:root_)?pk_[a-f0-9]{64})$/.exec(authorization)?.[1];
     if (!token || (sample(bureau) && token.startsWith('root_'))) throw unauthorized();
-    const row = await db.prepare(`SELECT u.*,k.id AS key_id FROM (${users}) u JOIN portal_api_keys k ON k.user_id=u.id
+    const row = await db.prepare(`SELECT u.*,k.id AS key_id FROM (${users} WHERE ${account}) u JOIN portal_api_keys k ON k.user_id=u.id
       WHERE k.token_hash=? AND k.bureau=? AND k.revoked_at IS NULL AND u.disabled_at IS NULL`)
       .bind(await fingerprint(db, token), bureau).first<UserRow & {key_id:string}>();
     if (!row) throw unauthorized();
@@ -207,7 +230,7 @@ async function browserSession(request: Request, db: D1Database, bureau: string):
   if (!token) return null;
   await init(db);
   const row = await db.prepare(users + ` JOIN portal_sessions s ON s.user_id=u.id
-    WHERE s.token_hash=? AND s.expires_at>? AND u.disabled_at IS NULL`)
+    WHERE s.token_hash=? AND s.expires_at>? AND u.disabled_at IS NULL AND ${account}`)
     .bind(await fingerprint(db, token), iso()).first<UserRow>();
   if (!row) return null;
   const actor = actorOf(row);
@@ -218,11 +241,9 @@ type LoginBody = Record<string, unknown>;
 type LoginRow = UserRow & { password_hash: string; must_change: number };
 
 async function passwordAccount(db: D1Database, bureau: string, loginId: string) {
-  const { results } = await db.prepare(`SELECT a.*,p.password_hash,p.must_change FROM (${users}
-    WHERE l.scope=? AND l.login_id=?) a LEFT JOIN portal_passwords p ON p.user_id=a.id LIMIT 2`)
-    .bind(loginScope(bureau), loginId).all<LoginRow>();
-  // Count disabled names as well: never guess which pre-migration user a name denotes.
-  const row = results.length === 1 ? results[0] : undefined;
+  const row = await db.prepare(`SELECT a.*,p.password_hash,p.must_change FROM (${users}
+    WHERE l.scope=? AND l.login_id=?) a JOIN portal_passwords p ON p.user_id=a.id`)
+    .bind(loginScope(bureau), loginId).first<LoginRow>();
   return row && !row.disabled_at && !row.is_admin && !row.id.startsWith('sample-') &&
     row.id !== ADMIN_ID && sample(row.bureau) === sample(bureau) ? row : undefined;
 }
@@ -280,7 +301,7 @@ async function login(request: Request, db: D1Database, bureau: string, body: Log
     db.prepare(`INSERT INTO portal_sessions (token_hash,user_id,expires_at)
       SELECT ?,u.id,? FROM portal_users u WHERE u.id=? AND u.disabled_at IS NULL AND u.is_admin=?
       AND (u.bureau=?)=? AND (? IS NULL OR EXISTS (
-        SELECT 1 FROM portal_passwords p JOIN portal_org_logins l ON l.user_id=p.user_id
+        SELECT 1 FROM portal_passwords p JOIN portal_account_logins l ON l.user_id=p.user_id
         WHERE p.user_id=u.id AND p.password_hash=? AND p.must_change=0 AND l.login_id=? AND l.scope=?))`)
       .bind(hash, iso(MAX_AGE * 1000), userId, Number(userId === ADMIN_ID || userId === 'sample-admin'),
         SAMPLE_BUREAU, Number(sample(bureau)), expectedHash ?? null, expectedHash ?? null, expectedLogin ?? null, loginScope(bureau)),
@@ -295,7 +316,7 @@ async function login(request: Request, db: D1Database, bureau: string, body: Log
 function changePasswordStatements(db: D1Database, row: LoginRow, nextHash: string) {
   return [
     db.prepare(`UPDATE portal_passwords SET password_hash=?,must_change=0 WHERE user_id=? AND password_hash=?
-      AND EXISTS (SELECT 1 FROM portal_org_logins l JOIN portal_users u ON u.id=l.user_id
+      AND EXISTS (SELECT 1 FROM portal_account_logins l JOIN portal_users u ON u.id=l.user_id
         WHERE u.id=? AND l.login_id=? AND u.disabled_at IS NULL)`)
       .bind(nextHash, row.id, row.password_hash, row.id, row.login_id),
     db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
@@ -369,7 +390,7 @@ async function apiKeys(db: D1Database, bureau: string, actor: Actor, path: strin
 const stale = () => conflict('계정 상태가 변경되었습니다. 목록을 새로고침해 주세요.');
 
 function accountError(error: unknown): never {
-  if (error instanceof Error && /portal_login_conflict|UNIQUE constraint failed: portal_org_logins/i.test(error.message))
+  if (error instanceof Error && /UNIQUE constraint failed: portal_account_logins/i.test(error.message))
     throw conflict('이미 등록된 아이디입니다. 중지된 계정을 포함해 포털 전체에서 다른 아이디를 사용하세요.');
   throw error;
 }
@@ -396,10 +417,10 @@ async function createAccount(db: D1Database, bureau: string, actor: Actor, body:
         SELECT ?,?,?,? FROM portal_users a WHERE a.id=? AND a.disabled_at IS NULL AND
         (a.is_admin=1 OR EXISTS (SELECT 1 FROM portal_grants WHERE user_id=a.id AND bureau=?))`)
         .bind(userId, org.bureau, org.division, now, actor.id, org.bureau),
-      db.prepare(`INSERT INTO portal_org_logins (scope,bureau,division,login_id,user_id)
-        SELECT ?,bureau,division,?,id FROM portal_users WHERE id=?`).bind(loginScope(bureau), loginId, userId),
       db.prepare(`INSERT INTO portal_passwords (user_id,password_hash,must_change)
         SELECT id,?,1 FROM portal_users WHERE id=?`).bind(passwordHash, userId),
+      db.prepare(`INSERT INTO portal_account_logins (user_id,scope,login_id)
+        SELECT id,?,? FROM portal_users WHERE id=?`).bind(loginScope(bureau), loginId, userId),
       db.prepare(`INSERT INTO portal_grants (user_id,bureau)
         SELECT u.id,b.value FROM portal_users u CROSS JOIN json_each(?) b WHERE u.id=?`).bind(JSON.stringify(grants), userId),
       db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
@@ -414,42 +435,16 @@ async function createAccount(db: D1Database, bureau: string, actor: Actor, body:
 }
 
 // Recheck the target and the manager's authority in the write batch.
-function accountTarget(bureau: string, actor: Actor, row: UserRow, requireLogin: boolean) {
-  let eligible = `SELECT u.id FROM portal_users u WHERE u.id=? AND u.bureau=? AND u.division=? AND u.disabled_at IS ? AND u.is_admin=0`;
-  const match = [row.id, row.bureau, row.division, row.disabled_at];
-  if (!row.login_id) {
-    eligible += ' AND NOT EXISTS (SELECT 1 FROM portal_org_logins WHERE user_id=u.id)';
-  } else if (requireLogin || actor.role !== 'admin') {
-    eligible += ` AND EXISTS (SELECT 1 FROM portal_org_logins l WHERE l.user_id=u.id
-      AND l.scope=? AND l.bureau=u.bureau AND l.division=u.division AND l.login_id=?)`;
-    match.push(loginScope(bureau), row.login_id);
-  }
+function accountTarget(bureau: string, actor: Actor, row: UserRow) {
+  let eligible = `SELECT u.id FROM portal_users u JOIN portal_account_logins l ON l.user_id=u.id
+    WHERE u.id=? AND u.bureau=? AND u.division=? AND u.disabled_at IS ? AND u.is_admin=0 AND l.scope=? AND l.login_id=?`;
+  const match = [row.id, row.bureau, row.division, row.disabled_at, loginScope(bureau), row.login_id];
   if (actor.role !== 'admin') {
     eligible += ` AND NOT EXISTS (SELECT 1 FROM portal_grants WHERE user_id=u.id)
       AND EXISTS (SELECT 1 FROM portal_grants WHERE user_id=? AND bureau=u.bureau)`;
     match.push(actor.id);
   }
   return { eligible, match };
-}
-
-// Bulk issuance may run from an old directory. It must never overwrite a
-// password, grant access to a duplicate ID, or revert another manager's edit.
-async function issueInitialPassword(db: D1Database, bureau: string, actor: Actor, row: UserRow, body: LoginBody) {
-  if (!row.login_id || body.loginId !== row.login_id || body.bureau !== row.bureau || body.division !== row.division)
-    throw stale();
-  const { eligible, match } = accountTarget(bureau, actor, row, true);
-  const [created] = await db.batch([
-    db.prepare(`INSERT INTO portal_passwords(user_id,password_hash,must_change)
-      SELECT id,?,1 FROM (${eligible}) WHERE NOT EXISTS (
-        SELECT 1 FROM portal_org_logins WHERE scope=? AND login_id=? AND user_id<>?)
-      ON CONFLICT(user_id) DO NOTHING`)
-      .bind(await hashPassword(body.password), ...match, loginScope(bureau), row.login_id, row.id),
-    db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
-      SELECT ?,?,'password.issue',?,?,? WHERE changes()=1`).bind(id(), actor.id, row.id, row.bureau, iso()),
-    db.prepare('DELETE FROM portal_sessions WHERE user_id=? AND changes()=1').bind(row.id),
-  ]);
-  if (!created.meta.changes) throw conflict('계정 상태가 바뀌었거나 아이디가 중복되어 발급하지 않았습니다. 목록을 확인하세요.');
-  return Response.json({ issued: true });
 }
 
 async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: UserRow,
@@ -468,7 +463,7 @@ async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: 
   }
   if (org) required(loginId, '로그인 아이디를 입력하세요.');
   const passwordHash = changes?.password === undefined ? undefined : await hashPassword(changes.password);
-  const target = accountTarget(bureau, actor, row, !!org);
+  const target = accountTarget(bureau, actor, row);
   if (org && actor.role !== 'admin' && org.bureau !== bureau) {
     target.eligible += ' AND EXISTS (SELECT 1 FROM portal_grants WHERE user_id=? AND bureau=?)';
     target.match.push(actor.id, org.bureau);
@@ -491,8 +486,7 @@ async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: 
   }
   if (passwordHash) {
     writes.push(
-      db.prepare(`INSERT INTO portal_passwords(user_id,password_hash,must_change)
-        SELECT id,?,1 FROM (${eligible}) WHERE 1 ON CONFLICT(user_id) DO UPDATE SET password_hash=excluded.password_hash,must_change=1`)
+      db.prepare(`UPDATE portal_passwords SET password_hash=?,must_change=1 WHERE user_id IN (${eligible})`)
         .bind(passwordHash, ...match),
       db.prepare(`DELETE FROM portal_sessions WHERE user_id IN (${eligible})`).bind(...match),
       db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
@@ -501,12 +495,10 @@ async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: 
   }
   if (org) {
     writes.push(
-      db.prepare(`UPDATE portal_users SET bureau=?,division=?,code_hash=NULL WHERE id IN (${eligible})`)
+      db.prepare(`UPDATE portal_users SET bureau=?,division=? WHERE id IN (${eligible})`)
         .bind(org.bureau, org.division, ...match),
-      db.prepare(`INSERT INTO portal_org_logins (scope,bureau,division,login_id,user_id)
-        SELECT ?,?,?,?,? WHERE changes()=1 ON CONFLICT(user_id) DO UPDATE SET
-        bureau=excluded.bureau,division=excluded.division,login_id=excluded.login_id`)
-        .bind(loginScope(bureau), org.bureau, org.division, loginId, row.id),
+      db.prepare('UPDATE portal_account_logins SET login_id=? WHERE user_id=? AND changes()=1')
+        .bind(loginId, row.id),
       db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
         SELECT ?,?,'user.profile',?,?,? WHERE changes()=1`).bind(id(), actor.id, row.id, org.bureau, iso()),
     );
@@ -522,16 +514,15 @@ async function updateAccount(db: D1Database, bureau: string, actor: Actor, row: 
 
 async function changeAccountStatus(db: D1Database, bureau: string, actor: Actor, row: UserRow, restore: boolean, disabledAt: unknown) {
   if (restore) {
-    if (!row.login_id) throw forbidden();
     required(typeof disabledAt === 'string' && disabledAt.length > 0, '계정 중지 일시를 확인해 주세요.');
     if (row.disabled_at !== disabledAt) throw stale();
   }
-  const { eligible, match } = accountTarget(bureau, actor, row, restore);
+  const { eligible, match } = accountTarget(bureau, actor, row);
   const [, , , changed] = await db.batch([
     db.prepare(`DELETE FROM portal_grants WHERE user_id IN (${eligible})`).bind(...match),
     db.prepare(`DELETE FROM portal_sessions WHERE user_id IN (${eligible})`).bind(...match),
     db.prepare(`UPDATE portal_api_keys SET revoked_at=? WHERE revoked_at IS NULL AND user_id IN (${eligible})`).bind(iso(), ...match),
-    db.prepare(`UPDATE portal_users SET disabled_at=?,code_hash=NULL WHERE id IN (${eligible})`).bind(restore ? null : iso(), ...match),
+    db.prepare(`UPDATE portal_users SET disabled_at=? WHERE id IN (${eligible})`).bind(restore ? null : iso(), ...match),
     db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
       SELECT ?,?,?,?,?,? WHERE changes()=1`).bind(id(), actor.id, restore ? 'user.restore' : 'user.disable', row.id, bureau, iso()),
   ]);
@@ -543,27 +534,26 @@ async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: s
   const admin = actor.role === 'admin';
   if (actor.via !== 'session' || !managedBureaus(actor).includes(bureau)) throw forbidden();
   // Apply the same visibility rule to the directory and individual account lookups.
-  const scope = admin ? (sample(bureau) ? 'u.bureau=?' : 'u.bureau<>?') : 'u.bureau=? AND u.is_admin=0';
+  const location = admin ? (sample(bureau) ? 'u.bureau=?' : 'u.bureau<>?') : 'u.bureau=? AND u.is_admin=0';
+  const scope = `${location} AND ${account}`;
   const home = admin ? SAMPLE_BUREAU : bureau;
   const method = request.method;
   if (path === '/admin/users' && method === 'GET') {
     const includeDisabled = new URL(request.url).searchParams.get('includeDisabled') === '1';
-    const rows = await db.prepare(`SELECT a.*,p.must_change,EXISTS (
-      SELECT 1 FROM portal_org_logins other WHERE other.scope=? AND other.login_id=a.login_id AND other.user_id<>a.id
-      ) AS duplicate FROM (${users} WHERE (u.disabled_at IS NULL OR ?=1) AND ${scope}) a
+    const rows = await db.prepare(`SELECT a.*,p.must_change FROM (
+      ${users} WHERE (u.disabled_at IS NULL OR ?=1) AND ${scope}) a
       LEFT JOIN portal_passwords p ON p.user_id=a.id ORDER BY a.created_at DESC,a.id`)
-      .bind(loginScope(bureau), Number(includeDisabled), home).all<UserRow & { must_change: number | null; duplicate: number }>();
+      .bind(Number(includeDisabled), home).all<UserRow & { must_change: number | null }>();
     return Response.json({ items: rows.results.map(row => {
       const user = actorOf(row);
       if (!admin) user.frontierBureaus = user.frontierBureaus.filter(name => name === bureau);
-      const passwordStatus = row.is_admin || user.id.startsWith('sample-') ? undefined :
-        row.duplicate ? 'duplicate' : row.must_change == null ? 'missing' : row.must_change ? 'temporary' : undefined;
+      const passwordStatus = row.must_change ? 'temporary' : undefined;
       return { ...user, passwordStatus, disabledAt: row.disabled_at ?? undefined };
     }) });
   }
   if (path === '/admin/users' && method === 'POST') return createAccount(db, bureau, actor, body);
 
-  const target = /^\/admin\/users\/([^/]+)(?:\/(frontier|restore|profile|initial-password))?$/.exec(path);
+  const target = /^\/admin\/users\/([^/]+)(?:\/(frontier|restore|profile))?$/.exec(path);
   if (!target) return null;
   const [, userId, action] = target;
   if (action === 'frontier' && !admin) throw forbidden();
@@ -571,9 +561,7 @@ async function manageUsers(db: D1Database, bureau: string, actor: Actor, path: s
   const user = await db.prepare(users + ` WHERE u.id=? AND ${scope}`).bind(userId, home).first<UserRow>();
   if (!user || (!restore && user.disabled_at)) throw notFound();
   if (user.is_admin || userId === ADMIN_ID || userId.startsWith('sample-') || userId === actor.id ||
-    (!admin && (user.scopes || !user.login_id))) throw forbidden();
-  if (action === 'initial-password' && method === 'POST')
-    return issueInitialPassword(db, bureau, actor, user, body);
+    (!admin && user.scopes)) throw forbidden();
   if (action === 'profile' && method === 'PUT')
     return updateAccount(db, bureau, actor, user, body, body.bureaus);
   if (restore || (!action && method === 'DELETE'))

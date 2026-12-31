@@ -58,7 +58,7 @@ async function choices(c:Ctx, scope:string, args:string[], month:string, divisio
   const owner = accountNameSql(c,'r.owner');
   const base = ' FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id' +
     (literature ? ' JOIN portal_citations a ON a.result_id=j.result_id' : '') +
-    ' LEFT JOIN portal_org_logins l ON l.user_id=r.owner WHERE ' + scope;
+    ' LEFT JOIN portal_report_logins l ON l.user_id=r.owner WHERE ' + scope;
   const byMonth = base + (month ? ' AND ' + requestMonth + '=?' : '');
   const monthArgs = month ? [...args, month] : args;
   const byDivision = byMonth + (division ? ' AND r.division=?' : '');
@@ -130,7 +130,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
       t.cited,t.score,count(*) OVER() AS total
       FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id JOIN portal_results s ON s.id=j.result_id
       JOIN portal_citations a ON a.result_id=s.id LEFT JOIN portal_ratings t ON t.citation_id=a.id
-      LEFT JOIN portal_org_logins l ON l.user_id=r.owner LEFT JOIN portal_org_logins u ON u.user_id=j.assignee
+      LEFT JOIN portal_report_logins l ON l.user_id=r.owner LEFT JOIN portal_report_logins u ON u.user_id=j.assignee
       WHERE ${filters.join(' AND ')} ORDER BY r.created DESC,r.id DESC,j.model,a.rank LIMIT ? OFFSET ?`, ...args,size,offset);
     const total = rows[0]?.total ?? 0;
     const items = rows.map(row => ({...row, demo:row.bureau === c.demoBureau}));
@@ -152,7 +152,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
       ${caseStatus} AS state,json_extract(mu.decision,'$.grade') AS manualGrade
     FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id
     ${manualJoin}
-    LEFT JOIN portal_evaluations e ON e.result_id=j.result_id LEFT JOIN portal_org_logins l ON l.user_id=r.owner
+    LEFT JOIN portal_evaluations e ON e.result_id=j.result_id LEFT JOIN portal_report_logins l ON l.user_id=r.owner
     WHERE ${filters.join(' AND ')} GROUP BY r.id ${having}
   ) SELECT *,count(*) OVER() AS total FROM cases
     WHERE (?='' OR state=? OR (?='in_progress' AND state='partial'))
@@ -162,7 +162,7 @@ export async function adminRecords(c:Ctx, literature:boolean) {
       ${versionSql.model} AS modelVersion,${versionSql.prompt} AS promptVersion,${author} AS author,
       e.result_id IS NOT NULL AS evaluated,s.delivered AS deliveredAt,${ratingTotals}
     FROM portal_jobs j JOIN portal_requests r ON r.id=j.request_id LEFT JOIN portal_results s ON s.id=j.result_id
-    LEFT JOIN portal_org_logins u ON u.user_id=j.assignee LEFT JOIN portal_evaluations e ON e.result_id=s.id
+    LEFT JOIN portal_report_logins u ON u.user_id=j.assignee LEFT JOIN portal_evaluations e ON e.result_id=s.id
     ${ratingJoins}
     WHERE j.request_id IN (SELECT value FROM json_each(?)) GROUP BY j.id ORDER BY j.rowid`,
     JSON.stringify(rows.map(row => row.requestId))) : [];

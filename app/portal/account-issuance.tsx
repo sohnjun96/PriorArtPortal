@@ -6,7 +6,6 @@ import { call, problem, usePortal } from './common';
 import type { Organization } from './types';
 
 type Entry = { loginId: string; bureau: string; division: string };
-type Existing = Entry & { id: string };
 export type IssuedPassword = Entry & ({ password: string; error?: never } | { error: string; password?: never });
 
 export function randomPassword() {
@@ -34,23 +33,21 @@ function parseRows(text: string, orgs: Organization[]) {
   return { rows, errors };
 }
 
-export function AccountBatch({ orgs, existing, close, onIssued }: {
-  existing?: Existing[];
+export function AccountBatch({ orgs, close, onIssued }: {
   orgs: Organization[]; close: () => void; onIssued: (rows: IssuedPassword[]) => void;
 }) {
   const { bureau, busy } = usePortal();
   const [text, setText] = useState('');
   const [done, setDone] = useState(0);
-  const { rows, errors } = existing ? { rows: existing, errors: [] } : parseRows(text, orgs);
+  const { rows, errors } = parseRows(text, orgs);
   async function create() {
     // Use the single-account endpoint for each row. A conflict must never reset
     // someone else's password or discard results for earlier successful rows.
     const results: IssuedPassword[] = [];
-    for (const [index, row] of rows.entries()) {
+    for (const row of rows) {
       const password = randomPassword();
       try {
-        const path = existing ? '/admin/users/' + encodeURIComponent(existing[index].id) + '/initial-password' : '/admin/users';
-        await call(bureau, path, 'POST', { ...row, password });
+        await call(bureau, '/admin/users', 'POST', { ...row, password });
         results.push({ ...row, password });
       } catch (error) {
         results.push({ ...row, error: problem(error) });
@@ -59,26 +56,22 @@ export function AccountBatch({ orgs, existing, close, onIssued }: {
     }
     onIssued(results);
   }
-  return <AdminDialog title={existing ? '기존 계정 임시 비밀번호 발급' : '심사관 계정 일괄 추가'} wide
-    changed={!!text.trim() || busy} close={close}
-    action={{ label: existing ? rows.length + '명에게 발급' : rows.length ? rows.length + '개 계정 만들기' : '계정 만들기',
+  return <AdminDialog title="심사관 계정 일괄 추가" wide changed={!!text.trim()} close={close}
+    action={{ label: rows.length ? rows.length + '개 계정 만들기' : '계정 만들기',
       disabled: !rows.length || errors.length > 0, submit: create }}>
-    {existing ? <p>현재 검색 결과 중 비밀번호가 없는 계정입니다. 발급할 명단을 확인하세요.</p> : <>
-      <p>엑셀에서 아이디, 심사국, 심사과 세 열을 순서대로 복사해 붙여넣으세요. 쉼표로 구분해도 됩니다.</p>
-      <label>계정 명단
-        <textarea rows={7} data-initial="" spellCheck={false} autoComplete="off" disabled={busy}
-          placeholder={['아이디,심사국,심사과', ['examiner01',orgs[0].bureau,orgs[0].divisions[0]].join(',')].join('\n')}
-          value={text} onChange={e => setText(e.target.value)} />
-      </label>
-    </>}
+    <p>엑셀에서 아이디, 심사국, 심사과 세 열을 순서대로 복사해 붙여넣으세요. 쉼표로 구분해도 됩니다.</p>
+    <label>계정 명단
+      <textarea rows={7} data-initial="" spellCheck={false} autoComplete="off" disabled={busy}
+        placeholder={['아이디,심사국,심사과', ['examiner01',orgs[0].bureau,orgs[0].divisions[0]].join(',')].join('\n')}
+        value={text} onChange={e => setText(e.target.value)} />
+    </label>
     <div role="status" className="pp-admin-identity">
-      <strong>{busy ? done + ' / ' + rows.length + '개 처리' : '발급 대상 ' + rows.length + '명'}</strong>
+      <strong>{busy ? done + ' / ' + rows.length + '개 처리' : '심사관 ' + rows.length + '명'}</strong>
       {errors.length ? <>
         {errors.slice(0, 4).map(message => <span key={message} className="pp-admin-warning">{message}</span>)}
         {errors.length > 4 && <small>그 외 {errors.length - 4}개 오류</small>}
-      </> : <small>{existing ? '이미 비밀번호가 발급된 계정은 건너뜁니다.' : '기존 아이디는 건너뜁니다.'} 계정마다 다른 임시 비밀번호를 발급합니다.</small>}
+      </> : <small>사용 중인 아이디는 건너뜁니다. 새 계정마다 다른 임시 비밀번호를 발급합니다.</small>}
     </div>
-    {existing?.map(row => <div key={row.id}><strong>{row.loginId}</strong> · {row.bureau} · {row.division}</div>)}
   </AdminDialog>;
 }
 

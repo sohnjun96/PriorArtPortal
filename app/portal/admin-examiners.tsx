@@ -7,8 +7,7 @@ import { call, Data, problem, timeText, useData, usePortal } from './common';
 import { roles } from './sign-in';
 import type { Actor, Organization } from './types';
 
-type Account = Actor & { disabledAt?: string; passwordStatus?: 'missing' | 'duplicate' | 'temporary' };
-const passwordStates = { missing: '비밀번호 미설정', duplicate: '아이디 중복', temporary: '첫 로그인 대기' };
+type Account = Actor & { disabledAt?: string; passwordStatus?: 'temporary' };
 const accountName = (user: Account) => user.loginId || user.id;
 const accountLabel = (user: Account) => accountName(user) + ' (' + user.bureau + ' · ' + user.division + ')';
 
@@ -28,7 +27,7 @@ function AccountDialog({ user, orgs, admin, close, onIssued }: AccountDialogProp
   const [name, setName] = useState(user.loginId ?? '');
   const { loginId, error } = parseLoginId(name);
   const renamed = !creating && loginId !== (user.loginId ?? '');
-  const nameError = name || user.loginId ? error || (!renamed && user.passwordStatus === 'duplicate' ? '다른 계정과 아이디가 겹칩니다. 새 아이디를 지정하세요.' : '') : '';
+  const nameError = name || user.loginId ? error : '';
   const [home, setHome] = useState(user.bureau);
   const [division, setDivision] = useState(user.division);
   const divisions = orgs.find(org => org.bureau === home)?.divisions ?? [];
@@ -86,7 +85,7 @@ function AccountDialog({ user, orgs, admin, close, onIssued }: AccountDialogProp
           aria-invalid={!!nameError} aria-describedby="pp-admin-name-hint" />
       </label>
       <small id="pp-admin-name-hint" className={nameError ? 'pp-admin-warning' : undefined} aria-live="polite">
-        {nameError || (creating || !user.loginId ? '한글·영문·숫자로 시작하는 2~32자입니다. 영문 대소문자는 구분하지 않습니다.' :
+        {nameError || (creating ? '한글·영문·숫자로 시작하는 2~32자입니다. 영문 대소문자는 구분하지 않습니다.' :
           renamed ? '다음 로그인에 사용할 아이디 · ' + loginId : '아이디를 바꿔도 기존 의뢰와 평가는 유지됩니다.')}
       </small>
       {orgs.length > 1 ? <label>심사국<select disabled={busy} value={home} onChange={e => {
@@ -104,10 +103,10 @@ function AccountDialog({ user, orgs, admin, close, onIssued }: AccountDialogProp
     </div>
     <div className="pp-admin-password">
       {!creating && <div className="pp-head">
-        <strong>{user.passwordStatus === 'missing' || !user.loginId ? '비밀번호 미설정' : '비밀번호'}</strong>
+        <strong>비밀번호</strong>
         <button type="button" className="pp-small" disabled={busy} onClick={() => {
           setReset(!reset); setPassword(''); setShow(false);
-        }}>{reset ? '설정 취소' : user.passwordStatus === 'missing' || !user.loginId ? '임시 비밀번호 설정' : '비밀번호 초기화'}</button>
+        }}>{reset ? '설정 취소' : '비밀번호 초기화'}</button>
       </div>}
       {reset && <>
         <div className="pp-head">
@@ -200,7 +199,6 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition, onIs
   const { busy } = usePortal();
   const admin = actor.role === 'admin';
   const [editing, edit] = useState<Account>();
-  const [issuing, setIssuing] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   // The refreshed directory remounts after saving. Keep the administrator on the edited row.
   useLayoutEffect(() => {
@@ -215,24 +213,12 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition, onIs
     (!filter.status || filter.status === (user.disabledAt ? 'disabled' : 'active') ||
       (!user.disabledAt && user.passwordStatus === filter.status)) &&
     [accountName(user), user.bureau, user.division].some(text => text.toLowerCase().includes(keyword)));
-  const locked = (user: Account) => user.id === actor.id || user.role === 'admin' || user.id.startsWith('sample-') ||
-    (user.disabledAt && !user.loginId) || (!admin && (user.role !== 'examiner' || !user.loginId));
-  const missing = filtered.flatMap(user =>
-    user.passwordStatus === 'missing' && user.loginId && !user.disabledAt && !locked(user)
-      ? [{ id: user.id, loginId: user.loginId, bureau: user.bureau, division: user.division }] : []);
   return <>
     <div className="pp-admin-count" aria-live="polite">{filtered.length === accounts.length ? '전체 계정 ' : '검색 결과 '}
       <b>{filtered.length}</b>{filtered.length !== accounts.length && ' / ' + accounts.length}개
       {' · 행을 선택하면 아이디와 소속을 수정하거나 비밀번호를 초기화할 수 있습니다.'}
       {accounts.some(user => user.id.startsWith('sample-')) && ' 기본 샘플 계정은 변경할 수 없습니다.'}
     </div>
-    {missing.length > 0 && <div className="pp-admin-create pp-head">
-      <strong>비밀번호 미설정 {missing.length}명</strong>
-      <button type="button" disabled={busy} aria-haspopup="dialog" onClick={() => setIssuing(true)}>
-        <AppIcon name="key" size={18} />임시 비밀번호 일괄 발급
-      </button>
-    </div>}
-    {issuing && <AccountBatch orgs={orgs} existing={missing} close={() => setIssuing(false)} onIssued={onIssued} />}
     {filtered.length > 0 ? <div ref={list} className="pp-admin-directory">
       <table aria-label="심사관 목록">
         <thead><tr>
@@ -240,7 +226,8 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition, onIs
           <th scope="col">권한</th><th scope="col">담당 심사국</th><th scope="col">상태</th>
         </tr></thead>
         <tbody>{filtered.map(user => {
-          const readOnly = locked(user);
+          const readOnly = user.id === actor.id || user.role === 'admin' || user.id.startsWith('sample-') ||
+            (!admin && user.role !== 'examiner');
           const editable = !readOnly && !busy;
           return <tr key={user.id} data-account={readOnly ? undefined : user.id}
             tabIndex={editable ? 0 : undefined} aria-haspopup={editable ? 'dialog' : undefined}
@@ -256,9 +243,7 @@ function Directory({ accounts, orgs, actor, filter, remember, takePosition, onIs
               if (!event.repeat) edit(user);
             } : undefined}>
             <th scope="row">{accountName(user)}
-              {!user.disabledAt && user.passwordStatus && <small className="pp-password-status" data-status={user.passwordStatus}>
-                {passwordStates[user.passwordStatus]}
-              </small>}
+              {!user.disabledAt && user.passwordStatus === 'temporary' && <small className="pp-password-status">첫 로그인 대기</small>}
             </th>
             <td>{user.bureau}</td>
             <td>{user.division}</td>
@@ -329,7 +314,7 @@ export function Examiners({ actor }: { actor: Actor }) {
       </select>
       <select aria-label="계정 상태" value={status} onChange={e => setStatus(e.target.value)}>
         <option value="">전체 상태</option><option value="active">활성</option><option value="disabled">중지</option>
-        {Object.entries(passwordStates).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+        <option value="temporary">첫 로그인 대기</option>
       </select>
     </div>
   );
