@@ -27,17 +27,18 @@ export function Overview({ stats }: { stats?: Stats }) {
 }
 
 const DistributionChart = lazy(() => import('./distribution-chart'));
+export const chartSections: Record<PerformanceSection, string> = { evaluation: '품질평가', usage: '통지서 활용률' };
 
-function PerformanceGrid({ section, group, rows, total, graph, header, renderRow }: {
+function PerformanceGrid({ section, group, rows, total, graph, renderRow }: {
   section: PerformanceSection; group: Breakdown; rows: PerformanceRow[]; total: PerformanceRow; graph: boolean;
-  header: ReactNode; renderRow: (row: PerformanceRow, section: PerformanceSection, key: string) => ReactNode;
+  renderRow: (row: PerformanceRow, group: Breakdown, key: string) => ReactNode;
 }) {
   const options = useMemo(() => performanceGridOptions(rows, group, section), [rows, group, section]);
   const grid = useTable(options);
   const quality = section === 'evaluation';
-  const label = breakdownLabels[group];
-  const title = quality ? '품질 평가' : '활용률';
-  const caption = label + '별 ' + (graph ? title + ' 그래프' : quality ? title : '통지서 활용 현황');
+  const label = breakdownLabels[group] + '별';
+  const title = label + ' ' + chartSections[section];
+  const caption = title + (graph ? ' 그래프' : '');
   const sorted = grid.getAllLeafColumns().find(column => column.getIsSorted());
   const canSort = rows.length > 1;
 
@@ -54,7 +55,12 @@ function PerformanceGrid({ section, group, rows, total, graph, header, renderRow
 
   return <section className={'pp-stat-panel pp-performance-chart ' + (quality ? 'pp-quality-overview' : 'pp-notice-overview')}>
     <header>
-      {header}
+      <h2>{label}</h2>
+      {graph && <div className="pp-dist-legend">
+        {quality
+          ? scoreBands.map(({ key, label, range }) => <span key={key} data-segment={key}>{label} ({range})</span>)
+          : outcomes.map(key => <span key={key} data-segment={key}>{noticeLabels[key]}</span>)}
+      </div>}
       {canSort && <div className="pp-performance-sort" data-graph={graph}>
         <select aria-label={title + ' 정렬 기준'} value={sorted?.id ?? ''} onChange={event => {
           const id = event.target.value;
@@ -88,8 +94,8 @@ function PerformanceGrid({ section, group, rows, total, graph, header, renderRow
           {graph ? <>{heading('name')}<th scope="col">활용률</th></>
             : options.columns.map(column => heading(column.id))}
         </tr></thead>}
-        <tbody>{grid.getRowModel().rows.map(row => renderRow(row.original, section, row.id))}</tbody>
-        {canSort && <tfoot>{renderRow(total, section, 'total')}</tfoot>}
+        <tbody>{grid.getRowModel().rows.map(row => renderRow(row.original, group, row.id))}</tbody>
+        {canSort && <tfoot>{renderRow(total, group, 'total')}</tfoot>}
       </table>
     </div>
   </section>;
@@ -108,7 +114,7 @@ function Rating({ row, metric, busy, open }: QualitySelection & {
   </td>;
 }
 
-export type ChartView = { group: Breakdown; graph: boolean };
+export type ChartView = { section: PerformanceSection; graph: boolean };
 export type ChartControls = {
   view: ChartView; changeView: (next: ChartView) => void; openBureau: (bureau: string) => void;
 };
@@ -118,9 +124,8 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
 }) {
   const [selection, setSelection] = useState<UsageSelection | QualitySelection>();
   const { view, changeView, openBureau } = controls;
-  const groups = breakdowns(s);
-  const group = groups.includes(view.group) ? view.group : 'model';
-  const { rows, total } = useMemo(() => performanceRows(s, all, group), [s, all, group]);
+  const panels = useMemo(() => breakdowns(s).map(group => ({ group, ...performanceRows(s, all, group) })), [s, all]);
+  const total = panels[0].total;
 
   function action(row: PerformanceRow, reason: NoticeReason, denominator?: number) {
     const n = noticeCount(row.notice, reason);
@@ -183,7 +188,8 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
     </>;
   }
 
-  function row(r: PerformanceRow, section: PerformanceSection, key: string) {
+  function row(r: PerformanceRow, group: Breakdown, key: string) {
+    const { section } = view;
     const { bureau, name } = r;
     const drill = group === 'bureau' && bureau ? () => openBureau(bureau) : undefined;
     return <tr key={key} className={drill ? 'pp-stat-bureau' : undefined}
@@ -199,35 +205,26 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
   }
 
   return <>
-    <div className="pp-stat-panel pp-chart-controls" role="group" aria-label="품질 평가와 활용률 보기 설정">
+    <div className="pp-stat-panel pp-chart-controls" role="group" aria-label="운영 현황 보기 설정">
       <div className="pp-chart-group">
-        <strong>비교 기준</strong>
-        <div className="pp-stat-switch" role="group" aria-label="평가와 활용률 비교 기준">
-          {groups.map(key =>
-            <button type="button" key={key} aria-pressed={group === key} onClick={() => changeView({ ...view, group: key })}>
-              {breakdownLabels[key]}별
+        <strong>조회 지표</strong>
+        <div className="pp-stat-switch" role="group" aria-label="조회 지표">
+          {(Object.keys(chartSections) as PerformanceSection[]).map(section =>
+            <button type="button" key={section} aria-pressed={view.section === section} onClick={() => changeView({ ...view, section })}>
+              {chartSections[section]}
             </button>)}
         </div>
       </div>
+      <span className="pp-chart-total">
+        {view.section === 'evaluation' ? <>평가 문헌 {count(total.ratings)}</> : <>판정 {metric(total, 'classified')}</>}
+      </span>
       <button type="button" role="switch" aria-checked={view.graph} className="pp-stat-graph-toggle"
-        aria-label="품질 평가와 활용률 그래프 보기" onClick={() => changeView({ ...view, graph: !view.graph })}>
+        onClick={() => changeView({ ...view, graph: !view.graph })}>
         그래프 보기<span aria-hidden="true" />
       </button>
     </div>
-    <PerformanceGrid key={group + '-evaluation'} section="evaluation" rows={rows} total={total}
-      group={group} graph={view.graph} renderRow={row} header={<>
-        <h2>품질 평가 <small>평가 문헌 {count(total.ratings)}</small></h2>
-        {view.graph && <div className="pp-dist-legend">
-          {scoreBands.map(({ key, label, range }) => <span key={key} data-segment={key}>{label} ({range})</span>)}
-        </div>}
-      </>} />
-    <PerformanceGrid key={group + '-usage'} section="usage" rows={rows} total={total}
-      group={group} graph={view.graph} renderRow={row} header={<>
-        <h2>활용률 <small>판정 {metric(total, 'classified')}</small></h2>
-        {view.graph && <div className="pp-dist-legend">
-          {outcomes.map(key => <span key={key} data-segment={key}>{noticeLabels[key]}</span>)}
-        </div>}
-      </>} />
+    {panels.map(panel => <PerformanceGrid key={view.section + '-' + panel.group} {...panel}
+      section={view.section} graph={view.graph} renderRow={row} />)}
     {selection && ('metric' in selection
       ? <QualityDialog {...selection} filter={filter} close={() => setSelection(undefined)} />
       : <UsageDialog {...selection} filter={filter} close={() => setSelection(undefined)} />)}

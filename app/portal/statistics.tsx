@@ -12,7 +12,7 @@ import type { Actor } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
 import { UsageDialog, type OpenUsage, type UsageSelection } from './usage-dialog';
-import { Charts, Overview, StatValue, type ChartView } from './statistics-charts';
+import { chartSections, Charts, Overview, StatValue, type ChartView } from './statistics-charts';
 
 type OpenModels = (group: ModelGroup) => void;
 
@@ -196,7 +196,7 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
       returnButton.current?.scrollIntoView({ block: 'start' });
     }
   }, [group]);
-  const [chart, setChart] = useState<ChartView>({ group: 'model', graph: false });
+  const [chart, setChart] = useState<ChartView>({ section: 'evaluation', graph: false });
   const [drill, setDrill] = useState<{ bureau: string; parent: Filters }>();
   const drillBureau = admin && group?.kind === 'division' ? group.bureau : drill?.bureau;
   const top = useRef<HTMLDivElement>(null);
@@ -218,7 +218,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
   function openBureau(name: string) {
     setDrill({ bureau: name, parent: filters });
     setView('division');
-    setChart({ ...chart, group: 'division' });
     top.current?.scrollIntoView({ block: 'start' });
   }
   function backToBureaus() {
@@ -226,7 +225,6 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
     if (typeof view !== 'string') setView(view.group.kind);
     setFilters(drill.parent);
     setDrill(undefined);
-    setChart({ ...chart, group: 'bureau' });
   }
   function reset() {
     backToBureaus();
@@ -254,7 +252,7 @@ export function Statistics({ actor, detailed }: { actor: Actor; detailed: boolea
         </button>
       </div>
     </Heading>
-    <strong className="pp-stat-print">{scope}{detailed && ' · ' + sections[active]}</strong>
+    <strong className="pp-stat-print">{scope} · {detailed ? sections[active] : chartSections[chart.section]}</strong>
     {drill && <div className="pp-stat-drill">
       <button type="button" className="pp-small" disabled={busy} onClick={backToBureaus} aria-label="심사국별 통계로 돌아가기">
         <AppIcon name="arrow-left" size={17} />심사국별 통계

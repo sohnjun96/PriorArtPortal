@@ -163,9 +163,10 @@
 .pp .pp-intake-bureaus li:is(:hover,:focus-within) { background: var(--limit-bg); }
 .pp .pp-stat-overview .pp-status { padding: 3px 8px; font-size: 13px; }
 .pp .pp-chart-controls, .pp .pp-chart-group { display: flex; align-items: center; gap: 14px; }
-.pp .pp-chart-controls { justify-content: space-between; padding: 7px var(--stat-pad); font-size: 15px; }
+.pp .pp-chart-controls { flex-wrap: wrap; padding: 7px var(--stat-pad); font-size: 15px; }
 .pp .pp-chart-group strong { color: var(--stat-text); font-weight: 600; }
-.pp .pp-chart-controls .pp-stat-switch button { min-width: 98px; font-size: 15px; }
+.pp .pp-chart-total { margin-right: auto; color: var(--stat-text); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.pp .pp-chart-controls .pp-stat-switch button { min-width: 110px; font-size: 15px; white-space: nowrap; }
 .pp .pp-chart-controls .pp-stat-switch button[aria-pressed=true]:enabled { background: var(--stat-blue); color: white; }
 .pp .pp-performance-scroll { max-height: 530px; overflow: auto; scroll-padding: 84px 0 64px; }
 .pp .pp-performance-scroll:focus-visible { outline-offset: -3px; }
@@ -210,12 +211,12 @@
 .pp .pp-stat-value :is(strong,small) { white-space: nowrap; }
 .pp .pp-score-band .pp-stat-value { justify-content: center; }
 .pp :is(.pp-notice-overview,.pp-stat-grid) .pp-stat-value { justify-content: flex-end; }
-.pp :is(.pp-performance-chart,.pp-stat-grid) .pp-usage-link {
+.pp :is(.pp-performance-chart,.pp-stat-grid,.pp-chart-total) .pp-usage-link {
   display: inline-block; min-height: 36px; min-width: 32px; margin-block: -6px; padding: 0; border: 0;
   background: transparent; text-align: inherit; color: var(--stat-blue); font-weight: 600;
   text-decoration: underline; text-decoration-color: #acc5f9; text-underline-offset: 3px;
 }
-.pp :is(.pp-performance-chart,.pp-stat-grid) .pp-usage-link:is(:hover,:focus-visible):enabled {
+.pp :is(.pp-performance-chart,.pp-stat-grid,.pp-chart-total) .pp-usage-link:is(:hover,:focus-visible):enabled {
   background: var(--pp-light); text-decoration-color: currentColor;
 }
 .pp .pp-stat-panel:not(.pp-notice-overview) :is(.pp-stat-bureau,.pp-stat-group[data-drill-row=true]):has(button:enabled) { cursor: pointer; }
@@ -601,8 +602,10 @@
   .pp .pp-intake-bureaus .pp-row { justify-content: space-between; }
   .pp .pp-intake-bureaus .pp-intake-actions { grid-area: auto / 1 / auto / -1; }
   .pp .pp-chart-group strong { display: none; }
-  .pp .pp-chart-controls { padding: 6px 10px; gap: 6px; }
-  .pp .pp-chart-controls .pp-stat-switch button { min-width: 74px; font-size: 14px; }
+  .pp .pp-chart-controls { padding: 8px 10px 2px; gap: 2px 6px; }
+  .pp .pp-chart-controls :is(.pp-chart-group,.pp-stat-switch) { width: 100%; }
+  .pp .pp-chart-controls .pp-stat-switch button { flex: 1; min-width: 0; font-size: 14px; }
+  .pp .pp-chart-total { padding-left: 4px; }
   .pp .pp-performance-chart .pp-dist-legend { order: 1; width: 100%; }
 }
 @container (max-width: 1100px) {
@@ -686,7 +689,6 @@
   .pp .pp-performance-chart td:not(.pp-stat-stack,.pp-stat-rating) .pp-stat-value { flex-direction: column; }
   .pp .pp-performance-chart td .pp-usage-link:has(.pp-stat-value) { margin-block: 0; }
   .pp .pp-chart-controls { padding-inline: 6px; }
-  .pp .pp-chart-controls .pp-stat-switch button { min-width: 68px; }
   .pp .pp-chart-controls .pp-stat-graph-toggle { padding-inline: 0; }
   .pp .pp-stat-actions .pp-primary svg, .pp .pp-stat-filter-button svg { display: none; }
   .pp .pp-stat-toolbar .pp-stat-period label > span:first-child,
