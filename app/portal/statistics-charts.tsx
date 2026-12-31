@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { NoticeReason } from '@/app/lib/portal/notice-stats';
-import { breakdownLabels, breakdowns, classified, countText as count, noticeCount, noticeLabels, percent, performanceRows, rateText, scoreBands, type ScoreBand, type Breakdown, type PerformanceRow, type Stats } from './statistics-report';
+import { breakdownLabels, breakdowns, classified, countText as count, noticeCount, noticeLabels, percent, performanceRowKey, performanceRows, rateText, scoreBands, type ScoreBand, type Breakdown, type PerformanceRow, type Stats } from './statistics-report';
 import { UsageDialog, type UsageSelection } from './usage-dialog';
 import { QualityDialog, qualityMetric, type QualitySelection } from './quality-dialog';
 
@@ -162,7 +162,7 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
   function row(r: PerformanceRow, section: 'evaluation' | 'usage') {
     const { bureau, name } = r;
     const drill = group === 'bureau' && bureau ? () => openBureau(bureau) : undefined;
-    return <tr key={name} className={drill ? 'pp-stat-bureau' : undefined}
+    return <tr key={performanceRowKey(group, r)} className={drill ? 'pp-stat-bureau' : undefined}
       onClick={section === 'evaluation' && !busy ? drill : undefined}>
       <th scope="row">{drill ? <button type="button" disabled={busy} aria-label={name + ' 심사과별 통계 보기'}
         onClick={section === 'usage' ? drill : undefined}>

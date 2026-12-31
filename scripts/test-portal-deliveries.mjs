@@ -66,6 +66,21 @@ function sortRows(rows, { index, direction }) {
   console.log('Passed ten-page groups, current page, last partial group and report page counts.');
 }
 
+// Switching the overview must replace all rows even when visible labels collide.
+{
+  const key = report.performanceRowKey;
+  const ids = [
+    key('model', { model: 'chatgpt', name: 'ChatGPT' }),
+    key('model', { model: 'ChatGPT', name: 'ChatGPT' }),
+    key('bureau', { bureau: 'ChatGPT', name: 'ChatGPT' }),
+    ...['A', 'B'].map(bureau => key('division', {
+      bureau, name: '샘플심사과', modelGroup: { kind: 'division', bureau, division: '샘플심사과' },
+    })),
+  ];
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(key('model', { model: 'chatgpt', name: 'chatgpt' }), ids[0]);
+}
+
 // Check the dashboard with tied, missing and zero values as well as different sample sizes.
 {
   const rows = [['V2','—'],['V10','9.8%'],['V1','90.0%'],['V3','10.2%'],['V4','0.0%']];

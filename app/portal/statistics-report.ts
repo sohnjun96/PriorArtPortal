@@ -116,6 +116,11 @@ export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') 
 export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 서브클래스' };
 export type Breakdown = keyof typeof breakdownLabels;
 
+// Distinct model IDs can share a display name (e.g. chatgpt and ChatGPT).
+export function performanceRowKey(group: Breakdown, row: PerformanceRow) {
+  return JSON.stringify([group, row.model ?? row.modelGroup ?? row.bureau]);
+}
+
 // Drill down with the original identifiers, not the labels shown in the report.
 export function performanceScope(row: PerformanceRow, filter: string) {
   const params = new URLSearchParams(filter);
