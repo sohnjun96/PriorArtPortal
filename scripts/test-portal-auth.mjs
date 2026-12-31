@@ -127,8 +127,18 @@ try {
   for (const loginId of ['a', 'a'.repeat(33), '.abc', 'a b', 'a/b', 'a@b.com', 'ADMIN', 'ＳＡＭＰＬＥ-foo']) {
     await assert.rejects(() => create({ loginId }), bad(400));
   }
-  for (const fields of [{bureau: undefined}, {division: undefined}, {bureau:'가상국'}, {division:'미지정'}, {password:'short'}])
+  for (const fields of [{bureau: undefined}, {division: undefined}, {bureau:'가상국'}, {division:'미지정'}])
     await assert.rejects(() => create({ loginId: normalized.loginId, ...fields }), bad(400));
+  for (const valid of ['1', '가', 'a', '!', '🙂', 'short', ' a ', '!@#$%^&*()-_+=', '가'.repeat(128)])
+    assert.equal(accounts.passwordError(valid), '');
+  const blocked = ['"', "'", '`', ';', '<', '>', '\\', '\t', '\r', '\n', '\0'];
+  for (const invalidPassword of [null, 1, '', '   ', 'a'.repeat(129), ...blocked.map(char => 'qa' + char)]) {
+    const message = accounts.passwordError(invalidPassword);
+    assert.ok(message);
+    await assert.rejects(() => create({ loginId: normalized.loginId, password: invalidPassword }),
+      error => bad(400)(error) && error.message === message);
+  }
+  const characterError = error => bad(400)(error) && error.message === accounts.passwordError('<');
   await assert.rejects(() => create({ loginId: 'bad', bureau: '가상국' }, frontier), bad(403));
   await assert.rejects(() => create({ loginId: 'bad', bureaus: [scope] }, frontier), bad(403));
   await assert.rejects(() => create({ loginId: 'bad', bureaus: ['가상국'] }), bad(400));
@@ -143,7 +153,7 @@ try {
   assert.equal(firstVisit.headers.has('set-cookie'), false);
   assert.deepEqual(await firstVisit.json(), { mustChangePassword: true });
   await assert.rejects(() => signInResponse({ ...initialLogin, newPassword: temporary }), bad(400));
-  await assert.rejects(() => signInResponse({ ...initialLogin, newPassword: 'short' }), bad(400));
+  await assert.rejects(() => signInResponse({ ...initialLogin, newPassword: 'no<' }), characterError);
   const firstSession = await login({ ...initialLogin, newPassword: password });
   await assert.rejects(() => login(initialLogin), bad(401));
   const user = await api(firstSession, 'GET', '/me');
@@ -441,19 +451,22 @@ try {
 
   // A stale edit must not silently reverse a transfer or reset the renamed account.
   const reset = { ...profile, currentLoginId: next.loginId, currentBureau: scope,
-    currentDivision: profile.division, password: crypto.randomUUID() };
+    currentDivision: profile.division, password: '7' };
   await assert.rejects(() => api(frontier, 'PUT', secondProfile, { ...reset, currentDivision: alternate.division }), bad(409));
   await assert.rejects(() => api(frontier, 'PUT', secondProfile, { ...reset, currentLoginId: secondUser.loginId }), bad(409));
 
   const beforeChange = { loginId: next.loginId, password };
   const otherDevice = await login(beforeChange);
-  const changedPassword = crypto.randomUUID();
+  const changedPassword = '가';
+  await assert.rejects(() => api(previous, 'PUT', '/me/password', { password, newPassword: 'new;' }), characterError);
   await assert.rejects(() => api(previous, 'PUT', '/me/password', { password: 'wrong', newPassword: changedPassword }), bad(400));
   assert.deepEqual(await api(previous, 'PUT', '/me/password', { password, newPassword: changedPassword }), { loggedOut: true });
   for (const session of [previous, otherDevice]) assert.equal(await api(session, 'GET', '/me'), null);
   await assert.rejects(() => login(beforeChange), bad(401));
   const afterChange = { ...beforeChange, password: changedPassword };
   const beforeReset = await login(afterChange);
+  await assert.rejects(() => api(frontier, 'PUT', secondProfile, { ...reset, password: 'no"' }), characterError);
+  assert.equal((await api(beforeReset, 'GET', '/me')).id, next.id);
   await api(frontier, 'PUT', secondProfile, reset);
   assert.equal(await api(beforeReset, 'GET', '/me'), null);
   await assert.rejects(() => login(afterChange), bad(401));
@@ -476,6 +489,14 @@ try {
   assert.equal((await api(asFrontier, 'GET', '/me')).id, assignedFrontier.id);
   const listed = JSON.stringify(await api(admin, 'GET', allUsers));
   assert(!listed.includes('password_hash') && !listed.includes(temporary) && !listed.includes(password));
+  const oneCharacter = { loginId: '한글자', password: '1' };
+  const shortAccount = await create(oneCharacter, frontier);
+  assert.deepEqual(await (await signInResponse(oneCharacter)).json(), { mustChangePassword: true });
+  const shortSession = await login({ ...oneCharacter, newPassword: '!' });
+  assert.equal((await api(shortSession, 'GET', '/me')).id, shortAccount.id);
+  await api(shortSession, 'POST', '/auth/logout');
+  const signedIn = await login({ ...oneCharacter, password: '!' });
+  assert.equal((await api(signedIn, 'GET', '/me')).id, shortAccount.id);
   const absent = { loginId: '비등록', password };
   for (let failed = 0; failed < 10; failed++) await assert.rejects(() => signInResponse(absent), bad(401));
   await assert.rejects(() => signInResponse(absent), bad(429));

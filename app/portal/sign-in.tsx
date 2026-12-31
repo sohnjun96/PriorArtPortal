@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { SAMPLE_BUREAU } from '@/app/lib/bureaus';
-import { passwordError, passwordHint } from '@/app/lib/portal/accounts';
+import { passwordError } from '@/app/lib/portal/accounts';
 import { call, usePortal } from './common';
 import type { Actor } from './types';
 
@@ -54,7 +54,15 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
         }}>로그인으로 돌아가기</button>}
       </div>
       {sample && !initial && <p className="pp-sample"><AppIcon name="info-circle" size={18} />실제 업무 자료와 개인정보를 입력하지 마세요.</p>}
-      <form key={initial ? 'change' : 'login'} className="fieldset" onChange={clearError}
+      <form key={initial ? 'change' : 'login'} className="fieldset" onChange={event => {
+        clearError();
+        if (initial) {
+          const fields = new FormData(event.currentTarget);
+          const password = fields.get('newPassword');
+          const confirm = fields.get('confirmPassword');
+          setError((password && passwordError(password)) || (confirm && passwordError(confirm)) || '');
+        }
+      }}
         onSubmit={event => { event.preventDefault(); submit(event.currentTarget); }}>
         {initial ? <>
           <input type="hidden" name="loginId" autoComplete="username" value={initial.loginId} />
@@ -68,22 +76,21 @@ export default function SignIn({ onAuthenticated, clearNotice }: { onAuthenticat
           <div className="form-tit"><label htmlFor="pp-login-password">{initial ? '새 비밀번호' : '비밀번호'}</label></div>
           <div className="form-conts btn-ico-wrap">
             <input id="pp-login-password" className="krds-input large" name={initial ? 'newPassword' : 'password'}
-              type={show ? 'text' : 'password'} required disabled={busy} maxLength={initial ? 128 : 256}
+              type={show ? 'text' : 'password'} required disabled={busy} maxLength={initial ? undefined : 256}
               spellCheck={false} autoCapitalize="none" autoComplete={initial ? 'new-password' : 'current-password'}
-              aria-describedby={initial ? 'pp-password-hint' : undefined} />
+              aria-describedby={error ? 'pp-login-error' : undefined} />
             <button type="button" className="krds-btn medium icon pp-reveal" aria-label={show ? '비밀번호 숨기기' : '비밀번호 보기'}
               disabled={busy} onClick={() => setShow(!show)}>
               <AppIcon name={show ? 'eye-off' : 'eye'} size={23} />
             </button>
           </div>
-          {initial && <small id="pp-password-hint">{passwordHint}</small>}
         </div>
         {initial && <div className="form-group">
           <div className="form-tit"><label htmlFor="pp-confirm-password">새 비밀번호 확인</label></div>
           <input id="pp-confirm-password" type="password" className="krds-input large" required name="confirmPassword"
-            autoComplete="new-password" maxLength={128} disabled={busy} />
+            autoComplete="new-password" disabled={busy} aria-describedby={error ? 'pp-login-error' : undefined} />
         </div>}
-        {error && <div className="pp-hint pp-alert" role="alert">{error}</div>}
+        {error && <div id="pp-login-error" className="pp-hint pp-alert" role="alert">{error}</div>}
         <button type="submit" disabled={busy} className="krds-btn large primary">
           {initial ? '변경 후 로그인' : '로그인'}<AppIcon name="arrow-right" size={22} />
         </button>

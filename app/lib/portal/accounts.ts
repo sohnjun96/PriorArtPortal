@@ -8,10 +8,13 @@ export function parseLoginId(text: string) {
   return { loginId, reserved, error };
 }
 
-export const passwordHint = '비밀번호는 15~128자로 입력하세요. 공백도 사용할 수 있습니다.';
+// Apply only when setting a password. A previously issued password must still work.
 export function passwordError(password: unknown) {
-  return typeof password === 'string' && password.trim() && !/[\r\n\0]/.test(password) &&
-    Array.from(password).length >= 15 && password.length <= 128 ? '' : passwordHint;
+  if (typeof password !== 'string' || !password) return '비밀번호를 입력하세요.';
+  if (password.length > 128) return '비밀번호가 너무 깁니다. 128자 이내로 입력하세요.';
+  if (/['"`<>;\\\p{Cc}]/u.test(password)) return '비밀번호에 사용할 수 없는 문자가 포함되어 있습니다. 다른 문자를 입력해 주세요.';
+  if (!password.trim()) return '공백만으로는 비밀번호를 설정할 수 없습니다.';
+  return '';
 }
 
 type Member = { bureau: string; division: string; role: string; disabledAt?: string };

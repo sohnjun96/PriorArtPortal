@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { passwordError, passwordHint } from '@/app/lib/portal/accounts';
+import { passwordError } from '@/app/lib/portal/accounts';
 import { AdminDialog } from './admin-dialog';
 import { BureauPicker, call, Data, Heading, timeText, usePortal } from './common';
 import { ApiGuide, downloadPcKit } from './api-guide';
@@ -80,20 +80,23 @@ function PasswordDialog({ loginId, close }: { loginId: string; close: (saved: bo
   const [password, setPassword] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
-  const mismatch = confirm && next !== confirm;
+  const issue = next && passwordError(next);
+  const confirmationIssue = !issue && confirm && (passwordError(confirm) || (next !== confirm ? '새 비밀번호가 서로 다릅니다.' : ''));
   return <AdminDialog title="비밀번호 변경" changed={!!(password || next || confirm)} close={close} action={{
     label: '비밀번호 변경', success: '비밀번호를 변경했습니다. 새 비밀번호로 로그인하세요.',
-    disabled: !password || !next || !confirm || !!mismatch || !!passwordError(next),
+    disabled: !password || !next || !confirm || !!issue || !!confirmationIssue,
     submit: () => call(bureau, '/me/password', 'PUT', { password, newPassword: next }),
   }}>
     <input type="hidden" name="loginId" value={loginId} autoComplete="username" />
     <label>현재 비밀번호<input type="password" autoComplete="current-password" data-initial=""
       required disabled={busy} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} /></label>
     <label>새 비밀번호<input type="password" autoComplete="new-password" required disabled={busy}
-      maxLength={128} value={next} onChange={e => setNext(e.target.value)} /><small>{passwordHint}</small></label>
+      value={next} onChange={e => setNext(e.target.value)} aria-invalid={!!issue} aria-describedby={issue ? 'pp-next-error' : undefined} /></label>
+    {issue && <small id="pp-next-error" className="pp-admin-warning" role="alert">{issue}</small>}
     <label>새 비밀번호 확인<input type="password" autoComplete="new-password" required disabled={busy}
-      maxLength={128} value={confirm} onChange={e => setConfirm(e.target.value)} />
-      {mismatch && <small className="pp-admin-warning">새 비밀번호가 서로 다릅니다.</small>}</label>
+      value={confirm} onChange={e => setConfirm(e.target.value)} aria-invalid={!!confirmationIssue}
+      aria-describedby={confirmationIssue ? 'pp-confirm-error' : undefined} /></label>
+    {confirmationIssue && <small id="pp-confirm-error" className="pp-admin-warning" role="alert">{confirmationIssue}</small>}
     <p>변경하면 모든 기기에서 로그아웃됩니다.</p>
   </AdminDialog>;
 }

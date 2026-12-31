@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
-import { parseLoginId, participation, passwordError, passwordHint } from '@/app/lib/portal/accounts';
+import { parseLoginId, participation, passwordError } from '@/app/lib/portal/accounts';
 import { AdminDialog } from './admin-dialog';
 import { AccountBatch, IssuedPasswords, randomPassword, type IssuedPassword } from './account-issuance';
 import { call, Data, problem, timeText, useData, usePortal } from './common';
@@ -23,6 +23,7 @@ function AccountDialog({ user, orgs, admin, close, onIssued }: AccountDialogProp
   const account = accountLabel(user);
   const [reset, setReset] = useState(creating);
   const [password, setPassword] = useState('');
+  const issue = password && passwordError(password);
   const [show, setShow] = useState(false);
   const [name, setName] = useState(user.loginId ?? '');
   const { loginId, error } = parseLoginId(name);
@@ -69,7 +70,7 @@ function AccountDialog({ user, orgs, admin, close, onIssued }: AccountDialogProp
     action={{
       label: creating ? '계정 만들기' : '변경 저장',
       disabled: !changed || !loginId || !!nameError || !divisions.includes(division) || (frontier && !grants.length) ||
-        (reset && !!passwordError(password)),
+        (reset && (!password || !!issue)),
       submit: save, success: creating ? undefined : loginId + ' 계정 정보를 저장했습니다.',
       confirm: !creating && review.length ? [account, ...review, '변경 내용을 저장할까요?'].join('\n') : undefined,
     }}
@@ -117,11 +118,12 @@ function AccountDialog({ user, orgs, admin, close, onIssued }: AccountDialogProp
         </div>
         <div className="pp-password-field">
           <input type={show ? 'text' : 'password'} id="pp-temporary" required autoComplete="new-password" disabled={busy}
-            value={password} onChange={e => setPassword(e.target.value)} maxLength={128} spellCheck={false} />
+            value={password} onChange={e => setPassword(e.target.value)} spellCheck={false}
+            aria-invalid={!!issue} aria-describedby={issue ? 'pp-temporary-error' : undefined} />
           <button type="button" aria-label={show ? '비밀번호 숨기기' : '비밀번호 보기'} disabled={busy}
             onClick={() => setShow(!show)}><AppIcon name={show ? 'eye-off' : 'eye'} size={19} /></button>
         </div>
-        <small className={password && passwordError(password) ? 'pp-admin-warning' : ''}>{passwordHint} 첫 로그인 때 본인이 변경합니다.</small>
+        {issue && <small id="pp-temporary-error" className="pp-admin-warning" role="alert">{issue}</small>}
       </>}
     </div>
     {admin && <fieldset disabled={busy}>
