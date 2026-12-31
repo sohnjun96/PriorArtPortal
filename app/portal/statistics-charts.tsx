@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes } from 'react';
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
+import { useTable } from '@tanstack/react-table';
 import AppIcon from '@/app/components/app-icon';
 import type { NoticeReason } from '@/app/lib/portal/notice-stats';
-import { breakdownLabels, breakdowns, classified, countText as count, noticeCount, noticeLabels, percent, performanceRowKey, performanceRows, rateText, scoreBands, type ScoreBand, type Breakdown, type PerformanceRow, type Stats } from './statistics-report';
+import { breakdownLabels, breakdowns, classified, countText as count, noticeCount, noticeLabels, outcomes, percent,
+  performanceGridOptions, performanceRows, rateText, scoreBands, type ScoreBand, type Breakdown, type PerformanceRow,
+  type PerformanceSection, type Stats } from './statistics-report';
 import { UsageDialog, type UsageSelection } from './usage-dialog';
 import { QualityDialog, qualityMetric, type QualitySelection } from './quality-dialog';
 
@@ -23,55 +26,73 @@ export function Overview({ stats }: { stats?: Stats }) {
   </dl>;
 }
 
-const outcomes = ['full', 'partial', 'none'] as const;
+const DistributionChart = lazy(() => import('./distribution-chart'));
 
-type Segment = {
-  key: string; label: string; value: number; action: ButtonHTMLAttributes<HTMLButtonElement>;
-};
+function PerformanceGrid({ section, group, rows, total, graph, header, renderRow }: {
+  section: PerformanceSection; group: Breakdown; rows: PerformanceRow[]; total: PerformanceRow; graph: boolean;
+  header: ReactNode; renderRow: (row: PerformanceRow, section: PerformanceSection, key: string) => ReactNode;
+}) {
+  const options = useMemo(() => performanceGridOptions(rows, group, section), [rows, group, section]);
+  const grid = useTable(options);
+  const quality = section === 'evaluation';
+  const label = breakdownLabels[group];
+  const title = quality ? '품질 평가' : '활용률';
+  const caption = label + '별 ' + (graph ? title + ' 그래프' : quality ? title : '통지서 활용 현황');
+  const sorted = grid.getAllLeafColumns().find(column => column.getIsSorted());
+  const canSort = rows.length > 1;
 
-function Distribution({ segments, empty }: { segments: Segment[]; empty: string }) {
-  const stack = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState<string[]>([]);
-  const total = segments.reduce((sum, s) => sum + s.value, 0);
-  const visible = segments.filter(s => s.value > 0);
-  const sliceKeys = visible.map(s => s.key).join();
-  const below = visible.filter(s => narrow.includes(s.key));
+  function heading(id: string, span = 1) {
+    const column = grid.getColumn(id)!;
+    const direction = column.getIsSorted();
+    const text = String(column.columnDef.header);
+    return <th key={id} scope="col" rowSpan={span} aria-sort={direction ? direction === 'asc' ? 'ascending' : 'descending' : undefined}>
+      {canSort && !graph ? <button type="button" onClick={column.getToggleSortingHandler()}>
+        {text}<AppIcon name={!direction ? 'sort-v' : direction === 'asc' ? 'arrow-up' : 'arrow-down'} size={15} />
+      </button> : text}
+    </th>;
+  }
 
-  // Measure the labels at their actual font size. Keep narrow segments proportional.
-  useEffect(() => {
-    if (!stack.current) return;
-    const slices = Array.from(stack.current.children);
-    const observer = new ResizeObserver(() => {
-      const keys = slices.flatMap(slice => {
-        const label = slice.firstElementChild;
-        return label && label.scrollWidth > slice.clientWidth ? [slice.getAttribute('data-segment')!] : [];
-      });
-      setNarrow(previous => previous.join() === keys.join() ? previous : keys);
-    });
-    for (const slice of slices) {
-      observer.observe(slice);
-      if (slice.firstElementChild) observer.observe(slice.firstElementChild);
-    }
-    return () => observer.disconnect();
-  }, [sliceKeys]);
-
-  if (!total) return empty;
-  const description = segments.map(s => s.label + ' ' + rateText(s.value, total)).join(', ');
-  return <div role="group" aria-label={description}>
-    <div className="pp-dist-stack" ref={stack}>
-      {visible.map(({ key, label, value, action }) =>
-        <button key={key} {...action} data-segment={key} style={{ flexGrow: value }}
-          tabIndex={narrow.includes(key) ? -1 : undefined} title={label + ' ' + rateText(value, total)}>
-          <span className="pp-dist-value" data-narrow={narrow.includes(key)}>
-            <span>{label}</span><StatValue value={percent(value, total)} sample={count(value)} />
-          </span>
-        </button>)}
+  return <section className={'pp-stat-panel pp-performance-chart ' + (quality ? 'pp-quality-overview' : 'pp-notice-overview')}>
+    <header>
+      {header}
+      {canSort && <div className="pp-performance-sort" data-graph={graph}>
+        <select aria-label={title + ' 정렬 기준'} value={sorted?.id ?? ''} onChange={event => {
+          const id = event.target.value;
+          if (id) grid.getColumn(id)?.toggleSorting();
+          else grid.resetSorting();
+        }}>
+          <option value="">기본 순서</option>
+          {options.columns.map(({ id, header }) => <option key={id} value={id}>{header}</option>)}
+        </select>
+        {sorted && <button type="button" aria-label={title + (sorted.getIsSorted() === 'desc' ? ' 오름차순 정렬' : ' 내림차순 정렬')}
+          onClick={sorted.getToggleSortingHandler()}>
+          <AppIcon name={sorted.getIsSorted() === 'desc' ? 'arrow-down' : 'arrow-up'} size={16} />
+        </button>}
+      </div>}
+    </header>
+    <div className="pp-performance-scroll" role="region" aria-label={caption + ' 목록'} tabIndex={0}>
+      <table aria-label={caption}>
+        {quality && <>
+          <colgroup><col /><col className="pp-rating-column" /></colgroup>
+          <colgroup><col span={graph ? 1 : 3} /><col className="pp-rating-column" /></colgroup>
+        </>}
+        {quality ? <thead>
+          <tr>
+            {heading('name', graph ? 1 : 2)}
+            {heading('citation', graph ? 1 : 2)}
+            {graph ? <><th scope="col">품질점수 분포</th>{heading('score')}</>
+              : <th scope="colgroup" colSpan={4}>품질점수</th>}
+          </tr>
+          {!graph && <tr>{scoreBands.map(band => heading(band.key))}{heading('score')}</tr>}
+        </thead> : <thead><tr>
+          {graph ? <>{heading('name')}<th scope="col">활용률</th></>
+            : options.columns.map(column => heading(column.id))}
+        </tr></thead>}
+        <tbody>{grid.getRowModel().rows.map(row => renderRow(row.original, section, row.id))}</tbody>
+        {canSort && <tfoot>{renderRow(total, section, 'total')}</tfoot>}
+      </table>
     </div>
-    {below.length > 0 && <div className="pp-dist-overflow">
-      {below.map(({ key, label, value, action }) =>
-        <button key={key} {...action} data-segment={key}>{label} <StatValue value={percent(value, total)} sample={count(value)} /></button>)}
-    </div>}
-  </div>;
+  </section>;
 }
 
 function Rating({ row, metric, busy, open }: QualitySelection & {
@@ -99,16 +120,15 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
   const { view, changeView, openBureau } = controls;
   const groups = breakdowns(s);
   const group = groups.includes(view.group) ? view.group : 'model';
-  const label = breakdownLabels[group];
-  const { rows, total } = performanceRows(s, all, group);
+  const { rows, total } = useMemo(() => performanceRows(s, all, group), [s, all, group]);
 
-  function action(row: PerformanceRow, reason: NoticeReason, denominator?: number): ButtonHTMLAttributes<HTMLButtonElement> {
+  function action(row: PerformanceRow, reason: NoticeReason, denominator?: number) {
     const n = noticeCount(row.notice, reason);
     return {
       type: 'button', disabled: busy, 'aria-haspopup': 'dialog',
       'aria-label': [row.name, noticeLabels[reason], denominator === undefined ? count(n) : rateText(n, denominator), '상세 보기'].join(' '),
       onClick: () => setSelection({ row, reason }),
-    };
+    } as const;
   }
 
   function metric(row: PerformanceRow, reason: NoticeReason, denominator?: number) {
@@ -117,22 +137,24 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
     return value ? <button className="pp-usage-link" {...action(row, reason, denominator)}>{content}</button> : content;
   }
 
-  function bandAction(row: PerformanceRow, band: ScoreBand): ButtonHTMLAttributes<HTMLButtonElement> {
+  function bandAction(row: PerformanceRow, band: ScoreBand) {
     const n = row[band.key];
     return {
       type: 'button', disabled: busy, 'aria-haspopup': 'dialog',
       'aria-label': [row.name, band.label, band.range, rateText(n, row.ratings), '상세 보기'].join(' '),
-      onClick: event => { event.stopPropagation(); setSelection({ row, metric: 'score', band }); },
-    };
+      onClick: () => setSelection({ row, metric: 'score', band }),
+    } as const;
   }
 
   function qualityCells(r: PerformanceRow) {
     return <>
       <Rating row={r} metric="citation" busy={busy} open={setSelection} />
-      {view.graph ? <td className="pp-stat-stack">
-        <Distribution empty="평가 문헌 없음" segments={scoreBands.map(band => ({
-          key: band.key, label: band.label, value: r[band.key], action: bandAction(r, band),
-        }))} />
+      {view.graph ? <td className="pp-stat-stack" onClick={event => event.stopPropagation()}>
+        {!r.ratings ? '평가 문헌 없음' : <Suspense fallback={<span>그래프 불러오는 중</span>}>
+          <DistributionChart name={r.name} segments={scoreBands.map(band => ({
+            key: band.key, label: band.label, value: r[band.key], action: bandAction(r, band),
+          }))} />
+        </Suspense>}
       </td> : scoreBands.map(band => {
         const n = r[band.key];
         const content = <StatValue value={percent(n, r.ratings)} sample={count(n)} />;
@@ -147,9 +169,11 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
   function usageCells(r: PerformanceRow) {
     const decided = classified(r.notice);
     if (view.graph) return <td className="pp-stat-stack">
-      <Distribution empty="판정 완료 건 없음" segments={outcomes.map(key => ({
-        key, label: noticeLabels[key], value: noticeCount(r.notice, key), action: action(r, key, decided),
-      }))} />
+      {!decided ? '판정 완료 건 없음' : <Suspense fallback={<span>그래프 불러오는 중</span>}>
+        <DistributionChart name={r.name} segments={outcomes.map(key => ({
+          key, label: noticeLabels[key], value: noticeCount(r.notice, key), action: action(r, key, decided),
+        }))} />
+      </Suspense>}
     </td>;
     return <>
       <td data-label="착수">{metric(r, 'started')}</td>
@@ -159,11 +183,13 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
     </>;
   }
 
-  function row(r: PerformanceRow, section: 'evaluation' | 'usage') {
+  function row(r: PerformanceRow, section: PerformanceSection, key: string) {
     const { bureau, name } = r;
     const drill = group === 'bureau' && bureau ? () => openBureau(bureau) : undefined;
-    return <tr key={performanceRowKey(group, r)} className={drill ? 'pp-stat-bureau' : undefined}
-      onClick={section === 'evaluation' && !busy ? drill : undefined}>
+    return <tr key={key} className={drill ? 'pp-stat-bureau' : undefined}
+      onClick={section === 'evaluation' && !busy && drill ? event => {
+        if (!(event.target as Element).closest('td button')) drill();
+      } : undefined}>
       <th scope="row">{drill ? <button type="button" disabled={busy} aria-label={name + ' 심사과별 통계 보기'}
         onClick={section === 'usage' ? drill : undefined}>
         {name}<AppIcon name="arrow-right" size={16} />
@@ -188,47 +214,20 @@ export function Charts({ stats: s, all, controls, busy, filter }: {
         그래프 보기<span aria-hidden="true" />
       </button>
     </div>
-    <section className="pp-stat-panel pp-performance-chart pp-quality-overview">
-      <header>
+    <PerformanceGrid key={group + '-evaluation'} section="evaluation" rows={rows} total={total}
+      group={group} graph={view.graph} renderRow={row} header={<>
         <h2>품질 평가 <small>평가 문헌 {count(total.ratings)}</small></h2>
         {view.graph && <div className="pp-dist-legend">
           {scoreBands.map(({ key, label, range }) => <span key={key} data-segment={key}>{label} ({range})</span>)}
         </div>}
-      </header>
-      <table aria-label={label + (view.graph ? '별 품질 평가 그래프' : '별 품질 평가')}>
-        <colgroup><col /><col className="pp-rating-column" /></colgroup>
-        <colgroup><col span={view.graph ? 1 : 3} /><col className="pp-rating-column" /></colgroup>
-        <thead>
-          <tr>
-            <th scope="col" rowSpan={view.graph ? 1 : 2}>{label}</th>
-            <th scope="col" rowSpan={view.graph ? 1 : 2}>인용률</th>
-            {view.graph ? <><th scope="col">품질점수 분포</th><th scope="col">평균</th></>
-              : <th scope="colgroup" colSpan={4}>품질점수</th>}
-          </tr>
-          {!view.graph && <tr>
-            {scoreBands.map(({ key, label, range }) => <th scope="col" key={key}>{label} <span>({range})</span></th>)}
-            <th scope="col">평균</th>
-          </tr>}
-        </thead>
-        <tbody>{rows.map(r => row(r, 'evaluation'))}</tbody>
-        {rows.length > 1 && <tfoot>{row(total, 'evaluation')}</tfoot>}
-      </table>
-    </section>
-    <section className="pp-stat-panel pp-performance-chart pp-notice-overview">
-      <header>
+      </>} />
+    <PerformanceGrid key={group + '-usage'} section="usage" rows={rows} total={total}
+      group={group} graph={view.graph} renderRow={row} header={<>
         <h2>활용률 <small>판정 {metric(total, 'classified')}</small></h2>
         {view.graph && <div className="pp-dist-legend">
           {outcomes.map(key => <span key={key} data-segment={key}>{noticeLabels[key]}</span>)}
         </div>}
-      </header>
-      <table aria-label={label + (view.graph ? '별 활용률 그래프' : '별 통지서 활용 현황')}>
-        <thead><tr><th>{label}</th>{view.graph ? <th>활용률</th> : <>
-          <th>착수</th>{outcomes.map(key => <th key={key}>{noticeLabels[key]}</th>)}<th>신규성 부정</th><th>주인용발명</th>
-        </>}</tr></thead>
-        <tbody>{rows.map(r => row(r, 'usage'))}</tbody>
-        {rows.length > 1 && <tfoot>{row(total, 'usage')}</tfoot>}
-      </table>
-    </section>
+      </>} />
     {selection && ('metric' in selection
       ? <QualityDialog {...selection} filter={filter} close={() => setSelection(undefined)} />
       : <UsageDialog {...selection} filter={filter} close={() => setSelection(undefined)} />)}

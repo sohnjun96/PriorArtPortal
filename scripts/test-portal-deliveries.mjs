@@ -32,18 +32,22 @@ const report = await loadModule('app/portal/statistics-report.ts', id => {
   return { modelText: String, numberText: String, timeText: String };
 });
 
-function sortRows(rows, { index, direction }) {
+function sortedGrid(options, id, desc) {
   let sorted;
   function Probe() {
     const grid = tanstack.useTable({
-      ...report.gridOptions({ rows, columns: rows[0].map((_, i) => String(i)) }),
-      initialState: { sorting: [{ id: String(index), desc: direction === 'descending' }] },
+      ...options, initialState: { sorting: [{ id, desc }] },
     });
-    sorted = grid.getRowModel().rows.map(row => row.original);
+    sorted = grid.getRowModel().rows;
     return null;
   }
   renderToStaticMarkup(jsxRuntime.jsx(Probe, {}));
   return sorted;
+}
+
+function sortRows(rows, { index, direction }) {
+  const options = report.gridOptions({ rows, columns: rows[0].map((_, i) => String(i)) });
+  return sortedGrid(options, String(index), direction === 'descending').map(row => row.original);
 }
 
 // Numbered navigation is shared by the work lists, admin records and report details.
@@ -79,6 +83,28 @@ function sortRows(rows, { index, direction }) {
   ];
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(key('model', { model: 'chatgpt', name: 'chatgpt' }), ids[0]);
+}
+
+// Sort overview percentages by their original denominators and keep unknowns last.
+{
+  const rows = [
+    { model: 'chatgpt', name: 'ChatGPT', ratings: 10, higher: 0, cited: 0, confirmed: 0, avgScore: 2,
+      notice: { started: 10, full: 4, partial: 2, none: 4 } },
+    { model: 'ChatGPT', name: 'ChatGPT', ratings: 2, higher: 1, cited: 0, confirmed: 2, avgScore: 3,
+      notice: { started: 3, full: 1, partial: 0, none: 0 } },
+    { model: 'C', name: 'C', ratings: 0, higher: 0, cited: 0, confirmed: 0, avgScore: null },
+  ];
+  const order = (section, id, desc = true) => {
+    const sorted = sortedGrid(report.performanceGridOptions(rows, 'model', section), id, desc);
+    assert.equal(new Set(sorted.map(row => row.id)).size, rows.length);
+    return sorted.map(row => row.original.model);
+  };
+  assert.deepEqual(order('evaluation', 'higher'), ['ChatGPT', 'chatgpt', 'C']);
+  assert.deepEqual(order('evaluation', 'score', false), ['chatgpt', 'ChatGPT', 'C']);
+  assert.equal(order('evaluation', 'citation')[0], 'ChatGPT');
+  assert.deepEqual(order('usage', 'full'), ['ChatGPT', 'chatgpt', 'C']);
+  assert.deepEqual(order('usage', 'partial', false), ['ChatGPT', 'chatgpt', 'C']);
+  assert.deepEqual(order('usage', 'started'), ['chatgpt', 'ChatGPT', 'C']);
 }
 
 // Check the dashboard with tied, missing and zero values as well as different sample sizes.

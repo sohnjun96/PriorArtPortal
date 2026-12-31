@@ -288,6 +288,32 @@ const compare = constructSortFn({
   sort: (a, b) => typeof a === 'number' && typeof b === 'number' ? a - b : collator.compare(String(a), String(b)),
 });
 
+export const outcomes = ['full', 'partial', 'none'] as const;
+export type PerformanceSection = 'evaluation' | 'usage';
+
+export function performanceGridOptions(rows: PerformanceRow[], group: Breakdown, section: PerformanceSection) {
+  const column = (id: string, header: string, accessorFn: (row: PerformanceRow) => string | number | undefined) => ({
+    id, header, accessorFn, sortFn: compare, sortUndefined: 'last' as const, sortDescFirst: id !== 'name',
+  });
+  // Compare the actual rates, including measured zeroes, before formatting and rounding.
+  const rate = (n: number, total: number) => total ? n / total : undefined;
+  const metrics = section === 'evaluation' ? [
+    column('citation', '인용률', row => rate(row.cited, row.confirmed)),
+    ...scoreBands.map(band => column(band.key, band.label + ' (' + band.range + ')', row => rate(row[band.key], row.ratings))),
+    column('score', '평균', row => row.avgScore ?? undefined),
+  ] : [
+    column('started', noticeLabels.started, row => noticeCount(row.notice, 'started')),
+    ...outcomes.map(key => column(key, noticeLabels[key], row => rate(noticeCount(row.notice, key), classified(row.notice)))),
+    column('novelty', noticeLabels.novelty, row => noticeCount(row.notice, 'novelty')),
+    column('primaryMatch', noticeLabels.primaryMatch, row => noticeCount(row.notice, 'primaryMatch')),
+  ];
+  return {
+    features, data: rows, enableSortingRemoval: false, enableMultiSort: false,
+    getRowId: (row: PerformanceRow) => performanceRowKey(group, row),
+    columns: [column('name', breakdownLabels[group], row => row.name), ...metrics],
+  };
+}
+
 export function gridOptions({ rows, columns }: Pick<Table, 'rows' | 'columns'>) {
   return {
     features, data: rows, enableSortingRemoval: false, enableMultiSort: false,
