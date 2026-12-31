@@ -166,6 +166,14 @@ type Overview = RequestQuota & {
   counts: Record<Tab, number>; months: string[];
 };
 
+function QuotaUsage({ label, used, limit }: { label: string; used: number; limit: number | null }) {
+  return <span>{label} <strong>{used.toLocaleString('ko-KR')}</strong>
+    {limit === null ? '건 (제한 없음)' : <>
+      <span aria-hidden="true"> / </span><span className="ui-sr-only">건, 한도 </span>{limit.toLocaleString('ko-KR')}건
+    </>}
+  </span>;
+}
+
 export function Requests(props: ListProps<Filters>) {
   const { go, actor, filters, setFilters } = props;
   const { search, setSearch, filter, reset, restore, changePage } = useWorkList(props);
@@ -207,11 +215,15 @@ export function Requests(props: ListProps<Filters>) {
     <NoticePanel />
     <Heading title="내 의뢰">
       <div className="pp-row pp-request-tools">
-        {availability && summary && <span className="pp-work-limit" role="status"
-          title={'심사관 월 한도 ' + summary.limit + '건 · 심사국 월 한도 ' + (summary.bureauLimit === null ? '제한 없음' : summary.bureauLimit + '건')}>
-          {availability.reason ? <span className="pp-admin-warning">{availability.reason}</span>
-            : <>이번 달 남은 의뢰 <strong>{availability.remaining}건</strong></>}
-        </span>}
+        {availability && summary && <div className="pp-work-limit" role="status"
+          title={availability.remaining ? '이번 달 남은 의뢰 ' + availability.remaining.toLocaleString('ko-KR') + '건' : undefined}>
+          <div className="pp-row">
+            <span>이번 달 의뢰</span>
+            <QuotaUsage label="심사관" used={summary.used} limit={summary.limit} />
+            <QuotaUsage label="심사국" used={summary.bureauUsed} limit={summary.bureauLimit} />
+          </div>
+          {availability.reason && <span className="pp-admin-warning">{availability.reason}</span>}
+        </div>}
         {canRequest ? <button disabled={busy || !data || !availability?.remaining} className="pp-primary" onClick={() => go({ page: 'lookup' })}>
           <AppIcon name="plus" size={20} />새 의뢰
         </button> : <a className="pp-text" href={'/' + encodeURIComponent(actor.bureau) + '/portal'}>소속 심사국으로 이동</a>}
