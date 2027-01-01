@@ -1,26 +1,30 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { citationLabel } from '@/app/lib/portal/citations';
-import { requestMemoLimit, type EvaluationPreview, type RequestMemo } from '@/app/lib/portal/request-evaluation';
+import { requestMemoLimit, type EvaluationPreview } from '@/app/lib/portal/request-evaluation';
 import { call, Data, modelText, usePortal } from './common';
 import { useAutosave, SaveStatus } from './autosave';
 
 type OpenDocument = (jobId: string, citationId?: string) => void;
 
-function OverallMemo({ path, data, children }: {
-  path: string; data: RequestMemo; children?: ReactNode;
+function Submission({ path, data, onSubmitted, back }: {
+  path: string; data: EvaluationPreview; onSubmitted: () => void; back: () => void;
 }) {
-  const { bureau, busy } = usePortal();
+  const { bureau, busy, run, flushSaves } = usePortal();
+  const [confirmed, setConfirmed] = useState(() => data.models.every(model => model.submitted));
+  const [key] = useState(() => crypto.randomUUID());
   const [memo, setMemo] = useState(data.memo);
   const revision = useRef(data.revision);
+  const memoPath = path + '?memo=1';
   const { state, error, save, flush, compare } = useAutosave<{ memo: string }>(
-    path, data.revision ? 'saved' : 'clean', async (snapshot, id) => {
-      const response = await call<{ revision: string }>(bureau, path, 'PUT', { ...snapshot, revision: revision.current }, id);
+    memoPath, data.revision ? 'saved' : 'clean', async (snapshot, id) => {
+      const response = await call<{ revision: string }>(bureau, memoPath, 'PUT', { ...snapshot, revision: revision.current }, id);
       revision.current = response.revision;
       return 'saved';
     },
     async snapshot => {
-      const latest = await call<RequestMemo>(bureau, path);
+      const latest = await call<EvaluationPreview>(bureau, path + '?preview=1');
+      if (latest.models.every(model => model.submitted)) throw new Error('이미 제출한 평가입니다. 의뢰를 다시 열어 주세요.');
       const rebase = () => { revision.current = latest.revision; };
       return {
         server: latest.memo, local: snapshot.memo, rebase,
@@ -29,6 +33,27 @@ function OverallMemo({ path, data, children }: {
     },
   );
 
+  function finish() {
+    run(async () => {
+      if ((await flushSaves())?.includes(false)) throw new Error('전체 피드백을 저장한 뒤 다시 시도해 주세요.');
+      const versions = data.models.map(({ resultVersionId, revision }) => ({ resultVersionId, revision }));
+      await call(bureau, path, 'POST', { versions, memoRevision: revision.current }, key);
+      setConfirmed(true);
+      onSubmitted();
+    });
+  }
+  if (confirmed) return <section className="pp-overall-memo" aria-label="제출한 평가">
+    {memo.trim() && <>
+      <h2>전체 피드백 <small>(나만 보기)</small></h2>
+      <p className="pp-saved-feedback">{memo.trim()}</p>
+    </>}
+    <footer className="pp-eval-confirm">
+      <span className="pp-eval-complete" role="status">
+        <span className="pp-tick" aria-hidden="true" />평가 제출 완료
+      </span>
+      <button type="button" disabled={busy} onClick={back}>내 의뢰로 돌아가기</button>
+    </footer>
+  </section>;
   return <section className="pp-overall-memo" aria-label="전체 피드백">
     <div>
       <label htmlFor="pp-request-memo">전체 피드백 <small>(선택 · 나만 보기)</small></label>
@@ -39,7 +64,12 @@ function OverallMemo({ path, data, children }: {
         setMemo(event.target.value);
         save({ memo: event.target.value });
       }} />
-    {children}
+    <footer className="pp-eval-confirm">
+      <p id="pp-submit-notice">제출 후에는 평가와 피드백을 수정할 수 없습니다.</p>
+      <button type="button" className="pp-primary" disabled={busy} onClick={finish} aria-describedby="pp-submit-notice">
+        <span className="pp-tick" aria-hidden="true" />{data.models.length > 1 ? '전체 평가 제출' : '평가 제출'}
+      </button>
+    </footer>
   </section>;
 }
 
@@ -97,38 +127,6 @@ function ResultsTable({ models, openDocument }: {
   </section>;
 }
 
-function ConfirmEvaluation({ path, models, onSubmitted, back }: {
-  path: string; models: EvaluationPreview['models']; onSubmitted: () => void; back: () => void;
-}) {
-  const { bureau, busy, run, flushSaves } = usePortal();
-  const [confirmed, setConfirmed] = useState(false);
-  const [key] = useState(() => crypto.randomUUID());
-  const editing = models.every(model => model.submitted);
-  if (confirmed || (editing && !models.some(model => model.hasDraft))) {
-    return <footer className="pp-eval-confirm">
-      <span className="pp-eval-complete" role="status">
-        <span className="pp-tick" aria-hidden="true" />{confirmed && editing ? '수정 저장 완료' : '평가 제출 완료'}
-      </span>
-      <button type="button" disabled={busy} onClick={back}>내 의뢰로 돌아가기</button>
-    </footer>;
-  }
-  function finish() {
-    run(async () => {
-      if ((await flushSaves())?.includes(false)) throw new Error('전체 피드백을 저장한 뒤 다시 시도해 주세요.');
-      const versions = models.map(({ resultVersionId, revision }) => ({ resultVersionId, revision }));
-      await call(bureau, path, 'POST', { versions }, key);
-      setConfirmed(true);
-      onSubmitted();
-    });
-  }
-  return <footer className="pp-eval-confirm">
-    {models.some(model => model.documents.length > 0) && <p>문헌을 누르면 평가를 수정할 수 있습니다.</p>}
-    <button type="button" className="pp-primary" disabled={busy} onClick={finish}>
-      <span className="pp-tick" aria-hidden="true" />{editing ? '수정 저장' : models.length > 1 ? '전체 평가 제출' : '평가 제출'}
-    </button>
-  </footer>;
-}
-
 export default function EvaluationResults({ requestId, openDocument, onSubmitted, back }: {
   requestId: string; openDocument: OpenDocument; onSubmitted: () => void; back: () => void;
 }) {
@@ -137,9 +135,7 @@ export default function EvaluationResults({ requestId, openDocument, onSubmitted
   return <div className="pp-eval-summary">
     <Data<EvaluationPreview> path={path + '?preview=1'}>{data => <>
       <ResultsTable models={data.models} openDocument={openDocument} />
-      <OverallMemo path={path + '?memo=1'} data={data}>
-        <ConfirmEvaluation path={path} models={data.models} onSubmitted={onSubmitted} back={back} />
-      </OverallMemo>
+      <Submission path={path} data={data} onSubmitted={onSubmitted} back={back} />
     </>}</Data>
   </div>;
 }

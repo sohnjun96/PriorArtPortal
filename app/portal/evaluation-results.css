@@ -68,7 +68,9 @@
 .pp .pp-eval-cited .pp-tick { width: 15px; height: 15px; }
 .pp .pp-eval-documents .pp-eval-empty td:last-child { text-align: left; }
 .pp .pp-overall-memo { padding: 18px var(--reader-pad) 20px; }
-.pp .pp-overall-memo label[for] { display: block; font-size: 17px; }
+.pp .pp-overall-memo :is(label[for],h2) { display: block; font-size: 17px; }
+.pp .pp-overall-memo .pp-saved-feedback { margin-top: 10px; }
+.pp .pp-eval-confirm:first-child { margin-top: 0; }
 .pp .pp-overall-memo .pp-reader-save-error { margin: 0; }
 .pp .pp-overall-memo textarea { display: block; min-height: 92px; margin-top: 11px; line-height: 1.55; font-size: 15px; }
 

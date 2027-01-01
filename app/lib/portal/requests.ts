@@ -160,7 +160,7 @@ async function requestOverview(c:Ctx, scope:string, args:string[], cursor:string
       ELSE 'searching' END AS status
     FROM scoped s LEFT JOIN portal_jobs j ON j.request_id=s.id
     LEFT JOIN portal_evaluations e ON e.result_id=j.result_id
-    LEFT JOIN portal_evaluation_work w ON w.result_id=j.result_id GROUP BY s.id
+    LEFT JOIN portal_evaluation_work w ON w.result_id=j.result_id AND e.result_id IS NULL GROUP BY s.id
   )`;
   const bindings = [q,number,number,...args];
   const totals = await c.all<{month:string; status:'searching'|'waiting'|'reviewing'|'evaluated'; n:number}>(

@@ -266,20 +266,21 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
   const { busy } = usePortal();
   const { citations, overallReportMd, shortfallReason } = result.payload;
   const overall = overallReportMd?.trim();
-  const evaluate = result.canEvaluate && !version;
   const { ratings, submitted, state, error, update, flush, compare, selected, select: selectCitation }
     = useEvaluation(result, work, entry, initialCitationId);
+  const evaluate = result.canEvaluate && !submitted && !version;
+  const reviewing = evaluate || submitted;
   const citation = citations[selected];
   const list = useRef<HTMLElement>(null);
   const inspector = useRef<HTMLElement>(null);
   const rating = ratings[selected];
   const nextIndex = nextUnratedIndex(ratings, selected);
   const remaining = ratings.filter(r => !isRated(r)).length;
-  const complete = nextIndex === -1;
+  const complete = submitted || nextIndex === -1;
   const nextDocument = !complete && nextIndex !== selected;
   useEffect(() => {
-    if (evaluate) change(job.jobId, state, complete);
-  }, [change, complete, evaluate, job.jobId, state]);
+    if (reviewing) change(job.jobId, state, complete);
+  }, [change, complete, reviewing, job.jobId, state]);
   const latest = Math.max(job.version || 1, result.version);
   const canEdit = result.canEdit && !version && !submitted;
   const rated = evaluate && !!rating && isRated(rating);
@@ -341,24 +342,24 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
   }
 
   const tools = <div className="pp-reader-tools">
-    {latest > 1 && <select aria-label="납품 버전" value={version} disabled={busy} onChange={async e => {
+    {!fromRequests && latest > 1 && <select aria-label="납품 버전" value={version} disabled={busy} onChange={async e => {
       const target = Number(e.target.value);
       if (await flush()) changeVersion(target);
     }}>
       <option value={0}>v{latest} (최신)</option>
       {Array.from({ length: latest - 1 }, (_, i) => <option key={i} value={latest-1-i}>v{latest-1-i}</option>)}
     </select>}
-    {canEdit && <button className="pp-small" disabled={busy}
+    {!fromRequests && canEdit && <button className="pp-small" disabled={busy}
       onClick={() => go({ page: 'deliver', job, result })}>{job.hasDeliveryDraft ? '수정 이어서 작성' : '결과 수정'}</button>}
   </div>;
   const delivery = <div className="pp-reader-delivery">
     <strong>{modelText(job.model)}</strong><time dateTime={result.deliveredAt}>{dateText(result.deliveredAt)} {fromRequests ? '조사 완료' : '납품'}</time>
   </div>;
-  const nextLabel = finish ? (submitted ? '평가 내용 확인' : '제출 전 확인')
+  const nextLabel = finish ? (submitted ? '평가 결과 보기' : '제출 전 확인')
     : nextDocument ? '문헌 ' + ratings[nextIndex].rank + ' 평가'
     : !complete ? (rating.score === null ? '점수 선택' : '인용 여부 선택')
     : '다음 모델 평가';
-  const actions = evaluate && <footer className="pp-reader-footer">
+  const actions = reviewing && <footer className="pp-reader-footer">
     {finish || !complete || nextModel ? <button type="button" className="pp-primary pp-reader-results" disabled={busy}
       title={!finish && complete && nextModel ? nextModel.name + ' 평가로 이동' : undefined} onClick={advance}>
       {nextLabel}<AppIcon name="arrow-right" size={20} />
@@ -390,10 +391,18 @@ function Workspace({ job, result, work, version, changeVersion, change, go, entr
           </div>}
         </div>
       </header>
-      {citation && <div className="pp-reader-layout" data-evaluate={evaluate}>
-        <References citations={citations} ratings={evaluate ? ratings : undefined} selected={selected} select={select}
+      {citation && <div className="pp-reader-layout" data-evaluate={reviewing}>
+        <References citations={citations} ratings={reviewing ? ratings : undefined} selected={selected} select={select}
           fromRequests={fromRequests} />
-        <ReportDocument result={result} citation={citation} showClaims={!evaluate} fromRequests={fromRequests} />
+        <ReportDocument result={result} citation={citation} showClaims={!reviewing} fromRequests={fromRequests} />
+        {submitted && <aside className="pp-reader-inspector pp-reader-evaluation" aria-label="제출한 문헌 평가">
+          <h3>품질 점수 <strong>{rating.score}점</strong></h3>
+          <h3 className="pp-reader-decision">인용 여부 <strong>{rating.cited == null ? '미선택' : rating.cited ? '인용' : '미인용'}</strong></h3>
+          {rating.memo && <div className="pp-reader-memo">
+            <h3>문헌별 피드백</h3><p className="pp-saved-feedback">{rating.memo}</p>
+          </div>}
+          {actions}
+        </aside>}
         {evaluate && <aside className="pp-reader-inspector pp-reader-evaluation" aria-label="문헌 평가" ref={inspector}>
           <h3>품질 점수{rating.score === null && <small>미선택</small>}</h3>
           <Score rating={rating} choose={score => update(selected, 'score', score)} />
@@ -421,10 +430,10 @@ function ModelPanel(props: PanelProps) {
   const path = dataPrefix + '/results/' + job.resultId;
   const response = useData<Result>(bureau, path + (version ? '?version=' + version : ''), revision);
   const result = response.data;
-  const needsEvaluation = result?.canEvaluate && !version;
-  const evaluation = useData<EvaluationWork>(bureau,
-    needsEvaluation ? path + '/evaluation?draft=1&version=' + result.version : '', revision);
-  const error = response.error || evaluation.error;
+  const needsEvaluation = result?.canReadEvaluation && !version;
+  const evaluation = useData<EvaluationWork>(bureau, needsEvaluation ? path + '/evaluation?draft=1' : '', revision);
+  const error = response.error || evaluation.error ||
+    (evaluation.data && evaluation.data.resultVersionId !== result?.resultVersionId && new Error('조사 결과가 변경되었습니다.'));
   if (error) return <div className="pp-hint pp-alert" role="alert">{problem(error)}
     <button type="button" onClick={() => setRevision(n => n + 1)}>다시 시도</button></div>;
   if (!result || (needsEvaluation && !evaluation.data)) return <div className="pp-wait" role="status">검색 결과 불러오는 중</div>;
@@ -469,7 +478,8 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
       ? prev : { ...prev, [id]: { state, complete } });
   }, []);
   const jobs = (view.jobs ?? [{ ...view.job, resultId: view.resultId }]).filter((job): job is Published => !!job.resultId);
-  const summaryTitle = submitted || view.showResults || jobs.every(job => job.evaluated) ? '평가 결과' : '제출 전 확인';
+  const finalized = submitted || view.showResults || jobs.every(job => job.evaluated);
+  const summaryTitle = finalized ? '평가 결과' : '제출 전 확인';
   const [progressRevision, setProgressRevision] = useState(0);
   const waiting = view.jobs?.filter(job => !job.resultId) ?? [];
   const progressPath = !summary && view.from === 'requests' && !waiting.length
@@ -478,7 +488,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
   // Local inputs take precedence over saved progress, including a cleared citation decision.
   const incomplete = jobs.filter(job => {
     const complete = states[job.jobId]?.complete ?? progress?.completedJobIds.includes(job.jobId);
-    return !(complete ?? (job.evaluated && job.draftAt == null));
+    return !submitted && !job.evaluated && !complete;
   });
   const ready = !!progress && !incomplete.length;
   const activeIndex = jobs.findIndex(job => job.resultId === active);
@@ -513,13 +523,13 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
     setActive({ id, entry });
   }
   function modelStatus(job: Published, current: boolean) {
-    const state = states[job.jobId]?.state ?? (!submitted && job.draftAt != null ? 'draft' : undefined);
+    if (submitted || job.evaluated) return <small><span className="pp-tick" aria-hidden="true" />평가 완료</small>;
+    const state = states[job.jobId]?.state ?? (job.draftAt != null ? 'draft' : undefined);
     if (state === 'error') return <small data-state="error">저장 실패</small>;
     // Switching to a read-only version already awaited the last save before unmounting the editor.
     if (state === 'saving' && opened[job.resultId] === 0) return !current && <small data-state="draft">저장 중</small>;
     if (!incomplete.includes(job)) {
-      const published = state === 'saved' || (state !== 'draft' && (submitted || job.evaluated));
-      return <small><span className="pp-tick" aria-hidden="true" />{published ? '평가 완료' : '입력 완료'}</small>;
+      return <small><span className="pp-tick" aria-hidden="true" />{state === 'saved' ? '평가 완료' : '입력 완료'}</small>;
     }
     return (state === 'draft' || state === 'saving') && !current && <small data-state="draft">임시 저장</small>;
   }
@@ -543,7 +553,7 @@ export function Read({ view, go }: { view: Reader; go: Go }) {
           결과 {jobs.length}/{jobs.length + waiting.length}건 도착 · {waiting.map(job => modelText(job.model)).join(', ')} 결과 대기
         </small>}
         {summary && <button type="button" className="pp-small" disabled={busy} onClick={() => openDocument()}>
-          <AppIcon name="arrow-left" size={17} />문헌 평가 보기
+          <AppIcon name="arrow-left" size={17} />{finalized ? '조사 결과 보기' : '문헌 평가 보기'}
         </button>}
       </div>
       {summary ? <EvaluationResults requestId={view.job.requestId} openDocument={openDocument}

@@ -154,7 +154,7 @@ export function jobView(row: JobRow, actor: Actor) {
     maxCitations:row.max_citations,
     prompt:actor.via === 'session' && (actor.role === 'admin' || actor.frontierBureaus.includes(row.bureau)) ? jobPrompt(row) : undefined,
     state, mine, evaluated:!!row.evaluated, untouched:row.revision===0,
-    ...(row.draft_at != null && { draftAt:row.draft_at }),
+    ...(!row.evaluated && row.draft_at != null && { draftAt:row.draft_at }),
     ...(mine && row.has_delivery_draft && !row.evaluated && { hasDeliveryDraft:true }),
     leaseId:mine && state === 'in_progress' ? row.lease : undefined,
     assignmentRevision:actor.role === 'admin' && state === 'in_progress' ? row.revision : undefined,

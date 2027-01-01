@@ -1511,8 +1511,9 @@ try {
   await admin(rootPath + '/jobs','GET',undefined,404);
   const variants = new Set();
   for (const item of items) {
-    const {payload,canEvaluate,canEdit} = await admin(rootPath + '/results/' + item.jobs[0].resultId);
-    assert.ok(canEvaluate && !canEdit);
+    const {payload,canEvaluate,canReadEvaluation,canEdit} = await admin(rootPath + '/results/' + item.jobs[0].resultId);
+    assert.ok(canReadEvaluation && !canEdit);
+    assert.equal(canEvaluate,!item.jobs[0].evaluated);
     assert.deepEqual(payload.citations.map(c => c.kind), ['patent','patent','npl']);
     variants.add([!!payload.overallReportMd, payload.citations.some(c => c.reportMd)].join('/'));
   }
@@ -1523,20 +1524,37 @@ try {
   const evaluation = rootPath + result + '/evaluation';
   await admin(evaluation,'PUT',{resultVersionId,ratings:ratings.slice(1),comment:'미완료'},400);
   assert.equal((await admin(evaluation)).evaluation,null);
-  const undecided = ratings.map(r => ({...r,cited:null}));
-  await admin(evaluation,'PUT',{resultVersionId,ratings:undecided,comment:''});
+  await admin(evaluation,'PUT',{resultVersionId,ratings,comment:'데모 평가'});
   const completed = (await admin(evaluation)).evaluation;
-  assert.equal(completed.comment,'');
-  assert.deepEqual(completed.ratings,undecided);
+  assert.equal(completed.comment,'데모 평가');
+  assert.deepEqual(completed.ratings,ratings);
   assert.equal((await admin(summary)).complete,8);
   const assessed = (await admin(rootPath + '/cases?utilization=partial')).items;
   assert.deepEqual(assessed.map(item=>item.requestId),[items[0].requestId]);
   assert.deepEqual(assessed[0].assessments.map(s=>s.grade),['partial','full']);
   assert.equal((await admin(rootPath + '/cases?utilization=full&q=' + items[0].applicationNumber)).total,0);
-  const mixed = [ratings[0], ratings[1], undecided[2]];
-  await admin(evaluation,'PUT',{resultVersionId,ratings:mixed,comment:''});
-  assert.deepEqual((await admin(evaluation)).evaluation.ratings,mixed);
-  await admin(evaluation,'PUT',{resultVersionId,ratings,comment:'데모 평가'});
+  const mixed = [ratings[0], ratings[1], {...ratings[2],score:1}];
+  await admin(evaluation,'PUT',{resultVersionId,ratings:mixed,comment:''},409);
+  assert.deepEqual((await admin(evaluation)).evaluation,completed);
+  assert.equal((await admin(rootPath + result)).canEvaluate,false);
+  // Older builds could leave an unsubmitted edit alongside the published evaluation.
+  const edit = {ratings:mixed,selectedCitationId:mixed[0].citationId,viewedAt:Date.now()};
+  await db.prepare('UPDATE portal_evaluation_work SET draft=? WHERE result_id=?')
+    .bind(JSON.stringify(edit),resultVersionId).run();
+  const reviewPath = rootPath + '/requests/' + items[0].requestId + '/evaluation';
+  const locked = await admin(evaluation + '?draft=1');
+  assert.equal(locked.draft,null);
+  assert.deepEqual(locked.evaluation,completed);
+  const preview = await admin(reviewPath + '?preview=1');
+  assert.equal(preview.models[0].hasDraft,false);
+  assert.deepEqual(preview.models[0].documents.map(doc => doc.score),ratings.map(r => r.score));
+  assert.deepEqual((await admin(reviewPath + '?progress=1')).completedJobIds,[items[0].jobs[0].jobId]);
+  const listed = (await admin(listPath)).items.find(item => item.requestId===items[0].requestId);
+  assert.equal(listed.evaluationState,'complete');
+  assert.equal(listed.jobs[0].draftAt,undefined);
+  await admin(reviewPath,'POST',{versions:preview.models},409);
+  await admin(evaluation + '?draft=1','PUT',{resultVersionId,ratings:mixed,revision:locked.revision},409);
+  await admin(reviewPath + '?memo=1','PUT',{memo:'수정',revision:null},409);
   await seed();
   assert.equal((await admin(summary + '?all=1')).complete, 8);
   const updated = (await admin(evaluation)).evaluation;

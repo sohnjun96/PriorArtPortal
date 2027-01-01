@@ -32,7 +32,7 @@ export type Payload = {
 };
 export type Result = {
   resultId: string; jobId: string; version: number; resultVersionId: string;
-  deliveredAt: string; canEdit: boolean; canEvaluate: boolean; payload: Payload;
+  deliveredAt: string; canEdit: boolean; canReadEvaluation: boolean; canEvaluate: boolean; payload: Payload;
 };
 export type Rating = { citationId: string; rank: number; cited: boolean | null; score: number };
 export type Evaluation = { resultVersionId: string; ratings: Rating[]; comment: string };

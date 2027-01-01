@@ -8,6 +8,7 @@ type PartialRating = Omit<Rating, 'score'> & { score: number | null };
 export type Review = PartialRating & { memo: string };
 export type ModelEntry = 'initial' | 'switch' | 'next' | 'hidden';
 export type EvaluationWork = {
+  resultVersionId: string;
   evaluation: Evaluation | null;
   draft: { ratings: PartialRating[]; comment: string; selectedCitationId?: string | null } | null;
   memos: Record<string, string>;
@@ -16,7 +17,7 @@ export type EvaluationWork = {
 type Draft = { ratings: Review[]; comment: string; selectedCitationId: string | null; viewedAt: number };
 
 function initialRatings(result: Result, work?: EvaluationWork): Review[] {
-  const current = work?.draft ?? work?.evaluation;
+  const current = work?.evaluation ?? work?.draft;
   return result.payload.citations.map(c => {
     const rating = current?.ratings.find(r => r.citationId === c.citationId);
     return { citationId: c.citationId!, rank: c.rank, score: rating?.score ?? null,
@@ -32,7 +33,7 @@ function describe(ratings: Review[], comment: string) {
   return [...documents, comment].filter(Boolean).join('\n\n');
 }
 
-// Each mounted delivery owns one queue, including while its model is hidden.
+// Each model owns one queue, including while its tab is hidden.
 export function useEvaluation(result: Result, work: EvaluationWork | undefined, entry: ModelEntry, initialCitationId?: string) {
   const { bureau, dataPrefix, busy } = usePortal();
   const { resultVersionId } = result;
@@ -48,9 +49,10 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
   });
   const [base, setBase] = useState(work);
   const submitted = !!base?.evaluation;
+  const editable = !!work && result.canEvaluate && !submitted;
   const revision = useRef(work?.revision ?? null);
   const { state, error, flush, save, queue, compare } = useAutosave<Draft>(
-    resultVersionId, work?.draft ? 'draft' : work?.evaluation ? 'saved' : 'clean',
+    result.resultId, submitted ? 'saved' : work?.draft ? 'draft' : 'clean',
     async (snapshot, id) => {
       const response = await call<{ revision: string; hasDraft: boolean }>(bureau, path + '?draft=1', 'PUT',
         { resultVersionId, revision: revision.current, ...snapshot }, id);
@@ -58,20 +60,20 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
       return response.hasDraft ? 'draft' : 'saved';
     },
     async snapshot => {
-      const current = await call<Result>(bureau, dataPrefix + '/results/' + result.resultId);
-      if (current.resultVersionId !== resultVersionId || !current.canEvaluate)
-        throw new Error('납품본 또는 평가 권한이 변경되었습니다. 메모를 복사한 뒤 의뢰를 다시 열어 주세요.');
-      const latest = await call<EvaluationWork>(bureau, path + '?draft=1&version=' + result.version);
+      const latest = await call<EvaluationWork>(bureau, path + '?draft=1');
+      if (latest.evaluation) throw new Error('이미 제출한 평가입니다. 의뢰를 다시 열어 주세요.');
+      if (latest.resultVersionId !== resultVersionId)
+        throw new Error('조사 결과가 변경되었습니다. 메모를 복사한 뒤 의뢰를 다시 열어 주세요.');
       const saved = initialRatings(result, latest);
       const rebase = () => { revision.current = latest.revision; setBase(latest); };
       return {
         local: describe(snapshot.ratings, snapshot.comment),
-        server: describe(saved, latest.draft?.comment ?? latest.evaluation?.comment ?? ''),
+        server: describe(saved, latest.draft?.comment ?? ''),
         rebase,
         accept() {
           rebase();
           setRatings(saved);
-          return latest.draft ? 'draft' : latest.evaluation ? 'saved' : 'clean';
+          return latest.draft ? 'draft' : 'clean';
         },
       };
     },
@@ -79,14 +81,14 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
 
   function snapshot(next: Review[], index: number): Draft {
     // Keep comments saved by older clients when editing document ratings.
-    const comment = base?.draft?.comment ?? base?.evaluation?.comment ?? '';
+    const comment = base?.draft?.comment ?? '';
     return { ratings: next, comment, selectedCitationId: next[index]?.citationId ?? null, viewedAt: Date.now() };
   }
 
   function select(index: number) {
     if (index === selected) return;
     setSelected(index);
-    if (work && !busy && (!submitted || state === 'draft' || state === 'saving')) save(snapshot(ratings, index));
+    if (editable && !busy) save(snapshot(ratings, index));
   }
 
   // Only reset the cursor on entry via Next. Rating a document must never advance it automatically.
@@ -100,14 +102,14 @@ export function useEvaluation(result: Result, work: EvaluationWork | undefined, 
   }
 
   const rememberModel = useEffectEvent(() => {
-    if (work && ratings.length && (!submitted || state === 'draft')) queue(snapshot(ratings, selected));
+    if (editable && ratings.length) queue(snapshot(ratings, selected));
   });
   useEffect(() => {
     if (entry === 'switch' || entry === 'next') rememberModel();
   }, [entry]);
 
   function update<K extends 'score' | 'cited' | 'memo'>(index: number, field: K, value: Review[K]) {
-    if (!work || busy || ratings[index][field] === value) return;
+    if (!editable || busy || ratings[index][field] === value) return;
     const next = ratings.map((r,i) => i === index ? { ...r, [field]: value } : r);
     setRatings(next);
     save(snapshot(next, index));

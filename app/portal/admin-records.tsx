@@ -78,9 +78,10 @@ function ReportDetails({ report }: { report: Report }) {
   const path = dataPrefix + '/results/' + report.jobId;
   const version = '?version=' + report.version;
   const result = useData<Result>(bureau, path + version, portal.revision);
-  const evaluation = useData<{evaluation: Evaluation | null}>(bureau, path + '/evaluation' + version, portal.revision);
+  const evaluation = useData<{evaluation: Evaluation | null}>(bureau, path + '/evaluation', portal.revision);
   const payload = result.data?.payload;
-  const review = evaluation.data?.evaluation;
+  const submitted = evaluation.data?.evaluation;
+  const review = submitted?.resultVersionId === result.data?.resultVersionId ? submitted : null;
   const selected = payload?.citations.find(c => c.rank === rank);
   const rating = review?.ratings.find(r => r.citationId === selected?.citationId);
   const error = result.error || evaluation.error;

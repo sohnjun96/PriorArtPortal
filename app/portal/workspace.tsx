@@ -65,15 +65,15 @@ function openResult(go: Go, item: RequestRow, job: Job, showResults = false) {
 }
 
 function resultAction(job: Job) {
-  if (job.draftAt != null) return job.evaluated ? '수정 계속' : '이어서 평가';
-  return job.evaluated ? '결과 보기' : '평가하기';
+  if (job.evaluated) return '결과 보기';
+  return job.draftAt != null ? '이어서 평가' : '평가하기';
 }
 
 function RequestItem({ item, go, showDetails }: {
   item: RequestRow; go: Go; showDetails: () => void;
 }) {
   const { busy } = usePortal();
-  const unfinished = item.jobs.filter(job => job.resultId && (!job.evaluated || job.draftAt != null));
+  const unfinished = item.jobs.filter(job => job.resultId && !job.evaluated);
   const next = unfinished.sort((a, b) => (b.draftAt ?? -1) - (a.draftAt ?? -1))[0]
     ?? item.jobs.find(job => job.resultId);
   const open = next ? () => openResult(go, item, next, item.evaluationState === 'complete' && !unfinished.length) : showDetails;
