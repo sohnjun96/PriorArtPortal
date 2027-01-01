@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { LensDrawing, ProcessorDrawing } from './login-drawings';
+import { ProcessorDrawing } from './login-drawings';
+import { prepareGlobe } from './login-globe';
 
 const bands = [
   ['#6687ff', '#6758fb', '#3997ff'],
@@ -59,23 +60,30 @@ function paint(ctx: CanvasRenderingContext2D, width: number, height: number, tim
 
 function LoginBackground() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const globe = useRef<HTMLCanvasElement>(null);
   const elapsed = useRef(0);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
     const node = canvas.current;
+    const earth = globe.current;
     const ctx = node?.getContext('2d');
-    if (!node || !ctx) return;
+    if (!node || !ctx || !earth) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0;
     let last = 0;
     let width = 0;
     let height = 0;
+    let drawGlobe: ReturnType<typeof prepareGlobe>;
+    const draw = () => {
+      paint(ctx, width, height, elapsed.current);
+      drawGlobe?.(elapsed.current);
+    };
     const animate = (now: number) => {
       frame = requestAnimationFrame(animate);
       if (now - last < 1000 / 30 - 1) return;
       elapsed.current += last ? Math.min(now - last, 100) / 1000 : 0;
       last = now;
-      paint(ctx, width, height, elapsed.current);
+      draw();
     };
     const redraw = () => {
       cancelAnimationFrame(frame);
@@ -89,11 +97,13 @@ function LoginBackground() {
       node.width = Math.round(width * ratio);
       node.height = Math.round(height * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      paint(ctx, width, height, elapsed.current);
+      drawGlobe = prepareGlobe(earth);
+      draw();
       if (!paused && !reduced.matches) frame = requestAnimationFrame(animate);
     };
     const observer = new ResizeObserver(redraw);
     observer.observe(node);
+    observer.observe(earth);
     reduced.addEventListener('change', redraw);
     document.addEventListener('visibilitychange', redraw);
     redraw();
@@ -107,10 +117,10 @@ function LoginBackground() {
 
   const label = paused ? '배경 애니메이션 재생' : '배경 애니메이션 일시정지';
   return <>
-    <div className="pp-login-art" data-paused={paused} aria-hidden="true">
-      <LensDrawing />
+    <div className="pp-login-art" data-paused={paused} aria-hidden="true" inert>
       <ProcessorDrawing />
-      <canvas ref={canvas} />
+      <canvas ref={globe} className="pp-login-globe" />
+      <canvas ref={canvas} className="pp-login-ribbons" />
     </div>
     <button className="pp-motion" type="button" aria-label={label} title={label} onClick={() => setPaused(!paused)}>
       <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">

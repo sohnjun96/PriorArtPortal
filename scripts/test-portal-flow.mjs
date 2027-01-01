@@ -49,7 +49,8 @@ async function verifyPageStyles() {
     assert.match(result.headers.get('Content-Type'), /^text\/css/i);
     return result.text();
   }));
-  for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-login-art', 'pp-motion', 'pp-role', 'notice-markdown',
+  for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-login-art', 'pp-login-globe', 'pp-login-ribbons',
+    'pp-chip-core', 'pp-motion', 'pp-role', 'notice-markdown',
     'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog', 'pp-notice',
     'pp-stat-metrics', 'pp-performance-chart', 'pp-notice-overview', 'pp-notice-table',
     'pp-api', 'pp-reader-stage', 'pp-reader-layout', 'pp-reader-choice', 'pp-reader-inspector', 'pp-reader-copy',
@@ -60,7 +61,9 @@ async function verifyPageStyles() {
     'pp-request-action', 'pp-request-refresh', 'pp-partial-result', 'pp-reader-actions', 'pp-reader-cite', 'pp-reader-facts']) {
     assert.ok(css.some(text => text.includes('.' + name)), 'Missing portal stylesheet rule .' + name);
   }
-  for (const name of ['pp-login-org', 'pp-login-link', 'pp-login-steps', 'pp-verified-code', 'pp-stat-ring', 'pp-reader-progress', 'pp-reader-dialog', 'pp-reader-claims', 'pp-delivery-list', 'pp-overall-row', 'pp-result-edit', 'pp-reader-comment', 'pp-eval-jump']) {
+  for (const name of ['pp-optics', 'pp-lens-glass', 'pp-login-org', 'pp-login-link', 'pp-login-steps', 'pp-verified-code',
+    'pp-stat-ring', 'pp-reader-progress', 'pp-reader-dialog', 'pp-reader-claims', 'pp-delivery-list', 'pp-overall-row',
+    'pp-result-edit', 'pp-reader-comment', 'pp-eval-jump']) {
     assert.ok(!css.some(text => text.includes('.' + name)), 'Unexpected obsolete portal style .' + name);
   }
   assert.ok(css.some(text => text.includes('Noto Sans KR Variable') && text.includes('noto-sans-kr-')),
