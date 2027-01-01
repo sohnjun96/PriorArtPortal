@@ -579,7 +579,7 @@ async function submitRequest(api, applicationNumber) {
 const cases = '/admin/cases', references = '/admin/literature';
 const ratingsPath = '/stats/monthly?detail=ratings';
 const managerPaths = [cases, references, cases + '?detail=filters', references + '?detail=filters', ratingsPath];
-const restricted = [rootPath + '/cases', rootPath + '/literature', cases + '?all=1', references + '?all=1',
+const restricted = ['/admin/activity', '/admin/activity?all=1', rootPath + '/cases', rootPath + '/literature', cases + '?all=1', references + '?all=1',
   cases + '?includeDemo=1', references + '?includeDemo=1'];
 async function checkAdminRecords(admin) {
   const demos = await admin(cases + '?includeDemo=1');
@@ -1536,6 +1536,54 @@ async function checkCatalog(admin, worker) {
   await checkFamilyUsage({db,frontier,examiner,request:pinnedRequest,second});
 }
 
+async function checkActivityLog(admin, db) {
+  const path = '/admin/activity?all=1&date=1999-02-01';
+  await admin(path + '&page=0', 'GET', undefined, 400);
+  await admin(path + '&result=invalid', 'GET', undefined, 400);
+  await admin('/admin/activity?date=1999-02-29', 'GET', undefined, 400);
+  // The failed provider calls above ran through the real API error handler.
+  const error = await db.prepare(`SELECT * FROM portal_events WHERE bureau='샘플' AND action='system.error' AND resource='502'`).first();
+  assert.ok(error && !error.detail && !error.actor);
+  const job = await db.prepare(`SELECT r.id,r.number,j.result_id,j.model FROM portal_requests r
+    JOIN portal_jobs j ON j.request_id=r.id WHERE r.bureau='샘플' AND j.result_id IS NOT NULL LIMIT 1`).first();
+  const business = (action, resource, date='1999-02-01T00:00:00.000Z') => db.prepare(
+    "INSERT INTO portal_events VALUES (?,'sample-examiner','샘플',?,?,?,'내부 전용')"
+  ).bind(crypto.randomUUID(), action, resource, date);
+  const login = (action, date) => db.prepare(
+    "INSERT INTO portal_auth_events VALUES (?,'sample-examiner',?,'','샘플',?)"
+  ).bind(crypto.randomUUID(), action, date);
+  await db.batch([
+    login('login.failure', '1999-01-31T14:59:59.999Z'),
+    login('login.success', '1999-01-31T15:00:00.000Z'),
+    login('login.success', '1999-02-01T00:00:00.000Z'),
+    login('login.failure', '1999-02-01T14:59:59.999Z'),
+    login('login.failure', '1999-02-01T15:00:00.000Z'),
+    business('POST /requests', job.id), business('POST /jobs/test/results', job.result_id),
+    business('POST /api/v2/assignments/test/jobs/test/deliveries', job.result_id),
+    business('PUT /results/test', job.result_id), business('POST /requests/test/evaluation', job.result_id),
+    business('system.error', '500'), business('POST /jobs/test/failure', 'test'),
+    ...Array.from({length:18}, () => business('PUT /notice', '샘플')),
+  ]);
+  const first = await admin(path);
+  assert.deepEqual(first.summary, {visitors:1, loginFailures:1, requests:1, deliveries:2, errors:1, total:28, failures:3});
+  const last = await admin(path + '&page=2');
+  assert.deepEqual([first.pages, first.items.length, last.items.length], [2,25,3]);
+  const items = [...first.items, ...last.items];
+  assert.equal(new Set(items.map(item => item.id)).size, 28);
+  assert.equal(items[0].created,'1999-02-01T14:59:59.999Z');
+  assert.equal(items.at(-1).created,'1999-01-31T15:00:00.000Z');
+  const evaluated = items.find(item => item.action==='평가 완료');
+  assert.equal(evaluated.target, job.number.slice(0,8) + '*******');
+  assert.equal(evaluated.model, job.model);
+  assert.ok(!JSON.stringify(items).includes(job.number) && !JSON.stringify(items).includes('내부 전용'));
+  const failed = await admin(path + '&result=failure');
+  assert.deepEqual(failed.items, items.filter(item => item.failed));
+  assert.deepEqual(failed.summary, first.summary);
+  assert.equal((await admin(path + '&result=success')).total, 25);
+  assert.deepEqual(await admin(path), first);
+  console.log('Passed daily activity, Korean day boundaries, masking, separate errors and login counts, filters and paging.');
+}
+
 try {
   const admin = client();
   const listPath = rootPath + '/requests';
@@ -1690,6 +1738,7 @@ try {
   console.log('Passed utilization filters, evaluation visibility, saved grades and pagination.');
   await checkMonthlyQuotas(admin,db);
   await checkDeliveryMetrics(admin,db);
+  await checkActivityLog(admin,db);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM portal_events WHERE detail LIKE '%샘플 검색 지시문%'").first()).n,0);
 } finally {
   await sandbox.dispose();

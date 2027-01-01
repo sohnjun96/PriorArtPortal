@@ -54,3 +54,5 @@ verify('migrations/0019_account_passwords.sql', 'Manager-provisioned passwords a
   statements('PASSWORD_SCHEMA', 'app/lib/portal/auth.ts'));
 verify('migrations/0020_account_logins.sql', 'Reserve login names for password accounts and keep historical report ownership separate.',
   statements('ACCOUNT_LOGIN_SCHEMA', 'app/lib/portal/auth.ts'));
+verify('migrations/0021_activity_index.sql', 'Bound authentication history reads to one workspace and day.',
+  statements('ACTIVITY_INDEX', 'app/lib/portal/auth.ts'));

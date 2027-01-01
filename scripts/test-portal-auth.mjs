@@ -165,6 +165,10 @@ try {
   const firstSession = await login({ ...initialLogin, newPassword: password });
   await assert.rejects(() => login(initialLogin), bad(401));
   const user = await api(firstSession, 'GET', '/me');
+  // The first-change prompt and ordinary /me calls must not create a sign-in event.
+  const signIns = await db.prepare(`SELECT action FROM portal_auth_events
+    WHERE actor_id=? AND bureau=? AND action LIKE 'login.%' ORDER BY rowid`).bind(user.id, scope).all();
+  assert.deepEqual(signIns.results.map(row => row.action), ['login.success', 'login.failure']);
   assert.equal(user.id, created.id);
   assert.equal(user.loginId, normalized.loginId);
   assert.notEqual(user.id, 'sample-admin');
@@ -506,8 +510,12 @@ try {
   const signedIn = await login({ ...oneCharacter, password: '!' });
   assert.equal((await api(signedIn, 'GET', '/me')).id, shortAccount.id);
   const absent = { loginId: '비등록', password };
+  const unknownFailures = async () => (await db.prepare(`SELECT count(*) AS n FROM portal_auth_events
+    WHERE actor_id='' AND target_id='' AND action='login.failure' AND bureau=?`).bind(scope).first()).n;
+  const priorFailures = await unknownFailures();
   for (let failed = 0; failed < 10; failed++) await assert.rejects(() => signInResponse(absent), bad(401));
   await assert.rejects(() => signInResponse(absent), bad(429));
+  assert.equal(await unknownFailures(), priorFailures + 10);
   assert.deepEqual(await api(await login(link), 'GET', '/me'), managerUser);
 
   await api(frontier, 'POST', '/auth/logout');

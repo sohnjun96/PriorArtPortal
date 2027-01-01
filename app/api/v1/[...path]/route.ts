@@ -10,6 +10,7 @@ import { deliver, resultRoute } from '@/app/lib/portal/results';
 import { evaluationResults } from '@/app/lib/portal/evaluation-results';
 import { monthlyStats } from '@/app/lib/portal/stats';
 import { adminRecords } from '@/app/lib/portal/admin-records';
+import { activityLog } from '@/app/lib/portal/activity';
 import { noticeEndpoint } from '@/app/lib/portal/notice';
 import { utilizationEndpoint } from '@/app/lib/portal/assessments';
 import { manualUtilization } from '@/app/lib/portal/manual-utilization';
@@ -58,6 +59,7 @@ async function route(request:Request) {
   if (method==='POST' && path==='/applications/lookup') return lookup(c);
   if (method==='GET' && path==='/stats/monthly') return monthlyStats(c);
   if (scope==='admin') {
+    if (method==='GET' && path==='/admin/activity') return activityLog(c);
     if (method==='GET' && path==='/admin/intake') return bureauIntake(c);
     if (resource==='jobs' && action && (extra==='retry' || extra==='recall') && method==='POST') return changeJob(c,action,extra);
     if (resource==='bureaus' && action && extra==='policy' && ['GET','PUT'].includes(method)) {

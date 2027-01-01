@@ -110,10 +110,14 @@ export const ACCOUNT_LOGIN_SCHEMA = [
       AND NOT EXISTS (SELECT 1 FROM portal_account_logins a WHERE a.scope=l.scope AND a.login_id=l.login_id)`,
 ];
 
+export const ACTIVITY_INDEX = [
+  'CREATE INDEX IF NOT EXISTS portal_auth_event_lookup ON portal_auth_events(bureau,created_at)',
+];
+
 const ready = new WeakMap<D1Database, Promise<void>>();
 async function init(db: D1Database) {
   if (!ready.has(db)) {
-    ready.set(db, db.batch([...AUTH_SCHEMA, ...LOGIN_SCHEMA, ...ORG_LOGIN_SCHEMA, ...PASSWORD_SCHEMA, ...ACCOUNT_LOGIN_SCHEMA]
+    ready.set(db, db.batch([...AUTH_SCHEMA, ...LOGIN_SCHEMA, ...ORG_LOGIN_SCHEMA, ...PASSWORD_SCHEMA, ...ACCOUNT_LOGIN_SCHEMA, ...ACTIVITY_INDEX]
       .map(sql => db.prepare(sql))).then(() => undefined)
       .catch(error => { ready.delete(db); throw error; }));
   }
@@ -255,6 +259,17 @@ async function passwordAccount(db: D1Database, bureau: string, loginId: string) 
     row.id !== ADMIN_ID && sample(row.bureau) === sample(bureau) ? row : undefined;
 }
 
+// Only record attempts that passed the rate limiter. Never persist a typed login name or password.
+async function failedLogin(db: D1Database, bureau: string, userId = ''): Promise<never> {
+  try {
+    await db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
+      VALUES (?,?,'login.failure','',?,?)`).bind(id(), userId, bureau, iso()).run();
+  } catch {
+    console.warn('Portal login event unavailable');
+  }
+  throw unauthorized();
+}
+
 async function login(request: Request, db: D1Database, bureau: string, body: LoginBody) {
   let userId: string;
   let expectedHash: string | undefined;
@@ -275,14 +290,15 @@ async function login(request: Request, db: D1Database, bureau: string, body: Log
     const release = await reserveAttempt(db, request, loginScope(bureau), loginId);
     if (admin) {
       const expected = await adminHash(db);
-      if (!expected || !equalSecret(await digest(password), expected)) throw unauthorized();
+      if (!expected || !equalSecret(await digest(password), expected)) return failedLogin(db, bureau, ADMIN_ID);
       userId = ADMIN_ID;
       const home = organizations(bureau)[0];
       writes.push(db.prepare(`INSERT OR IGNORE INTO portal_users (id,bureau,division,is_admin,created_at)
         VALUES (?,?,?,1,?)`).bind(userId, home.bureau, home.divisions[0], iso()));
     } else {
       const row = await passwordAccount(db, bureau, loginId);
-      if (!await verifyPassword(password, row?.password_hash) || !row) throw unauthorized();
+      if (!await verifyPassword(password, row?.password_hash) || !row)
+        return failedLogin(db, row?.bureau ?? bureau, row?.id);
       userId = row.id;
       expectedLogin = loginId;
       expectedHash = row.password_hash;
@@ -312,6 +328,11 @@ async function login(request: Request, db: D1Database, bureau: string, body: Log
         WHERE p.user_id=u.id AND p.password_hash=? AND p.must_change=0 AND l.login_id=? AND l.scope=?))`)
       .bind(hash, iso(MAX_AGE * 1000), userId, Number(userId === ADMIN_ID || userId === 'sample-admin'),
         SAMPLE_BUREAU, Number(sample(bureau)), expectedHash ?? null, expectedHash ?? null, expectedLogin ?? null, loginScope(bureau)),
+    // A password-change prompt or a stale credential must not count as a sign-in.
+    db.prepare(`INSERT INTO portal_auth_events (id,actor_id,action,target_id,bureau,created_at)
+      SELECT ?,u.id,'login.success','',CASE WHEN u.is_admin=1 THEN ? ELSE u.bureau END,?
+      FROM portal_sessions s JOIN portal_users u ON u.id=s.user_id WHERE s.token_hash=?`)
+      .bind(id(), bureau, iso(), hash),
     db.prepare(users + ' JOIN portal_sessions s ON s.user_id=u.id WHERE s.token_hash=?').bind(hash),
   );
   const results = await db.batch<UserRow>(writes);

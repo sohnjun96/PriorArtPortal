@@ -16,6 +16,7 @@ import './portal/api-guide.css';
 import './portal/workspace.css';
 import './portal/new-request.css';
 import './portal/admin-records.css';
+import './portal/activity-log.css';
 import './portal/report-reader.css';
 import './portal/evaluation-results.css';
 import './portal/utilization.css';

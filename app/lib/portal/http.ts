@@ -1,4 +1,6 @@
-import { object, PortalError, required } from './common';
+import { parseBureau } from '@/app/lib/bureaus';
+import { database } from '@/app/lib/runtime-env';
+import { iso, object, PortalError, required } from './common';
 
 export async function parsePortalBody(request:Request, url:URL) {
   if (request.method==='GET') return {};
@@ -41,6 +43,19 @@ export async function portalResponse(request:Request, route:(request:Request) =>
       console.warn('Portal lookup failed',requestId,error.code);
     response = Response.json({error:known ? error.message : '처리 중 오류가 발생했습니다. 요청 번호를 관리자에게 알려 주세요.',
       code:known ? error.code : 'INTERNAL',requestId},{status:known ? error.status : 500});
+  }
+  if (response.status >= 500) {
+    const bureau = new URL(request.url).searchParams.get('bureau');
+    if (bureau === 'portal' || parseBureau(bureau)) {
+      try {
+        // Retain the public request ID for support, never a URL, request body or provider exception.
+        await database().prepare(`INSERT INTO portal_events (id,actor,bureau,action,resource,created,detail)
+          VALUES (?,'',?,'system.error',?,?,'')`).bind(requestId, bureau, String(response.status), iso()).run();
+      } catch {
+        // A database outage must not replace the original error response.
+        console.warn('Portal error event unavailable', requestId);
+      }
+    }
   }
   response.headers.set('Cache-Control','private, no-store');
   response.headers.set('X-Content-Type-Options','nosniff');

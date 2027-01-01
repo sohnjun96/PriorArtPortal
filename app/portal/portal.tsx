@@ -13,6 +13,7 @@ import type { Actor, View } from './types';
 import { Accounts, Profile } from './management';
 import { Administration } from './administration';
 import { AdminRecords } from './admin-records';
+import { ActivityLog } from './activity-log';
 import { Statistics } from './statistics';
 import { Jobs, Requests, initialFilters, initialJobFilters } from './workspace';
 import NewRequest from './new-request';
@@ -241,6 +242,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'examiners': page = target && <Administration key={target} actor={actor} section={view.page} />; break;
       case 'cases':
       case 'literature': page = target && <AdminRecords key={view.page} section={view.page} admin={actor.role === 'admin'} />; break;
+      case 'activity': page = target && actor.role === 'admin' && <ActivityLog />; break;
       case 'keys': page = target && <Accounts key={target} />; break;
       case 'profile': page = <Profile actor={actor} onSignedOut={reload} />; break;
       default: page = <Requests key={actor.id} go={go} actor={actor} filters={filters} setFilters={setFilters} returnTo={returnTo} />;
@@ -254,7 +256,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
-        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin', 'divisions', 'stats', 'report', 'models', 'examiners'].includes(view.page) &&
+        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin', 'divisions', 'stats', 'report', 'models', 'examiners', 'activity'].includes(view.page) &&
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
       </main>

@@ -17,7 +17,7 @@ const desktop = () => false;
 
 type MenuItem = { page: Exclude<View['page'], 'read' | 'deliver' | 'lookup' | 'divisions' | 'report'>; label: string; icon: SelectableIconName };
 
-function workMenu(canManage: boolean) {
+function workMenu(canManage: boolean, admin: boolean) {
   const items: MenuItem[] = [{ page: 'requests', label: '내 의뢰', icon: 'clipboard-list' }];
   if (canManage) items.push(
     { page: 'jobs', label: 'AI 검색', icon: 'search4' },
@@ -29,6 +29,7 @@ function workMenu(canManage: boolean) {
     { page: 'examiners', label: '심사관 관리', icon: 'users3' },
     { page: 'models', label: 'AI 모델과 프롬프트', icon: 'cpu' },
   );
+  if (admin) items.push({ page: 'activity', label: '활동 로그', icon: 'clock-circle' });
   items.push({ page: 'profile', label: '내 정보', icon: 'user-circle' });
   return items;
 }
@@ -71,7 +72,7 @@ export default function Navigation({ actor, view, go, signOut }: {
     } else if (!discard()) event.preventDefault();
     else close();
   };
-  const items = workMenu(bureaus.length > 0);
+  const items = workMenu(bureaus.length > 0, actor.role === 'admin');
   const shortNames: Partial<Record<MenuItem['page'], string>> = {
     literature: '선행기술', examiners: '심사관', models: 'AI 모델',
   };
@@ -108,7 +109,7 @@ export default function Navigation({ actor, view, go, signOut }: {
     </div>
     <nav className="pp-nav" aria-label="조사 포털">
       {group(['requests', 'jobs'], '조사 업무')}
-      {group(['admin', 'stats', 'cases', 'literature', 'examiners', 'models'], '관리')}
+      {group(['admin', 'stats', 'cases', 'literature', 'examiners', 'models', 'activity'], '관리')}
       {group(['keys', 'profile'])}
     </nav>
     <div className="pp-side-tools">

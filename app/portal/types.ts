@@ -37,7 +37,7 @@ export type Result = {
 };
 export type Rating = { citationId: string; rank: number; cited: boolean | null; score: number };
 export type Evaluation = { resultVersionId: string; ratings: Rating[]; comment: string };
-export type AdminPage = 'admin' | 'examiners' | 'models' | 'cases' | 'literature';
+export type AdminPage = 'admin' | 'examiners' | 'models' | 'cases' | 'literature' | 'activity';
 type DivisionView = { page: 'divisions'; bureau: string; division?: string };
 export type ReportView = { page: 'report'; from: { page: 'admin' | 'stats' } | DivisionView; selection: ReportSelection };
 export type View =
