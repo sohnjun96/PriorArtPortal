@@ -247,7 +247,7 @@ export function Statistics({ actor, go, detailed, drill, usage }: {
   const admin = actor.role === 'admin';
   const defaults = () => initialFilters(admin && bureaus.length > 1);
   const [overview, setOverview] = useState<{ filters: Filters; chart: ChartView }>(() => ({
-    filters: defaults(), chart: { section: 'evaluation', graph: false },
+    filters: defaults(), chart: { section: 'delivery', graph: false },
   }));
   const [divisions, setDivisions] = useState(overview);
   const [models, setModels] = useState(overview);

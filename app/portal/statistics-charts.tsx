@@ -26,7 +26,7 @@ export function Overview({ stats }: { stats?: Stats }) {
 }
 
 const DistributionChart = lazy(() => import('./distribution-chart'));
-export const chartSections = { evaluation: '품질평가', usage: usageTitle, delivery: '납품 현황' };
+export const chartSections = { delivery: '납품 현황', evaluation: '품질평가', usage: usageTitle };
 
 function PerformanceGrid({ section, group, rows, total, graph, renderRow, nameLabel = breakdownLabels[group] }: {
   section: PerformanceSection; group: Breakdown; rows: PerformanceRow[]; total: PerformanceRow; graph: boolean;
