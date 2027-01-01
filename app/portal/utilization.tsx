@@ -40,18 +40,29 @@ function Novelty({hit,grade}:{hit:boolean | null; grade:Grade}) {
 
 type AssessedNotice = Assessment['notices'][number];
 
-function LinkEvidence({link}:{link:FamilyLink}) {
-  const labels={application:'동일 출원',simple:'동일 패밀리',technical:'인용 구성 일치',review:'추가 검증'};
+const proofLabels={application:'동일 출원',simple:'동일 패밀리',technical:'인용 구성 일치',review:'추가 검증'};
+type OpenProof = (link: FamilyLink, trigger: HTMLButtonElement) => void;
+
+export function FamilyProof({link}:{link:FamilyLink}) {
   const proof=link.evidence;
-  return <details className="pp-family-proof" data-review={link.basis==='review'}>
-    <summary>{labels[link.basis]}</summary>
-    {link.basis==='review' && <span>{link.models.map(modelText).join(' · ')} {link.name}</span>}
+  return <>
     <span>{link.source}</span>
     {link.date && <span>공보 발행일 <time>{link.date}</time></span>}
     {link.reason && <span>{link.reason}</span>}
     {proof && <><b>거절이유</b><span>{proof.notice}</span>
       <b>인용 공보</b><span>{proof.cited}</span>
       <b>납품 공보</b><span>{proof.supplied}</span></>}
+  </>;
+}
+
+function LinkEvidence({link,openProof}:{link:FamilyLink;openProof?:OpenProof}) {
+  const label = proofLabels[link.basis];
+  if (openProof) return <button type="button" className="pp-proof-link" data-review={link.basis==='review'}
+    onClick={event => openProof(link, event.currentTarget)}>{label}<AppIcon name="arrow-right2" size={14} /></button>;
+  return <details className="pp-family-proof" data-review={link.basis==='review'}>
+    <summary>{label}</summary>
+    {link.basis==='review' && <span>{link.models.map(modelText).join(' · ')} {link.name}</span>}
+    <FamilyProof link={link} />
   </details>;
 }
 
@@ -67,7 +78,9 @@ function MatchSummary({ findings }: {findings:(AssessedNotice['findings'][number
   </div>;
 }
 
-function Notice({ notice, model, partial = false }: { notice: AssessedNotice; model?: string; partial?: boolean }) {
+function Notice({ notice, model, showMatches = false, openProof }: {
+  notice: AssessedNotice; model?: string; showMatches?: boolean; openProof?: OpenProof;
+}) {
   const findings = notice.findings.map(ref => ({
     ...ref, matches: ref.matches.filter(match => !model || match.model === model),
     reviews: ref.links?.filter(link=>link.basis==='review' && (!model || link.models.includes(model))) ?? [],
@@ -76,7 +89,7 @@ function Notice({ notice, model, partial = false }: { notice: AssessedNotice; mo
     <small>발송번호 {notice.event.sendNumber} · {notice.source==='pdf' && '통지서 PDF · '}{methods[notice.method]}
       {notice.kind==='cited' && notice.inventiveStep!=null && (notice.inventiveStep ? ' · 진보성 통지' : ' · 진보성 미통지')}
     </small>
-    {partial && <MatchSummary findings={findings} />}
+    {showMatches && <MatchSummary findings={findings} />}
     {findings.length > 0 && <table className="pp-util-comparison" aria-label="인용문헌 대조">
       <thead><tr>
         <th scope="col">통지서 인용문헌</th>
@@ -90,23 +103,23 @@ function Notice({ notice, model, partial = false }: { notice: AssessedNotice; mo
         </div></th>
         <td>{ref.novelty == null ? '미확인' : ref.novelty ? '해당' : '비해당'}</td>
         <td><div className="pp-util-matches">
-          {partial && (!!ref.matches.length || !ref.reviews.length) &&
+          {showMatches && (!!ref.matches.length || !ref.reviews.length) &&
             <b data-matched={ref.matches.length > 0}>{ref.matches.length ? '일치' : '불일치'}</b>}
           {ref.matches.length ? <div>{ref.matches.map(m => <div key={m.model + '/' + m.rank}>
-            <strong>{modelText(m.model)} {m.rank}위{!partial && ' 일치'}</strong>
+            <strong>{modelText(m.model)} {m.rank}위{!showMatches && ' 일치'}</strong>
             {m.name !== ref.name && <span>{m.name}</span>}
-            {m.link!==undefined && ref.links?.[m.link] ? <LinkEvidence link={ref.links[m.link]} />
-              : ref.kind==='patent' && <span>문헌번호 일치</span>}
-          </div>)}</div> : !partial && !ref.reviews.length && '일치 없음'}
-          {ref.reviews.map(link=><LinkEvidence key={link.key} link={link} />)}
+            {m.link!==undefined && ref.links?.[m.link] ? <LinkEvidence link={ref.links[m.link]} openProof={openProof} />
+              : ref.kind==='patent' && (!showMatches || m.name !== ref.name) && <span>문헌번호 일치</span>}
+          </div>)}</div> : !showMatches && !ref.reviews.length && '일치 없음'}
+          {ref.reviews.map(link=><LinkEvidence key={link.key} link={link} openProof={openProof} />)}
         </div></td>
       </tr>)}</tbody>
     </table>}
   </div>;
 }
 
-export function NoticeEvidence({ item, model, partial = false }: {
-  item: Item & {manual?:number}; model?: string; partial?: boolean;
+export function NoticeEvidence({ item, model, partial = false, openProof }: {
+  item: Item & {manual?:number}; model?: string; partial?: boolean; openProof?: OpenProof;
 }) {
   const { bureau, revision } = usePortal();
   const scope = item.demo ? bureau : item.bureau;
@@ -119,7 +132,7 @@ export function NoticeEvidence({ item, model, partial = false }: {
     : !data ? <p role="status">인용문헌 대조 결과를 불러오는 중</p>
     : data.stale ? <p>납품본이 변경되어 기존 대조 결과를 표시할 수 없습니다.</p>
     : !first?.findings.length ? <p>첫 통지서의 인용문헌 정보가 없어 대조할 수 없습니다.</p>
-    : <Notice notice={first} model={model} partial={partial} />;
+    : <Notice notice={first} model={model} showMatches openProof={openProof} />;
   if (!selected) return comparison;
   return <div className="pp-usage-manual">
     <b>직권 판정에서 선택한 문헌</b>

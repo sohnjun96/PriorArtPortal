@@ -2,11 +2,12 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import AppIcon from '@/app/components/app-icon';
 import { usePortal } from './common';
 
-export function RecordDialog({ title, children, close, back, size }: {
-  title: ReactNode; children: ReactNode; close: () => void; back?: () => void; size: 'filters' | 'case' | 'report' | 'utilization';
+export function RecordDialog({ title, children, close, back, backLabel = '의뢰 상세로 돌아가기', size }: {
+  title: ReactNode; children: ReactNode; close: () => void; back?: () => void; backLabel?: string; size: 'filters' | 'case' | 'report' | 'utilization';
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const canGoBack = !!back;
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -15,11 +16,11 @@ export function RecordDialog({ title, children, close, back, size }: {
   useLayoutEffect(() => {
     const dialog = ref.current!;
     (dialog.querySelector<HTMLElement>('[data-initial]:enabled') ?? dialog.querySelector<HTMLButtonElement>('header button'))?.focus();
-  }, [size]);
+  }, [size, canGoBack]);
   return <dialog ref={ref} className="pp-work-dialog pp-record-dialog" data-size={size} aria-labelledby={id}
     onCancel={event => { event.preventDefault(); (back ?? close)(); }}>
     <header className="pp-head">
-      {back && <button type="button" aria-label="의뢰 상세로 돌아가기" onClick={back}><AppIcon name="arrow-left" /></button>}
+      {back && <button type="button" aria-label={backLabel} onClick={back}><AppIcon name="arrow-left" /></button>}
       <h2 id={id}>{title}</h2>
       <button type="button" aria-label="닫기" onClick={close}><AppIcon name="x" size={21} /></button>
     </header>

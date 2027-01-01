@@ -426,9 +426,15 @@
 .pp .pp-report-page .pp-stat-panel > header { min-height: 62px; padding-block: 12px; }
 .pp h2 .pp-stat-total { margin-left: 4px; }
 .pp .pp-report-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.pp .pp-usage-details > .pp-report-filters {
-  justify-content: flex-end; margin: 0 var(--stat-pad); border-top: 1px solid var(--pp-soft); padding-block: 9px;
+.pp .pp-usage-scope {
+  color: var(--stat-text); font-size: 14px; padding-left: 16px; border-left: 1px solid var(--stat-line); overflow-wrap: anywhere;
 }
+.pp .pp-usage-heading, .pp .pp-usage-heading h1 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.pp .pp-usage-heading { justify-content: space-between; }
+.pp .pp-usage-heading h1 { font-size: 26px; }
+.pp .pp-usage-heading h1 span { font-size: 16px; font-weight: 500; color: var(--stat-text); white-space: nowrap; }
+.pp .pp-usage-heading h1 b { color: var(--stat-blue); margin-left: 3px; }
+.pp .pp-usage-details > .pp-report-filters { padding: 8px var(--stat-pad); }
 .pp .pp-report-filters button {
   gap: 6px; padding: 6px 11px; min-height: 38px; border: 0; background: transparent; color: var(--stat-text); font-size: 14px;
 }
@@ -441,43 +447,51 @@
 .pp .pp-stat-results > :is(.pp-wait,.pp-hint) { margin: var(--stat-pad); }
 .pp .pp-stat-results > table > * > tr > :first-child { padding-left: var(--stat-pad); }
 .pp .pp-stat-results > table > * > tr > :last-child { padding-right: var(--stat-pad); }
-.pp .pp-usage-list .pp-usage-case > * { padding-block: 13px; }
-.pp .pp-usage-date { width: clamp(116px,14cqw,200px); }
-.pp .pp-usage-dispatch { width: clamp(154px,20cqw,270px); }
-.pp :is(.pp-usage-category,.pp-usage-check) { width: clamp(142px,15cqw,200px); }
+.pp .pp-usage-list > table > thead th:first-child { width: clamp(204px, 25cqw, 345px); }
+.pp .pp-usage-details > .pp-usage-list:first-child > table > thead th { border-top: 0; }
+.pp .pp-usage-date { width: clamp(110px, 17cqw, 225px); }
+.pp .pp-usage-type { width: clamp(119px, 18cqw, 240px); }
+.pp .pp-usage-check { width: 123px; }
+.pp .pp-usage-check button { padding: 5px 9px; min-height: 36px; font-size: 14px; color: var(--pp-blue); }
+.pp .pp-usage-list .pp-usage-case > * { padding-block: 3px; }
 .pp .pp-usage-list > table > tbody > .pp-usage-case:last-child > * { border-bottom: none; }
-.pp .pp-usage-case[data-expandable=true] { cursor: pointer; }
-.pp .pp-usage-case[data-open=true] { background: var(--pp-light); }
+.pp .pp-usage-case { cursor: pointer; }
 .pp .pp-usage-case th button {
-  display: flex; width: 100%; min-height: 44px; padding: 0; gap: 10px; border: 0; background: transparent;
-  justify-content: flex-start; text-align: left; font-size: 15px; color: var(--stat-ink);
+  min-height: 42px; padding: 0; gap: 6px; border: 0; background: transparent;
+  font-size: 15px; font-weight: 600; color: var(--stat-blue); white-space: nowrap;
 }
-.pp .pp-usage-case th button .app-icon { color: var(--stat-text); flex: none; }
-.pp .pp-usage-case th button:enabled:hover { background: transparent; }
-.pp .pp-usage-list tbody:has([data-expandable=true]) .pp-usage-case > th > .pp-usage-application { padding-left: 26px; }
-.pp .pp-usage-case th button[aria-expanded=true] .app-icon { transform: rotate(180deg); }
-.pp .pp-usage-case:is(:hover,[data-open=true]) button strong { color: var(--stat-blue); }
-.pp .pp-usage-application { min-width: 0; display: block; font-weight: 400; }
-.pp .pp-usage-application strong { font-weight: 650; white-space: nowrap; }
-.pp .pp-usage-application > span {
-  padding: 1px 5px; margin-left: 6px; border-radius: 4px; background: var(--pp-soft); color: var(--stat-text); font-size: 12px;
+.pp .pp-usage-case th button:enabled:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.pp .pp-usage-dispatch > div { display: flex; gap: 9px; align-items: center; }
+.pp .pp-usage-dispatch time { flex: none; color: var(--stat-text); }
+.pp .pp-usage-dispatch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pp .pp-usage-dispatch .app-icon { color: var(--pp-muted); margin-left: auto; flex: none; }
+.pp .pp-usage-category, .pp .pp-usage-override {
+  display: inline-block; font-size: 13px; font-weight: 600; border-radius: 5px; padding: 3px 8px;
+  color: var(--pp-blue); background: var(--pp-info-bg); white-space: nowrap;
 }
-.pp .pp-usage-case small { display: block; line-height: 1.55; margin-top: 2px; font-size: 14px; overflow-wrap: anywhere; }
-.pp .pp-usage-category span {
-  display: inline-block; font-size: 14px; font-weight: 600; border-radius: 6px; padding: 4px 9px;
-  color: var(--pp-blue); background: var(--pp-info-bg);
-}
-.pp .pp-usage-category [data-category=partial] { color: #6040aa; background: #f0eaff; }
-.pp .pp-usage-category [data-category=none] { color: var(--stat-text); background: var(--pp-soft); }
-.pp .pp-usage-category :is([data-category=basis],[data-category=unresolved]) { background: var(--pp-pending-bg); color: var(--pp-pending); }
-.pp .pp-usage-check button { padding: 6px 10px; min-height: 38px; font-size: 14px; color: var(--pp-blue); }
-.pp .pp-usage-list td.pp-usage-evidence {
-  white-space: normal; overflow-wrap: anywhere; padding: 14px var(--stat-pad); font-size: 14px; background: var(--pp-head);
-}
+.pp .pp-usage-category[data-category=directGrant] { color: var(--pp-good); background: var(--pp-good-bg); }
+.pp .pp-usage-category[data-category=noInventive] { color: #36548b; background: #edf2fa; }
+.pp .pp-usage-category[data-category=partial] { color: #6040aa; background: #f0eaff; }
+.pp .pp-usage-category[data-category=none], .pp .pp-usage-override { color: var(--stat-text); background: var(--pp-soft); }
+.pp .pp-usage-category:is([data-category=basis],[data-category=unresolved]) { background: var(--pp-pending-bg); color: var(--pp-pending); }
+.pp .pp-usage-override { padding: 1px 5px; font-size: 12px; }
+.pp :is(.pp-usage-evidence,.pp-usage-proof) { padding: var(--inset); font-size: 14px; overflow-wrap: anywhere; }
+.pp .pp-usage-meta, .pp .pp-usage-dates { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.pp .pp-usage-meta strong { font-size: 17px; }
+.pp .pp-usage-meta small { margin-left: auto; font-size: 13px; color: var(--stat-text); }
+.pp .pp-usage-evidence h3 { font-size: 16px; margin-top: 10px; line-height: 1.5; }
+.pp .pp-usage-dates { color: var(--stat-text); margin-top: 6px; gap: 2px 18px; }
+.pp .pp-usage-dates:not(:last-child) { margin-bottom: 16px; }
+.pp .pp-usage-reason { background: var(--pp-head); border-radius: 6px; padding: 10px 12px; line-height: 1.6; }
+.pp .pp-usage-reason:not(:last-child) { margin-bottom: 12px; }
 .pp .pp-usage-evidence :is(.pp-util-notice,.pp-util-comparison) { margin: 0; }
-.pp .pp-usage-reason { color: var(--stat-text); font-size: 14px; padding: 4px 0; line-height: 1.6; }
-.pp .pp-usage-reason strong { color: var(--pp-text); margin-right: 8px; }
-.pp .pp-usage-reason:not(:last-child) { margin-bottom: 8px; }
+.pp .pp-usage-evidence button.pp-proof-link {
+  padding: 0; border: 0; background: transparent; color: var(--stat-blue); gap: 4px; min-height: 30px; font-size: 14px;
+}
+.pp .pp-usage-evidence button.pp-proof-link[data-review=true] { color: var(--pp-pending); }
+.pp .pp-usage-evidence button.pp-proof-link:hover { text-decoration: underline; }
+.pp .pp-usage-proof { display: grid; gap: 6px; white-space: pre-line; line-height: 1.6; }
+.pp .pp-usage-proof b { margin-top: 8px; }
 .pp .pp-usage-evidence .pp-util-notice > small { display: none; }
 .pp .pp-usage-manual .pp-manual-list { margin: 6px 0 12px; }
 .pp .pp-usage-manual .pp-manual-list > li { padding: 6px 10px; background: white; }
@@ -509,7 +523,11 @@
 .pp .pp-quality-list .pp-eval-cited[data-undecided=true] { background: var(--pp-pending-bg); color: var(--pp-pending); }
 @container (max-width: 730px) {
   .pp .pp-report-page .pp-stat-panel > header { align-items: flex-start; flex-direction: column; min-height: 0; }
-  .pp .pp-usage-details > .pp-report-filters { justify-content: flex-start; }
+  .pp .pp-usage-page .pp-stat-drill { justify-content: flex-start; gap: 2px 10px; }
+  .pp .pp-usage-scope { padding-left: 10px; font-size: 13px; }
+  .pp .pp-usage-heading h1 { font-size: 22px; gap: 4px 10px; }
+  .pp .pp-usage-heading h1 span { font-size: 15px; }
+  .pp .pp-usage-heading .pp-report-filters { width: 100%; }
   .pp .pp-report-filters button { gap: 4px; padding-inline: 8px; }
   .pp .pp-stat-results > table, .pp .pp-stat-results > table > tbody { display: block; }
   .pp .pp-stat-results > table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -532,22 +550,22 @@
   .pp .pp-quality-list .pp-quality-application small { display: inline; }
   .pp .pp-quality-application small::before { content: ' · '; }
   .pp .pp-usage-list tr.pp-usage-case {
-    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px;
-    padding: 14px var(--stat-pad); font-size: 14px; align-items: center;
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 6px;
+    padding: 6px var(--stat-pad) 12px; align-items: center;
   }
   .pp .pp-usage-list > table > tbody > tr.pp-usage-case > * { width: auto; min-width: 0; padding: 0; border: 0; }
-  .pp .pp-usage-case th { grid-column: 1 / -1; font-size: 15px; margin-bottom: 4px; }
-  .pp .pp-usage-case th button { flex-direction: row-reverse; justify-content: space-between; align-items: flex-start; }
-  .pp .pp-usage-list tbody:has([data-expandable=true]) .pp-usage-case > th > .pp-usage-application { padding-left: 0; }
-  .pp .pp-usage-case th button .app-icon { margin-top: 4px; }
+  .pp .pp-usage-case th button { min-height: 34px; font-size: 14px; flex-wrap: wrap; gap: 4px; justify-content: flex-start; }
+  .pp .pp-usage-case .pp-usage-type { grid-area: 1 / 2; justify-self: end; }
+  .pp .pp-usage-case .pp-usage-category { font-size: 12px; padding: 3px 6px; }
   .pp .pp-usage-case :is(.pp-usage-date,.pp-usage-dispatch) { font-size: 13px; color: var(--stat-text); }
-  .pp .pp-usage-date::before { content: "의뢰일  "; }
+  .pp .pp-usage-date::before { content: '의뢰 '; }
   .pp .pp-usage-dispatch { grid-column: 1 / -1; }
-  .pp .pp-usage-dispatch::before { content: "발송일  "; }
-  .pp .pp-usage-dispatch small { display: inline; font-size: inherit; color: inherit; }
-  .pp .pp-usage-case :is(.pp-usage-category,.pp-usage-check) { grid-area: 2 / 2; }
-  .pp .pp-usage-category span { font-size: 13px; padding: 2px 6px; }
-  .pp .pp-usage-list td.pp-usage-evidence { display: block; border: 0; }
+  .pp .pp-usage-dispatch > div { gap: 4px; }
+  .pp .pp-usage-dispatch > div::before { content: '발송'; flex: none; }
+  .pp .pp-usage-dispatch .app-icon { display: none; }
+  .pp .pp-usage-case .pp-usage-check { grid-area: 2 / 2; }
+  .pp .pp-usage-meta small { margin-left: 0; }
+  .pp .pp-usage-dates { font-size: 13px; }
 }
 @container (max-width: 510px) {
   .pp .pp-report-filters[data-types=false] { width: 100%; gap: 2px; }

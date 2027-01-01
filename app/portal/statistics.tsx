@@ -131,9 +131,10 @@ function ReportPage({ selection, filter, stats, inspect, source, back }: {
         aria-label={source + (source === '운영 현황' ? '으로' : '로') + ' 돌아가기'}>
         <AppIcon name="arrow-left" size={17} />{source}
       </button>
+      {!quality && <span className="pp-usage-scope">{caption}</span>}
     </div>
-    <Heading title={quality ? chartSections.evaluation : usageTitle} info={caption} />
-    {quality ? <QualityPage {...selection} filter={params.toString()} />
+    {quality ? <><Heading title={chartSections.evaluation} info={caption} />
+      <QualityPage {...selection} filter={params.toString()} /></>
       : <UsagePage {...selection} filter={params.toString()} stats={stats} inspect={inspect} />}
   </div>;
 }
