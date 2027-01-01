@@ -66,8 +66,8 @@ export const countText = (n: number) => n.toLocaleString('ko-KR') + '건';
 export const rateText = (n: number, total: number) => percent(n, total) + ' (' + countText(n) + ')';
 const share = (n: number, total: number) => total ? rateText(n, total) : '—';
 export function rateParts(cell: string | number) {
-  const match = typeof cell === 'string' && /^(\d+(?:\.\d+)?(?:%|점)) \(((?:[\d,]+ \/ )?[\d,]+건)\)(\*?)$/.exec(cell);
-  return match ? { value: match[1], sample: match[2] + match[3] } : undefined;
+  const match = typeof cell === 'string' && /^(\d+(?:\.\d+)?(?:%|점)) \(((?:[\d,]+ \/ )?[\d,]+건)\)$/.exec(cell);
+  return match ? { value: match[1], sample: match[2] } : undefined;
 }
 
 const decimal = (n: number | null, unit: string) => n == null ? '—' : n.toFixed(2) + unit;
@@ -335,7 +335,7 @@ type CpcMetric = 'score' | 'citation' | 'usage';
 
 export function cpcMetrics(s: Stats) {
   const { rows, total } = performanceRows(s, false, 'cpc');
-  function metric(key: CpcMetric, title: string, basis: string, columns: string[],
+  function metric(key: CpcMetric, title: string, columns: string[],
     measure: (row: PerformanceRow) => { fraction: number; value: string; cells: Row } | null) {
     // Filter each metric independently. A measured zero is a valid result.
     const readings = rows.flatMap(row => {
@@ -348,20 +348,20 @@ export function cpcMetrics(s: Stats) {
     const caption = entries.length === readings.length ? '전체' : '전체 (미분류 포함)';
     const table = groupedTable(breakdownLabels.cpc, title, [title, ...columns], entries,
       overall ? [caption, ...overall.cells] : undefined, key === 'usage' ? { reasons: cpcUsageReasons, total } : undefined);
-    return { key, title, basis, points, table };
+    return { key, title, points, table };
   }
   return [
-    metric('score', '품질점수 평균', '5점 만점', ['평가 문헌', ...bandColumns], r => {
+    metric('score', '품질점수 평균', ['평가 문헌', ...bandColumns], r => {
       if (!r.ratings || r.avgScore == null) return null;
       const value = decimal(r.avgScore, '점');
       return { fraction: r.avgScore / 5, value, cells: [value, r.ratings, ...bandValues(r, true)] };
     }),
-    metric('citation', '인용률', '인용 / 확정 문헌', ['인용 / 확정 문헌', '평가 문헌'], r => {
+    metric('citation', '인용률', ['인용 / 확정 문헌', '평가 문헌'], r => {
       if (!r.confirmed) return null;
       const value = percent(r.cited, r.confirmed);
       return { fraction: r.cited / r.confirmed, value, cells: [value, ratio(r.cited, r.confirmed), r.ratings] };
     }),
-    metric('usage', usageTitle, '전부활용률 + 일부활용률',
+    metric('usage', usageTitle,
       cpcUsageReasons.slice(1).map(key => noticeLabels[key]), r => {
         const n = r.notice;
         const count = classified(n);

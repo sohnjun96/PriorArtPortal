@@ -2,9 +2,9 @@ import type { Sample, TrendData, TrendGroup, TrendPoint } from '@/app/lib/portal
 import { bureauLabel, percent, type ModelGroup, type Row, type Table } from './statistics-report';
 
 export const metrics = {
-  usage: { name: '통지서 활용률', num: 'used', den: 'decided', basis: '활용 / 판정 의뢰' },
-  citation: { name: '문헌 인용률', num: 'cited', den: 'confirmed', basis: '인용 / 확정 문헌' },
-  score: { name: '평균 품질점수', num: 'points', den: 'ratings', basis: '평가 문헌' },
+  usage: { name: '통지서 활용률', num: 'used', den: 'decided' },
+  citation: { name: '문헌 인용률', num: 'cited', den: 'confirmed' },
+  score: { name: '평균 품질점수', num: 'points', den: 'ratings' },
 } as const;
 export type Metric = keyof typeof metrics;
 export const keys = Object.keys(metrics) as Metric[];
@@ -37,7 +37,7 @@ export function groupTable(data: TrendData, axis: Axis, key: Metric, all: boolea
   const groups = data[axis].filter(g => g.current[den] > 0).sort((a,b) => b.current[den] - a.current[den]);
   const comparable = !!data.baseline && groups.some(g => g.previous[den] > 0);
   const cell = (n: number | null, s: Sample) => n == null ? '—' :
-    format(n,key) + ' (' + sampleText(s,key) + ')' + (s[den] < 10 ? '*' : '');
+    format(n,key) + ' (' + sampleText(s,key) + ')';
   const rows = groups.map(group => {
     const now = measure(group.current,key), before = measure(group.previous,key);
     const delta = now != null && before != null ? now - before : null;

@@ -273,7 +273,7 @@
   font-size: 25px; letter-spacing: -.035em; font-weight: 700; color: var(--stat-ink);
 }
 .pp .pp-delivery-kpis > div:first-child dd:first-of-type { color: var(--stat-blue); }
-.pp .pp-delivery-kpis dd:last-of-type {
+.pp .pp-delivery-kpis dd + dd {
   font-size: 13px; color: var(--stat-text); word-break: keep-all;
 }
 .pp .pp-delivery-panel .pp-stat-grid table tr > :is(td,th):not(:first-child) { padding-inline: 9px; }
@@ -285,7 +285,7 @@
 @container (max-width: 520px) {
   .pp .pp-delivery-kpis dt { font-size: 14px; }
   .pp .pp-delivery-kpis dd:first-of-type { font-size: 21px; }
-  .pp .pp-delivery-kpis dd:last-of-type { font-size: 12px; }
+  .pp .pp-delivery-kpis dd + dd { font-size: 12px; }
   .pp .pp-chart-controls .pp-stat-switch button { padding-inline: 4px; }
   .pp .pp-chart-controls .pp-chart-total { font-size: 13px; white-space: normal; padding-block: 6px; }
 }

@@ -81,7 +81,7 @@ function DetailFilters({ admin, detailed, details, range, pinnedDivision, lists,
     const loading = version ? !versions.data : !values;
     const format = (value: string) => name === 'model' ? modelText(value) : value;
     const placeholder = loading ? (error ? '조회 실패' : '조회 중') : version && !values?.length ? '버전 없음'
-      : name === 'examiner' && pickingExaminer ? 'ID 선택' : '전체';
+      : name === 'examiner' && pickingExaminer ? (values?.length ? 'ID 선택' : '검색 결과 없음') : '전체';
     return <label>{labels[name]}
       <span className="pp-stat-picker">
         <select name={name} value={selected} data-initial={name === 'division' ? '' : undefined}
@@ -113,9 +113,7 @@ function DetailFilters({ admin, detailed, details, range, pinnedDivision, lists,
             }} />
           </label>}
           {admin && picker('examiner', examiners)}
-          {pickingExaminer && <small role="status">{examiners?.length
-            ? '검색 결과 ' + examiners.length.toLocaleString('ko-KR') + '명 · 목록에서 선택하세요.'
-            : '일치하는 심사관 ID가 없습니다.'}</small>}
+          {pickingExaminer && <span className="ui-sr-only" role="status">검색 결과 {examiners?.length ?? 0}명</span>}
         </div>
         <div>
           {picker('model', available?.models)}

@@ -19,14 +19,13 @@ export function Participation({ stats, span, selectMonth }: {
   return <section className="pp-stat-panel pp-participation" aria-label="심사관 참여와 의뢰">
     <header><h2>심사관 참여와 의뢰</h2></header>
     <dl className="pp-delivery-kpis">
-      <div><dt>참여 심사관</dt><dd>{people(stats.participants)}</dd><dd>기간 내 중복 제외</dd></div>
-      <div><dt>접수 의뢰</dt><dd>{countText(stats.requests)}</dd><dd>취소 건 제외</dd></div>
-      <div><dt>1인당 월평균 의뢰</dt><dd>{perPerson == null ? '—' : perPerson.toFixed(2) + '건'}</dd>
-        <dd>의뢰한 달만 포함</dd></div>
+      <div><dt>참여 심사관</dt><dd>{people(stats.participants)}</dd></div>
+      <div><dt>접수 의뢰</dt><dd>{countText(stats.requests)}</dd></div>
+      <div><dt>1인당 월평균 의뢰</dt><dd>{perPerson == null ? '—' : perPerson.toFixed(2) + '건'}</dd></div>
     </dl>
     {series.length > 1 && <div className="pp-participation-months">
       <div className="pp-participation-tools">
-        <strong>월별 현황<span className="pp-stat-print">{bars ? views[view] : views.table}</span></strong>
+        <strong>월별 현황{bars && <span className="pp-stat-print">{views[view]}</span>}</strong>
         {stats.month && <div className="pp-stat-switch" role="group" aria-label="월별 현황 표시">
           {(Object.keys(views) as View[]).map(key => <button type="button" key={key} aria-pressed={view === key}
             onClick={() => setView(key)}>{views[key]}</button>)}
@@ -46,8 +45,6 @@ export function Participation({ stats, span, selectMonth }: {
           </button>;
         })}
       </div> : <Grid table={monthly} />}
-      <p>여러 AI에 배정한 의뢰도 한 건으로 셉니다. {bars
-        ? '월을 누르면 해당 월의 통계를 볼 수 있습니다.' : '첫 참여와 누적은 조회 기간 안에서 집계합니다.'}</p>
     </div>}
   </section>;
 }

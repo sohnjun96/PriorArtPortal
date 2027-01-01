@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { TrendData } from '@/app/lib/portal/trend-analysis';
-import { Empty, problem, useData, usePortal } from './common';
+import { problem, useData, usePortal } from './common';
 import { Grid, type OpenModels } from './statistics-grid';
 import { format, groupTable, keys, measure, metrics, sampleText, type Axis, type Metric } from './trend-report';
 
@@ -22,13 +22,9 @@ function Summary({ data, all, openModels, span, view }: {
   const { chosen, setChosen, axis, setAxis, setWeekly } = view;
   const hasValues = (key:Metric) => data.current[metrics[key].den] > 0;
   const metric = chosen && hasValues(chosen) ? chosen : keys.find(hasValues) ?? 'usage';
-  const { name, den, basis } = metrics[metric];
+  const { name, den } = metrics[metric];
   const table = useMemo(() => groupTable(data,axis,metric,all),[data,axis,metric,all]);
-  if (!hasValues(metric)) return <section className="pp-stat-panel">
-    <Empty>평가 또는 활용 판정이 완료된 자료가 없습니다.</Empty>
-  </section>;
-  const small = data[axis].some(g => g.current[den] && (g.current[den] < 10 ||
-    (data.baseline && g.previous[den] > 0 && g.previous[den] < 10)));
+  if (!hasValues(metric)) return null;
   const weekly = data.weeks.length > 1 && (data.months.length < 2 || !!view.weekly);
   const points = weekly ? data.weeks : data.months;
   const chart = points.length > 1 && points.slice(-12).some(p => p[den]);
@@ -39,7 +35,7 @@ function Summary({ data, all, openModels, span, view }: {
         const current = measure(data.current,key);
         const before = measure(data.previous,key);
         const delta = data.baseline && current != null && before != null ? current - before : null;
-        return <button type="button" key={key} aria-pressed={metric===key} title={metrics[key].basis}
+        return <button type="button" key={key} aria-pressed={metric===key}
           disabled={!hasValues(key)} onClick={() => setChosen(key)}>
           <span>{metrics[key].name}</span>
           <div><strong>{format(current,key)}</strong>
@@ -64,9 +60,8 @@ function Summary({ data, all, openModels, span, view }: {
       <div className="pp-trend-tools">
         <div className="pp-stat-switch" role="group" aria-label="집계 기준">
           <button type="button" onClick={() => setAxis('divisions')} aria-pressed={axis==='divisions'}>심사과</button>
-          <button type="button" title="의뢰별 첫 유효 CPC 서브클래스" onClick={() => setAxis('cpcs')} aria-pressed={axis==='cpcs'}>대표 CPC</button>
+          <button type="button" onClick={() => setAxis('cpcs')} aria-pressed={axis==='cpcs'}>대표 CPC</button>
         </div>
-        <small>{basis}{small && '　* 표본 10건 미만'}</small>
       </div>
       <Grid key={axis+metric+table.columns.length} table={table} openModels={openModels} />
     </section>

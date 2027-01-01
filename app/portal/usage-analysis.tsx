@@ -60,7 +60,7 @@ export function UsageAnalysis({ stats, all, filter, openUsage, batch }: {
       <NoticeTable stats={notices} table={reportTables(stats, all, 'screen').notices} openUsage={openUsage} />
     </> : error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
       : !data ? <div role="status" className="pp-stat-loading">활용률 집계 중</div>
-      : !data.bands.length ? <Empty>착수한 의뢰가 없습니다.</Empty>
+      : !data.bands.length ? <Empty>집계 자료 없음</Empty>
       : <Grid table={usageAnalysisTable(data)} openUsage={openUsage} />}
   </section>;
 }

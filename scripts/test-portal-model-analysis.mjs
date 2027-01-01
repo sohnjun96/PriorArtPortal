@@ -102,7 +102,9 @@ for (const sheet of sheets) for (const row of sheet.rows) assert.equal(row.lengt
 const render = () => renderToStaticMarkup(jsx.jsx(ModelAnalysis, {
   stats: { models: [], noticeStats: { models: [], total: {} } }, filter: '', all: false,
 }));
-assert.match(render(), /표본 10건 미만/);
+assert.doesNotMatch(render(), /표본 10건 미만|인용 여부가 확정된 의뢰 중/);
+assert.match(render(), /양쪽 평가 완료.*5건.*공동 배정 6건/);
+assert.match(render(), /75\.0%.*3 \/ 4건/);
 assert.match(render(), /미확정 1건/);
 response = single;
 assert.doesNotMatch(render(), /동일 의뢰 비교/);

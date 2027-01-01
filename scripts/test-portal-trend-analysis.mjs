@@ -204,13 +204,14 @@ assert.deepEqual(groupTable({...mix,baseline:''},'divisions','usage',false).colu
 const sheets=trendTables(trend,true);
 assert.ok(sheets.every(t=>t.rows.every(r=>r.length===t.columns.length)));
 assert.equal(new Set(sheets.map(s=>s.name)).size,sheets.length);
-assert.doesNotMatch(JSON.stringify(sheets),/고정|비중|보정|기여도|전년 동기/);
+assert.doesNotMatch(JSON.stringify(sheets),/고정|비중|보정|기여도|전년 동기|건\)\*/);
 const {participationReport,distributionTable}=modules['./participation-report'];
 const stats={month:'2028-01',asOf:'2027-04-30T15:00:00Z',requests:16,participants:3,participation:[
   {month:'2027-02',participants:2,newcomers:2,requests:6,distribution:{1:1,5:1}},
   {month:'2027-04',participants:2,newcomers:1,requests:10,distribution:{5:2}},
 ]};
 const projectReport=participationReport(stats,12);
+assert.deepEqual(projectReport.summary.rows, [['참여 심사관(명)',3],['접수 의뢰(건)',16],['참여자 1인당 월평균(건)',4]]);
 assert.equal(projectReport.perPerson,4);
 assert.doesNotMatch(JSON.stringify(projectReport),/예상|한도|이상|예정|참여율|계획/);
 assert.deepEqual(projectReport.monthly.rows[1],['2027-03',0,0,2,0,6,'—']);

@@ -96,23 +96,23 @@ function PairComparison({ pair: p, label }: { pair: Pair; label: ReturnType<type
     [label(p.a) + '만 인용', p.onlyA], ['양쪽 모두 인용', p.both], [label(p.b) + '만 인용', p.onlyB], ['모두 미인용', p.neither],
   ] as const;
   const table = useMemo(() => performanceTable('동일 의뢰 모델별 성과', [p.a, p.b], label, 'pair'), [p, label]);
-  if (!p.matched) return <Empty>두 모델에 배정된 {countText(p.eligible)} 중 양쪽 평가가 완료된 의뢰가 없습니다.</Empty>;
+  if (!p.matched) return <Empty>비교 자료 없음</Empty>;
   return <>
     <dl className="pp-delivery-kpis" aria-label="동일 의뢰 비교 요약">
-      <div><dt>양쪽 평가 완료 {p.matched < 10 && <small className="pp-model-sample">표본 10건 미만</small>}</dt><dd>{countText(p.matched)}</dd>
-        <dd>공동 배정 {countText(p.eligible)} 중</dd></div>
-      <div title="인용 여부가 확정된 의뢰 중 한 모델 이상에서 인용한 의뢰의 비율"><dt>결합 인용 의뢰 비율</dt><dd>{percent(used, decided)}</dd>
-        <dd>{decided ? ratio(used, decided) + '건' : '인용 여부 미확정'}</dd></div>
-      <div title="두 모델의 결합 비율과 더 높은 단일 모델의 인용 의뢰 비율 차이"><dt>단일 모델 대비 증가</dt><dd>{gain}</dd>
-        <dd>{decided ? baseline + ' 대비 ' + countText(extra) + ' 추가' : '인용 여부 미확정'}</dd></div>
+      <div><dt>양쪽 평가 완료</dt><dd>{countText(p.matched)}</dd>
+        <dd>공동 배정 {countText(p.eligible)}</dd></div>
+      <div><dt>결합 인용 의뢰 비율</dt><dd>{percent(used, decided)}</dd>
+        {decided > 0 && <dd>{ratio(used, decided)}건</dd>}</div>
+      <div><dt>단일 모델 대비 증가</dt><dd>{gain}</dd>
+        {decided > 0 && <dd>{baseline} 대비 {extra > 0 && '+'}{countText(extra)}</dd>}</div>
       <div><dt>문헌 중복률</dt><dd>{percent(p.shared, p.distinct)}</dd>
-        <dd>공통 / 전체 고유 문헌 {ratio(p.shared, p.distinct)}</dd></div>
+        {p.distinct > 0 && <dd>{ratio(p.shared, p.distinct)}개</dd>}</div>
     </dl>
     <div className="pp-model-comparison">
       <div className="pp-model-basis">
         <strong>의뢰별 인용 결과</strong>
         <span>확정 {countText(decided)}{p.unresolved > 0 && ' · 미확정 ' + countText(p.unresolved)}</span>
-        <span title="동일 의뢰에서 두 모델이 모두 인용한 같은 문헌">공통 인용문헌 {p.sharedCited.toLocaleString('ko-KR')}개</span>
+        <span>공통 인용문헌 {p.sharedCited.toLocaleString('ko-KR')}개</span>
       </div>
       {decided > 0 && <>
         <div className="pp-model-stack" aria-hidden="true">

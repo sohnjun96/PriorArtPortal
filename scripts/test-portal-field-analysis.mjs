@@ -99,6 +99,7 @@ assert.deepEqual(tables[1].rows.find(r=>r[0]==='G06F' && r[1]==='chatgpt'),
 assert.deepEqual(tables[0].rows.find(r=>r[0]==='샘플 · 가상1과' && r[1]==='claude').slice(4,8),['0.0%',0,1,'0.0%']);
 const render = filter => renderToStaticMarkup(jsx.jsx(FieldAnalysis,{filter,all:false,options:{metric:'score',view:'map'}}));
 const markup = render('');
+assert.doesNotMatch(markup,/표본 10|5점 만점|<sup|상세 필터에서/);
 assert.match(markup,/가상1과 AI 모델별 통계 보기/);
 assert.match(markup,/4.00점.*최고.*2개 문헌.*2.00점.*최저/);
 const subclass = render('division=가상1과');

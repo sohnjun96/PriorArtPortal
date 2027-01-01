@@ -260,7 +260,7 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
   const canExport = !busy && !!data?.jobs;
   const status = error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
     : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div> : null;
-  const empty = data && !data.requests ? <div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
+  const empty = data && !data.requests ? <div className="pp-stat-panel"><Empty>{detailed ? '조회 결과 없음' : '조건에 맞는 의뢰가 없습니다.'}
     {month ? <button type="button" className="pp-small" onClick={() => setFilters({ ...filters, month: '', span: '' })}>전체 기간 보기</button>
       : ((!drill?.division && division) || examiner || model || cpc || filters.subclass || group) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
   </Empty></div> : null;

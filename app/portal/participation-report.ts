@@ -25,8 +25,6 @@ export function participationReport(stats: Stats, span: number) {
     rows: [
       ['참여 심사관(명)', stats.participants], ['접수 의뢰(건)', stats.requests],
       ['참여자 1인당 월평균(건)', perPerson ?? '—'],
-      ['집계 기준', '취소한 의뢰는 제외하고, 같은 심사관은 조회 기간에 한 번만 집계'],
-      ['월평균 기준', '접수 건수 ÷ 월별 참여 인원 합계'],
     ],
   };
   const monthly: Table = {

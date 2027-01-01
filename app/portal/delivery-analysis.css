@@ -10,7 +10,6 @@
 .pp .pp-delivery-analysis .pp-stat-grid tbody tr > * { height: 44px; }
 .pp .pp-delivery-analysis .pp-stat-grid thead th button { gap: 3px; }
 .pp .pp-delivery-analysis .pp-stat-grid .pp-stat-value strong { color: var(--stat-blue); font-size: 15px; }
-.pp .pp-loads p { margin: 0 var(--stat-pad) 4px; color: var(--stat-text); font-size: 13px; }
 .pp .pp-loads .pp-stat-picker { width: 150px; }
 .pp .pp-stat .pp-loads .pp-stat-picker select { min-height: 36px; font-size: 14px; padding-block: 6px; }
 .pp .pp-examiner-distribution {

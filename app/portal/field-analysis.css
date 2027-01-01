@@ -1,9 +1,5 @@
 .pp .pp-field > header { border-bottom: 1px solid var(--stat-line); padding-block: 10px; }
-.pp .pp-field-guide {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-  padding: 10px var(--stat-pad);
-}
-.pp .pp-field-guide, .pp .pp-field .pp-dist-legend {
+.pp .pp-field .pp-dist-legend {
   font-size: 14px; color: var(--stat-text); padding: 10px var(--stat-pad);
 }
 .pp .pp-field-scale { display: inline-flex; align-items: center; gap: 7px; }
@@ -37,12 +33,13 @@
   display: inline-block; margin-left: 5px; padding: 0 4px; border: 1px solid currentColor;
   border-radius: 4px; font-size: 12px; vertical-align: 1px;
 }
-.pp .pp-field-map td small { display: block; margin-top: 2px; font-size: 13px; }
-.pp .pp-field-map td sup { margin-left: 2px; font-size: 12px; font-weight: 700; }
+.pp .pp-field-map td small { display: block; margin-top: 2px; font-size: 13px; color: inherit; }
 @container (max-width: 620px) {
   .pp .pp-field > header .pp-stat-switch { width: 100%; }
   .pp .pp-field > header button { flex: auto; padding-inline: 4px; min-height: 44px; }
-  .pp .pp-stat .pp-field > header .pp-stat-picker { width:100%; }
+  .pp .pp-field-scale { flex: 1; min-width: 96px; max-width: 152px; }
+  .pp .pp-field-scale i { flex: 1; }
+  .pp .pp-stat .pp-field > header .pp-stat-picker { flex: 1; min-width: 144px; }
   .pp .pp-field .pp-field-map tr > :first-child { min-width: 104px; max-width: 120px; padding-inline: 8px; }
 }
 @media print {

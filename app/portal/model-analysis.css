@@ -28,10 +28,6 @@
 }
 .pp .pp-model-breakdown dd { margin: 2px 0 0 16px; font-size: 18px; font-weight: 700; }
 .pp .pp-model-breakdown small { color: var(--stat-text); white-space: nowrap; }
-.pp .pp-model-analysis .pp-model-sample {
-  display: inline-block; border-radius: 4px; padding: 1px 5px; white-space: nowrap;
-  font-size: 12px; font-weight: 500; color: #86510d; background: #fff3da;
-}
 .pp .pp-model-basis span:last-child { margin-left: auto; }
 @container (max-width: 700px) {
   .pp .pp-model-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }

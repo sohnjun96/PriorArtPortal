@@ -5,7 +5,7 @@ import type { DeliveryAnalysisData } from '@/app/lib/portal/delivery-analysis';
 import { problem, useData, usePortal } from './common';
 import { Grid, type OpenModels } from './statistics-grid';
 import { distributionTable } from './participation-report';
-import { countText, deliveryTable, durationText, percent, rateText, reportTables, type Row, type Stats, type Table } from './statistics-report';
+import { deliveryTable, durationText, percent, rateText, reportTables, type Row, type Stats, type Table } from './statistics-report';
 import './delivery-analysis.css';
 
 export type { DeliveryAnalysisData };
@@ -69,7 +69,8 @@ function Distribution({ stats }: { stats: Stats }) {
   const combined = !month && months.length > 1;
   return <section className="pp-stat-panel pp-loads">
     <header>
-      <h2>{distribution.name}</h2>
+      <h2>{distribution.name} <small>{combined && '연인원 '}{distribution.total?.[1].toLocaleString('ko-KR')}명</small></h2>
+      {month && <span className="pp-stat-print">{month}</span>}
       {months.length > 1 && available.length > 0 && <span className="pp-stat-picker">
         <select aria-label="심사관 분포 의뢰월" value={month} onChange={event => setMonth(event.target.value)}>
           <option value="">월별 인원 합계</option>
@@ -78,8 +79,6 @@ function Distribution({ stats }: { stats: Stats }) {
         <AppIcon name="arrow-down2" size={16} />
       </span>}
     </header>
-    <p>{month && month + ' · '}{combined ? '참여한 달마다 한 번씩 집계 · 연인원 ' : '참여 심사관 '}
-      {distribution.total?.[1].toLocaleString('ko-KR')}명</p>
     <ul className="pp-examiner-distribution">
       {distribution.rows.map(([label,count,share]) => <li key={label}>
         <span>{label}</span>
@@ -92,28 +91,11 @@ function Distribution({ stats }: { stats: Stats }) {
 
 function Analysis({ data, stats }: { data: DeliveryAnalysisData; stats: Stats }) {
   const { deadlines, durations, waiting } = useMemo(() => analysisTables(data, true), [data]);
-  const unknown = data.waiting.reduce((sum,row) => sum + row.unknown, 0);
   return <div className="pp-delivery-analysis">
-    <section className="pp-stat-panel pp-delivery-panel">
-      <header><h2>{deadlines.name}</h2>
-        <span title="의뢰 후 각 기간이 지난 출원 중 모든 모델의 납품 또는 평가가 기한 안에 끝난 비율">
-          기한이 지난 출원 기준{data.excluded > 0 && ' · 시각 미상 ' + countText(data.excluded) + ' 제외'}
-        </span>
-      </header>
-      <Grid table={deadlines} />
-    </section>
-    <section className="pp-stat-panel pp-delivery-panel">
-      <header><h2>{durations.name}</h2><span title="모든 모델의 첫 납품과 평가 제출 시각 기준">P90 · 90% 완료 시간</span></header>
-      <Grid table={durations} />
-    </section>
-    <section className="pp-stat-panel pp-delivery-panel">
-      <header><h2>{waiting.name}</h2>
-        <span title="납품 대기는 최초 의뢰부터, 평가 대기는 완납부터 계산">
-          경과일별 누적{unknown > 0 && ' · 기간 미상 ' + countText(unknown)}
-        </span>
-      </header>
-      <Grid table={waiting} />
-    </section>
+    {[deadlines, durations, waiting].map(table => <section key={table.name} className="pp-stat-panel pp-delivery-panel">
+      <header><h2>{table.name}</h2></header>
+      <Grid table={table} />
+    </section>)}
     <Distribution stats={stats} />
   </div>;
 }
@@ -138,8 +120,6 @@ export function DeliveryAnalysis({ stats, filter, all, openModels }: {
         <div className="pp-stat-switch" role="group" aria-label="납품·평가 구분">
           {options.map(key => <button type="button" key={key} aria-pressed={key === group} onClick={() => select(key)}>{groups[key]}</button>)}
         </div>
-        {group === 'jobs' ? <span>배정 작업 기준</span> :
-          <span title="최근 중앙값은 최근 완납한 최대 30건의 납품 기간 기준">납품률은 의뢰 기준 · 평가율은 완납 기준</span>}
       </header>
       <Grid key={group} table={table} openModels={openModels} />
     </section>

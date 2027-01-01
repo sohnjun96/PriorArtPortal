@@ -1,7 +1,6 @@
 .pp .pp-stat-toolbar:has(.pp-span-picker) { flex-wrap:wrap; gap:8px; }
 .pp .pp-span-picker { width:106px; flex:none; }
-.pp .pp-stat-fields [role=status] { align-self:center; color:var(--stat-text); font-size:13px; }
-.pp .pp-stat-fields label:has(+ label input[type=search]), .pp .pp-stat-fields [role=status] { grid-column:1 / -1; }
+.pp .pp-stat-fields label:has(+ label input[type=search]) { grid-column:1 / -1; }
 .pp .pp-participation > header { border-bottom:1px solid var(--stat-line); }
 .pp .pp-participation .pp-delivery-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .pp .pp-participation .pp-delivery-kpis > div + div { border-left:1px solid var(--stat-line); }
@@ -14,7 +13,7 @@
 .pp .pp-participation-tools button { min-height:32px; }
 .pp .pp-participation-bars {
   display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);
-  margin:0 var(--stat-pad); --bar:#386ada;
+  margin:0 var(--stat-pad) 10px; --bar:#386ada;
 }
 .pp .pp-participation-bars[data-view=participants] { --bar:#007e72; }
 .pp .pp-participation-bars button {
@@ -30,9 +29,6 @@
 }
 .pp .pp-participation-bars i { background:var(--bar); width:min(58%, 46px); border-radius:4px 4px 0 0; }
 .pp .pp-participation-bars strong { color:var(--stat-text); font-weight:500; }
-.pp .pp-participation-months p {
-  padding:8px var(--stat-pad) 14px; margin:0; font-size:13px; color:var(--stat-text); word-break:keep-all;
-}
 .pp .pp-stat .pp-field .pp-stat-picker { width:152px; }
 .pp .pp-trend-metrics {
   display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--stat-gap);
@@ -95,7 +91,7 @@
     display:grid; grid-template-columns:1fr auto; align-items:center; gap:0 8px;
   }
   .pp .pp-participation .pp-delivery-kpis > div + div { border:0; }
-  .pp .pp-participation .pp-delivery-kpis dd:first-of-type { grid-area:1 / 2 / 3; font-size:20px; }
+  .pp .pp-participation .pp-delivery-kpis dd:first-of-type { font-size:20px; }
   .pp .pp-participation-bars button { grid-template-rows:auto 42px auto; font-size:12px; }
   .pp .pp-participation-tools .pp-stat-switch { flex:1; max-width:300px; }
   .pp .pp-participation-tools .pp-stat-switch button { white-space:nowrap; flex:1; }
@@ -118,7 +114,6 @@
   .pp .pp-trend-metrics button > div { justify-content:flex-end; }
   .pp .pp-trend-metrics button > small { grid-column:1/-1; text-align:right; }
   .pp .pp-trend-metrics strong { font-size:19px; }
-  .pp .pp-trend-tools small { order:1; width:100%; font-size:12px; }
   .pp .pp-trend .pp-stat-grid table tr > :is(th,td) { padding-inline:5px; }
   .pp .pp-trend .pp-stat-grid table tr > th:first-child { min-width:80px; }
   .pp .pp-stat-detail > header .pp-stat-tabs { display:flex; gap:0 12px; }
@@ -135,7 +130,6 @@
   .pp .pp-participation, .pp .pp-participation-bars { break-inside:avoid; print-color-adjust:exact; }
   .pp .pp-participation-bars button { font-size:11px; }
   .pp .pp-participation .pp-delivery-kpis dd:first-of-type { font-size:18px; }
-  .pp .pp-participation-months p { display:none; }
   .pp .pp-stat .pp-trend-metrics button { display:flex; padding:8px; }
   .pp .pp-stat .pp-trend-metrics span::after { display:none; }
   .pp .pp-trend-metrics, .pp .pp-trend-chart { break-inside:avoid; }

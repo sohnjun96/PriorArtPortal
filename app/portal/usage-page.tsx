@@ -197,7 +197,7 @@ function NoticeCaseList({ reason, model, total, filter, inspect }: {
     {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)}
       <button type="button" onClick={() => setRetry(retry + 1)}>다시 시도</button>
     </div> : !data ? <div className="pp-wait" role="status">불러오는 중</div> : <>
-      {!data.items.length ? <p>현재 조건에 해당하는 건이 없습니다.</p>
+      {!data.items.length ? <p>조회 결과 없음</p>
         : <table aria-label="의뢰별 활용 판정">
           <thead><tr>
             <th scope="col">출원번호</th>

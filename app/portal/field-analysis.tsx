@@ -14,11 +14,6 @@ type Axis = ModelGroup['kind'];
 const axes = ['division', 'cpc'] as const;
 const metrics = { score: '품질점수 평균', citation: '인용률', usage: usageTitle };
 type Metric = keyof typeof metrics;
-const basis = {
-  score: '5점 만점 (평가 문헌 수)',
-  citation: '인용률 (인용 / 확정 문헌)',
-  usage: '활용률 (전부·일부활용 / 판정 건수)',
-};
 const CpcChart = lazy(() => import('./cpc-chart'));
 
 function modelNames(cells: FieldCell[]) {
@@ -57,7 +52,7 @@ function measure(cell: FieldCell, metric: Metric) {
   const sample = score ? count.toLocaleString('ko-KR') + '개 문헌' : part.toLocaleString('ko-KR') + ' / ' + count.toLocaleString('ko-KR');
   // Equal displayed values share a rank.
   const fraction = score ? (Number.parseFloat(value) - 1) / 4 : Number.parseFloat(value) / 100;
-  return { value, sample, fraction, small: count < 10 };
+  return { value, sample, fraction };
 }
 
 // Keep raw counts in separate spreadsheet columns, including measured zeros.
@@ -81,45 +76,38 @@ function Heatmap({ data, axis, all, metric, openModels }: {
   data: FieldAnalysisData; axis: Axis; all: boolean; metric: Metric; openModels: OpenModels;
 }) {
   const { busy } = usePortal();
-  const { rows, models, small } = useMemo(() => {
+  const { rows, models } = useMemo(() => {
     const models = modelNames(data.cells);
     const rows = Array.from(fields(data, all, axis), ([key, row]) => {
       const readings = new Map(Array.from(row.cells, ([model, cell]) => [model, measure(cell, metric)]));
       const values = Array.from(readings.values()).flatMap(item => item ? [item.fraction] : []);
       return { key, name: row.name, group: row.group, readings, high: Math.max(...values), low: Math.min(...values) };
     }).filter(row => Number.isFinite(row.high));
-    const small = rows.some(row => Array.from(row.readings.values()).some(reading => reading?.small));
-    return { rows, models: [...models].filter(([model]) => rows.some(row => row.readings.get(model))), small };
+    return { rows, models: [...models].filter(([model]) => rows.some(row => row.readings.get(model))) };
   }, [data, axis, all, metric]);
-  if (!rows.length) return <Empty>{metrics[metric]}을 산출할 자료가 없습니다.</Empty>;
+  if (!rows.length) return <Empty>집계 자료 없음</Empty>;
   const title = breakdownLabels[axis] + '별 AI 모델 ' + metrics[metric];
-  return <>
-    <div className="pp-field-guide">
-      <span>{basis[metric]}{small && ' · * 표본 10 미만'}</span>
-      <span className="pp-field-scale">낮음<i aria-hidden="true" />높음</span>
-    </div>
-    <div className="pp-table pp-field-map" role="region" aria-label={title + ' 목록'} tabIndex={0}>
-      <table aria-label={title}>
-        <thead><tr>
-          <th scope="col">{breakdownLabels[axis]}</th>
-          {models.map(([id, label]) => <th scope="col" key={id}>{label}</th>)}
-        </tr></thead>
-        <tbody>{rows.map(({ key, name, group, readings, high, low }) => <tr key={key}>
-          <th scope="row"><button type="button" disabled={busy} aria-label={name + ' AI 모델별 통계 보기'}
-            onClick={() => openModels(group)}>{name}<AppIcon name="arrow-right" size={16} /></button></th>
-          {models.map(([id]) => {
-            const entry = readings.get(id);
-            if (!entry) return <td key={id} className="pp-stat-none">—</td>;
-            const rank = high === low ? '' : entry.fraction === high ? '최고' : entry.fraction === low ? '최저' : '';
-            return <td key={id} data-level={Math.round(entry.fraction * 5)}>
-              <strong>{entry.value}</strong>{rank && <span>{rank}</span>}
-              <small>({entry.sample}){entry.small && <sup title="표본 10 미만">*</sup>}</small>
-            </td>;
-          })}
-        </tr>)}</tbody>
-      </table>
-    </div>
-  </>;
+  return <div className="pp-table pp-field-map" role="region" aria-label={title + ' 목록'} tabIndex={0}>
+    <table aria-label={title}>
+      <thead><tr>
+        <th scope="col">{breakdownLabels[axis]}</th>
+        {models.map(([id, label]) => <th scope="col" key={id}>{label}</th>)}
+      </tr></thead>
+      <tbody>{rows.map(({ key, name, group, readings, high, low }) => <tr key={key}>
+        <th scope="row"><button type="button" disabled={busy} aria-label={name + ' AI 모델별 통계 보기'}
+          onClick={() => openModels(group)}>{name}<AppIcon name="arrow-right" size={16} /></button></th>
+        {models.map(([id]) => {
+          const entry = readings.get(id);
+          if (!entry) return <td key={id} className="pp-stat-none">—</td>;
+          const rank = high === low ? '' : entry.fraction === high ? '최고' : entry.fraction === low ? '최저' : '';
+          return <td key={id} data-level={Math.round(entry.fraction * 5)}>
+            <strong>{entry.value}</strong>{rank && <span>{rank}</span>}
+            <small>({entry.sample})</small>
+          </td>;
+        })}
+      </tr>)}</tbody>
+    </table>
+  </div>;
 }
 
 function Comparison({ axis, filter, all, metric, openModels }: {
@@ -137,12 +125,10 @@ function Comparison({ axis, filter, all, metric, openModels }: {
 function SubclassChart({ stats, openModels }: { stats: Stats; openModels: OpenModels }) {
   const series = useMemo(() => cpcMetrics(stats).filter(item => item.points.length), [stats]);
   const groups = useMemo(() => cpcChartGroups(series), [series]);
-  if (!groups.length) return <Empty>표시할 CPC 서브클래스 통계가 없습니다.</Empty>;
+  if (!groups.length) return <Empty>집계 자료 없음</Empty>;
   return <section className="pp-cpc-chart" aria-label="CPC 서브클래스별 비교 그래프">
     <div className="pp-dist-legend">
-      {series.map(({ key, title, basis }) => <span key={key} data-metric={key} title={basis}>
-        {title}{key === 'score' ? ' (5점 만점)' : key === 'usage' ? ' (전부 + 일부)' : ''}
-      </span>)}
+      {series.map(({ key, title }) => <span key={key} data-metric={key}>{title}</span>)}
     </div>
     <Suspense fallback={<div role="status" className="pp-stat-loading">그래프 불러오는 중</div>}>
       <CpcChart groups={groups} openModels={openModels} />
@@ -172,13 +158,14 @@ export function FieldAnalysis({ stats, filter, all, openModels, openUsage, optio
       <div className="pp-stat-switch" role="group" aria-label="분야별 분석 기준">
         {axes.map(key => <button type="button" key={key} aria-pressed={axis === key} onClick={() => {
           change({ axis: key, metric, view: view === 'chart' && key !== 'cpc' ? 'map' : view });
-        }} title={key === 'cpc' ? '상세 필터에서 심사과를 지정해 해당 과의 CPC만 비교할 수 있습니다.' : undefined}>{breakdownLabels[key]}</button>)}
+        }}>{breakdownLabels[key]}</button>)}
       </div>
       <div className="pp-stat-switch" role="group" aria-label="분야별 보기 방식">
         <button type="button" aria-pressed={view === 'map'} onClick={() => setView('map')}>AI 모델별 비교</button>
         <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>지표별 표</button>
         {axis === 'cpc' && <button type="button" aria-pressed={view === 'chart'} onClick={() => setView('chart')}>비교 그래프</button>}
       </div>
+      {view === 'map' && <span className="pp-field-scale">낮음<i aria-hidden="true" />높음</span>}
       {view !== 'chart' && <span className="pp-stat-picker">
         <select aria-label="분야별 조회 지표" value={distribution && metric === 'citation' ? 'score' : metric}
           onChange={e => change({ axis, view, metric: e.target.value as Metric })}>
