@@ -2,6 +2,7 @@ import type { DeliveryDay, DeliveryMetrics } from '@/app/lib/portal/delivery-sta
 import { compareValues, sortFeatures } from './table-sorting';
 import { modelText } from './common';
 import type { NoticeCounts, NoticeReason } from '@/app/lib/portal/notice-stats';
+import type { UsageBand } from '@/app/lib/portal/usage-analysis';
 
 type ApplicationCounts = { applications: number; deliveredApplications: number; evaluatedApplications: number };
 export type Progress = ApplicationCounts & {
@@ -33,12 +34,13 @@ export type Stats = Progress & {
   paired: (Count & { model: string; peer: string; matched: number; eligible: number; utilized: number })[];
 };
 export type Row = (string | number)[];
-export type ModelGroup = { kind: 'division'; bureau: string; division: string } | { kind: 'cpc'; cpc4: string };
+export type ModelGroup = { kind: 'division'; bureau: string; division: string } | { kind: 'cpc'; cpc4: string; primary?: boolean };
 export type Table = {
   name: string; columns: string[]; rows: Row[]; total?: Row; modelGroups?: Map<Row, ModelGroup>;
+  shareColumns?: string[];
   drillRows?: Map<Row, { bureau: string; division?: string }>;
   sortValues?: Map<Row, (number | undefined)[]>;
-  usage?: { reasons: readonly NoticeReason[]; subjects: Map<Row, UsageRow> };
+  usage?: { reasons: readonly (NoticeReason | undefined)[]; subjects: Map<Row, UsageRow> };
 };
 
 export const percent = (part: number, total: number) => total > 0 ? (part / total * 100).toFixed(1) + '%' : '—';
@@ -46,8 +48,8 @@ export const countText = (n: number) => n.toLocaleString('ko-KR') + '건';
 export const rateText = (n: number, total: number) => percent(n, total) + ' (' + countText(n) + ')';
 const share = (n: number, total: number) => total ? rateText(n, total) : '—';
 export function rateParts(cell: string | number) {
-  const match = typeof cell === 'string' && /^(\d+(?:\.\d+)?%) \(([\d,]+건)\)$/.exec(cell);
-  return match ? { value: match[1], sample: match[2] } : undefined;
+  const match = typeof cell === 'string' && /^(\d+(?:\.\d+)?(?:%|점)) \(((?:[\d,]+ \/ )?[\d,]+건)\)(\*?)$/.exec(cell);
+  return match ? { value: match[1], sample: match[2] + match[3] } : undefined;
 }
 
 const decimal = (n: number | null, unit: string) => n == null ? '—' : n.toFixed(2) + unit;
@@ -127,7 +129,7 @@ export function scoreTotals(models: Stats['models']) {
 
 type Performance = ApplicationCounts & Count & Scores & { delivery: DeliveryMetrics; notice?: NoticeCounts };
 export type PerformanceRow = Performance & { name: string; model?: string; bureau?: string; modelGroup?: ModelGroup };
-export type UsageRow = Pick<PerformanceRow, 'name' | 'notice' | 'model' | 'bureau' | 'modelGroup'>;
+export type UsageRow = Pick<PerformanceRow, 'name' | 'notice' | 'model' | 'bureau' | 'modelGroup'> & { scoreBand?: UsageBand };
 export type UsageSelection = { row: UsageRow; reason: NoticeReason };
 export type QualitySelection = { row: PerformanceRow; metric: 'citation' | 'score'; band?: ScoreBand };
 export type ReportSelection = UsageSelection | QualitySelection;
@@ -161,6 +163,7 @@ export function performanceRowKey(group: Breakdown, row: PerformanceRow) {
 // Drill down with the original identifiers, not the labels shown in the report.
 export function performanceScope(row: UsageRow, filter: string) {
   const params = new URLSearchParams(filter);
+  if (row.scoreBand) params.set('scoreBand', row.scoreBand);
   if (row.modelGroup?.kind === 'division') {
     params.set('division', row.modelGroup.division);
     // Only multi-bureau reports (including demo rows) need the additional admin-only scope.
@@ -173,8 +176,10 @@ export function performanceScope(row: UsageRow, filter: string) {
   const cpc4 = params.get('cpc4');
   const context = [bureau && bureauLabel(bureau), params.get('division'), cpc4 && 'CPC ' + cpc4, model && modelText(model)].filter(Boolean);
   const subject = context.length ? context.join(' · ') : row.name;
-  const period = month ? month.slice(0, 4) + '년 ' + Number(month.slice(5)) + '월' : '전체 기간';
-  const caption = [subject, period, params.get('modelVersion') && '모델 ' + params.get('modelVersion'),
+  const period = month ? month.slice(0, 4) + '년 ' + Number(month.slice(5)) + '월' +
+    (params.get('span') ? '까지 ' + params.get('span') + '개월' : '') : '전체 기간';
+  const caption = [subject, row.scoreBand && context.length && row.name, period, params.get('subclass'),
+    params.get('modelVersion') && '모델 ' + params.get('modelVersion'),
     params.get('promptVersion') && '프롬프트 ' + params.get('promptVersion'), params.get('examiner'),
     params.get('cpc') && 'CPC ' + params.get('cpc')].filter(Boolean).join(' · ');
   return { params, caption };

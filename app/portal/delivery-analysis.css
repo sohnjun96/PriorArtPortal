@@ -1,0 +1,46 @@
+.pp .pp-delivery-analysis {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--stat-gap);
+}
+.pp .pp-delivery-analysis .pp-stat-grid tr > th:first-child { min-width: 0; white-space: nowrap; }
+.pp .pp-delivery-analysis .pp-stat-grid table tr > :is(td, th):not(:first-child) { padding-inline: 7px; }
+.pp .pp-delivery-analysis .pp-stat-grid table tr > :is(td, th):last-child { padding-right: var(--stat-pad); }
+.pp .pp-delivery-analysis .pp-stat-grid :is(td, th) { font-size: 14px; }
+.pp .pp-delivery-analysis .pp-stat-grid tbody tr > * { height: 44px; }
+.pp .pp-delivery-analysis .pp-stat-grid thead th button { gap: 3px; }
+.pp .pp-delivery-analysis .pp-stat-grid .pp-stat-value strong { color: var(--stat-blue); font-size: 15px; }
+.pp .pp-examiner-distribution {
+  display: grid;
+  margin: 0;
+  padding: 2px var(--stat-pad) 12px;
+  list-style: none;
+  font-size: 14px;
+}
+.pp .pp-examiner-distribution li {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr) 5em 4.2em;
+  gap: 10px;
+  align-items: center;
+  min-height: 37px;
+  text-align: right;
+}
+.pp .pp-examiner-distribution li > :first-child { text-align: left; font-weight: 600; }
+.pp .pp-examiner-distribution li > :last-child { color: var(--stat-text); }
+.pp .pp-examiner-distribution [aria-hidden] { background: #edf2fa; border-radius: 4px; overflow: hidden; }
+.pp .pp-examiner-distribution i { display: block; height: 9px; background: var(--stat-blue); border-radius: inherit; }
+@container (max-width: 1090px) {
+  .pp .pp-delivery-analysis { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 500px) {
+  .pp .pp-delivery-breakdown .pp-stat-switch { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .pp .pp-delivery-breakdown .pp-stat-switch button { flex: auto; padding-inline: 3px; overflow-wrap: anywhere; }
+  .pp .pp-examiner-distribution li { column-gap: 5px; }
+}
+@media print {
+  .pp .pp-delivery-analysis { display: block; }
+  .pp .pp-delivery-analysis > section { break-inside: avoid; }
+  .pp .pp-delivery-analysis .pp-stat-grid tbody tr > * { height: auto; }
+  .pp .pp-examiner-distribution li { min-height: 22px; }
+  .pp .pp-examiner-distribution [aria-hidden] { print-color-adjust: exact; }
+}

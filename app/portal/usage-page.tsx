@@ -1,6 +1,7 @@
 import { Fragment, useId, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { NoticeCases, NoticeReason } from '@/app/lib/portal/notice-stats';
+import type { UsageAnalysisData } from '@/app/lib/portal/usage-analysis';
 import { call, numberText, problem, useData, usePortal } from './common';
 import { detailPages, Pager } from './pager';
 import { bureauLabel, countText, noticeCount, noticeLabels,
@@ -29,11 +30,14 @@ function currentCounts(stats: Stats | undefined, row: UsageRow) {
 export function UsagePage({ row, reason, filter, stats, inspect }: UsageSelection & {
   filter: string; stats?: Stats; inspect: boolean;
 }) {
-  const { busy } = usePortal();
+  const { busy, bureau, revision } = usePortal();
+  const cross = useData<UsageAnalysisData>(bureau, row.scoreBand ? '/stats/monthly?detail=usage-analysis&' + filter : '', revision);
   const [grade, setGrade] = useState(reason);
   const [basis, setBasis] = useState<NoticeReason>('full');
   const selected = grade === 'full' ? basis : grade;
-  const counts = currentCounts(stats, row);
+  const counts = row.scoreBand
+    ? cross.data ? cross.data.bands.find(b => b.band === row.scoreBand) : row.notice
+    : currentCounts(stats, row);
   const count = (key: NoticeReason) => noticeCount(counts, key);
   const grades = gradeFilters[reason];
 

@@ -26,9 +26,8 @@
   min-height: 44px; font-size: 15px; padding-inline: 14px; gap: 7px;
 }
 .pp .pp-stat-actions button.pp-primary { padding-inline: 18px; }
-.pp .pp-stat-actions button[title] { width: 44px; padding-inline: 0; }
-.pp .pp-intake-tools [aria-expanded=true] .app-icon,
-.pp .pp-stat-analysis[open] > summary .app-icon { transform: rotate(180deg); }
+.pp .pp-stat-actions button[title]:not(.pp-primary) { width: 44px; padding-inline: 0; }
+.pp .pp-intake-tools [aria-expanded=true] .app-icon { transform: rotate(180deg); }
 .pp .pp-stat-picker { display: flex; align-items: center; position: relative; min-width: 0; }
 .pp .pp-stat .pp-stat-picker select {
   width: 100%; min-height: 44px; padding: 8px 28px 8px 12px; appearance: none;
@@ -100,21 +99,6 @@
   .pp .pp-stat-loading { animation: pp-stat-fetch 1s ease-in-out infinite alternate; }
 }
 @keyframes pp-stat-fetch { from { opacity: .45; } to { opacity: 1; } }
-
-/* The shared operations summary is also used outside the dashboard. */
-.pp .pp-stat-metrics {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 4px var(--stat-pad) 14px;
-}
-.pp .pp-stat-metrics button {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: start; gap: 2px 8px;
-  color: var(--stat-ink); padding: 10px 12px; border: 1px solid var(--stat-line); border-radius: 8px;
-}
-.pp .pp-stat-metrics button:enabled:is(:hover,:focus-visible) {
-  background: var(--pp-light); border-color: var(--stat-blue); color: var(--stat-blue);
-}
-.pp .pp-stat-metrics span { font-size: 15px; }
-.pp .pp-stat-metrics strong { font-size: 19px; }
-.pp .pp-stat-metrics small { color: var(--stat-text); font-size: 14px; white-space: nowrap; }
 
 .pp .pp-stat-overview {
   display: grid; grid-template-columns: minmax(0,3fr) minmax(0,2.35fr) auto;
@@ -259,15 +243,6 @@
 .pp .pp-stat-history:not(:empty) { display: flex; gap: 12px; align-items: center; padding: 0 var(--stat-pad) 14px; flex-wrap: wrap; }
 .pp .pp-stat-history:has(.pp-batch-progress details) { align-items: flex-start; }
 .pp .pp-stat-history .pp-notice-batch { padding: 0; }
-.pp .pp-stat-analysis > summary {
-  display: flex; align-items: center; gap: 7px; cursor: pointer; list-style: none; min-height: 44px;
-  justify-content: space-between; padding: 0 var(--stat-pad); font-weight: 600;
-}
-.pp .pp-stat-analysis > summary::-webkit-details-marker { display: none; }
-.pp .pp-stat-analysis > summary:hover { color: var(--stat-blue); }
-.pp .pp-stat-analysis[open] > summary { border-bottom: 1px solid var(--stat-line); }
-.pp .pp-stat-analysis > summary:focus-visible { outline-offset: -3px; }
-
 .pp .pp-stat-panel > header {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
   padding: 6px var(--stat-pad); min-height: 46px;
@@ -298,13 +273,9 @@
   font-size: 25px; letter-spacing: -.035em; font-weight: 700; color: var(--stat-ink);
 }
 .pp .pp-delivery-kpis > div:first-child dd:first-of-type { color: var(--stat-blue); }
-.pp .pp-delivery-kpis dd:last-of-type, .pp .pp-delivery-basis {
+.pp .pp-delivery-kpis dd:last-of-type {
   font-size: 13px; color: var(--stat-text); word-break: keep-all;
 }
-.pp .pp-delivery-panel header .pp-small { gap: 6px; min-height: 36px; font-size: 14px; }
-.pp .pp-delivery-panel header .pp-small[aria-expanded=true] { color: var(--stat-blue); background: var(--pp-light); }
-.pp .pp-delivery-panel header .pp-small[aria-expanded=true] svg { transform: rotate(180deg); }
-.pp .pp-delivery-panel .pp-delivery-basis { padding: 10px var(--stat-pad); line-height: 1.55; }
 .pp .pp-delivery-panel .pp-stat-grid table tr > :is(td,th):not(:first-child) { padding-inline: 9px; }
 .pp .pp-delivery-panel .pp-stat-grid table tr > :is(td,th):last-child { padding-right: var(--stat-pad); }
 @container (max-width: 800px) {
@@ -699,7 +670,6 @@
   .pp .pp-notice-batch label { order: 1; width: 100%; }
   .pp .pp-notice-batch select { flex: 1; }
   .pp .pp-stat-notice-summary { gap: 5px 10px; }
-  .pp .pp-stat-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 
   .pp .pp-stat-notices .pp-notice-table { max-height: none; }
   .pp .pp-notice-table :is(table,tbody,tfoot) { display: block; }
@@ -746,9 +716,6 @@
   .pp .pp-dist-legend { gap: 6px 10px; font-size: 13px; justify-content: space-between; }
   .pp .pp-dist-legend span::before { width: 8px; height: 8px; margin-right: 4px; }
   .pp .pp-dist-overflow { gap: 4px 12px; font-size: 13px; }
-  .pp .pp-stat-metrics button { padding: 8px; gap: 2px 5px; }
-  .pp .pp-stat-metrics small { font-size: 13px; }
-  .pp .pp-stat-metrics strong { font-size: 17px; }
 }
 @container (max-width: 356px) {
   .pp .pp-performance-chart td:not(.pp-stat-stack,.pp-stat-rating) .pp-stat-value { flex-direction: column; }
@@ -768,9 +735,8 @@
   .pp .pp-stat-tabs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 8px; }
   .pp .pp-stat-tabs button { min-height: 44px; }
 }
-/* The printable report includes the main results and notice details even on other tabs. */
+/* Print the selected analysis and its query scope. */
 @media print {
-  .pp .pp-stat-analysis:not([open]), .pp .pp-stat-analysis > summary { display: none; }
   .pp-workspace:has(.pp-stat), .pp .pp-inner:has(.pp-stat), .pp .pp-stat {
     display: block; padding: 0; margin: 0; container-type: normal; background: white;
   }

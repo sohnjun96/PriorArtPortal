@@ -1,0 +1,49 @@
+.pp .pp-model-analysis > header {
+  border-bottom: 1px solid var(--stat-line);
+  padding-block: 10px;
+}
+.pp .pp-model-analysis > header > span { max-width: 100%; overflow-wrap: anywhere; }
+.pp .pp-model-analysis .pp-stat-switch { min-width: 0; max-width: 100%; overflow-x: auto; }
+.pp .pp-model-analysis .pp-stat-switch button { flex: none; white-space: nowrap; }
+.pp .pp-model-analysis .pp-stat-picker { max-width: min(100%, 330px); }
+.pp .pp-model-analysis .pp-delivery-kpis { border-bottom: 1px solid var(--stat-line); }
+.pp .pp-model-analysis .pp-delivery-kpis dd { overflow-wrap: anywhere; }
+.pp .pp-model-comparison { padding: 14px var(--stat-pad) 16px; }
+.pp .pp-model-basis {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
+  font-size: 14px; color: var(--stat-text);
+}
+.pp .pp-model-basis strong { font-size: 16px; color: var(--stat-ink); }
+.pp .pp-model-stack { display: flex; margin: 12px 0 10px; height: 14px; border-radius: 5px; overflow: hidden; }
+.pp .pp-model-stack span { background-color: var(--group-color); }
+.pp .pp-model-comparison :is(.pp-model-stack, .pp-model-breakdown) > :nth-child(1) { --group-color: #2458d6; }
+.pp .pp-model-comparison :is(.pp-model-stack, .pp-model-breakdown) > :nth-child(2) { --group-color: #7752c6; }
+.pp .pp-model-comparison :is(.pp-model-stack, .pp-model-breakdown) > :nth-child(3) { --group-color: #007a72; }
+.pp .pp-model-comparison :is(.pp-model-stack, .pp-model-breakdown) > :nth-child(4) { --group-color: #bfcee0; }
+.pp .pp-model-breakdown { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.pp .pp-model-breakdown dt { color: var(--stat-text); font-size: 14px; overflow-wrap: anywhere; }
+.pp .pp-model-breakdown dt::before {
+  content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+  margin-right: 6px; background-color: var(--group-color);
+}
+.pp .pp-model-breakdown dd { margin: 2px 0 0 16px; font-size: 18px; font-weight: 700; }
+.pp .pp-model-breakdown small { color: var(--stat-text); white-space: nowrap; }
+.pp .pp-model-analysis .pp-model-sample {
+  display: inline-block; border-radius: 4px; padding: 1px 5px; white-space: nowrap;
+  font-size: 12px; font-weight: 500; color: #86510d; background: #fff3da;
+}
+.pp .pp-model-basis span:last-child { margin-left: auto; }
+@container (max-width: 700px) {
+  .pp .pp-model-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pp .pp-model-analysis .pp-stat-switch button { font-size: 13px; padding-inline: 9px; }
+  .pp .pp-model-analysis .pp-stat-picker { width: 100%; max-width: none; }
+}
+@container (max-width: 420px) {
+  .pp .pp-model-breakdown dd { font-size: 16px; }
+  .pp .pp-model-breakdown :is(dt,small) { font-size: 13px; }
+}
+@media print {
+  .pp .pp-model-comparison { break-inside: avoid; print-color-adjust: exact; }
+  .pp .pp-model-analysis > header > span { display: none; }
+  .pp .pp-model-analysis .pp-model-breakdown dt { font-size: 11px; }
+}

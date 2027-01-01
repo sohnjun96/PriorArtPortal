@@ -47,7 +47,7 @@ const selectedNoveltyModels = `CASE
   ) END`;
 
 // Use the same representative post-request notice for all grades, grounds and citation counts.
-function scoredRequests(singleModel:boolean) {
+export function scoredRequests(singleModel:boolean) {
   return `, delivered_requests AS (
     SELECT DISTINCT request_id AS id,created FROM jobs WHERE result_id IS NOT NULL
   ), evidence AS MATERIALIZED (
@@ -119,8 +119,17 @@ const caseFilters = {
 };
 export type NoticeReason = keyof typeof caseFilters;
 
-const caseCounts = (['full','directGrant','noInventive','fullMatch','partial','none','novelty','primaryMatch','unresolved'] as const)
+export const caseCounts = (['full','directGrant','noInventive','fullMatch','partial','none','novelty','primaryMatch','unresolved'] as const)
   .map(key => `COUNT(*) FILTER (WHERE ${caseFilters[key]}) AS ${key}`).join(',\n    ');
+
+// Use the same request mean for the cross-tabulation and its individual case links.
+export const scoreGroups = `, score_groups AS (
+  SELECT j.request_id,
+    CASE WHEN min(j.evaluated)=0 OR count(t.score)=0 THEN 'pending'
+      WHEN avg(t.score)>=4 THEN 'high' WHEN avg(t.score)>=3 THEN 'middle' ELSE 'low' END AS band
+  FROM jobs j LEFT JOIN portal_ratings t ON j.evaluated AND t.result_id=j.result_id
+  GROUP BY j.request_id
+) `;
 
 export function noticeStatsSql(singleModel:boolean, grouped:boolean) {
   return scoredRequests(singleModel) + `, breakdown AS (
@@ -152,13 +161,15 @@ export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:bo
   const reason = c.query.get('reason') || 'unresolved';
   required(Object.hasOwn(caseFilters,reason),'활용 판정 구분을 확인해 주세요.');
   const missing = reason==='basis';
+  const band = c.query.get('scoreBand');
+  if (band) required(['high','middle','low','pending'].includes(band),'품질점수 구간을 확인해 주세요.');
   const match = caseFilters[reason as NoticeReason];
   const page = integer(Number(c.query.get('page') || 1),1,1_000_000);
   const size = 30;
-  const rows = await c.all<NoticeCases['items'][number]>(base + scoredRequests(singleModel) + `, selected AS (
+  const rows = await c.all<NoticeCases['items'][number]>(base + scoredRequests(singleModel) + (band ? scoreGroups : '') + `, selected AS (
     SELECT s.id,s.current_delivery,s.grade,s.basis,${classified} AS classified
     FROM scored s JOIN portal_requests r ON r.id=s.id
-    WHERE s.model IS ? AND (${match})
+    WHERE s.model IS ? AND (${match}) ${band ? 'AND s.id IN (SELECT request_id FROM score_groups WHERE band=?)' : ''}
     ORDER BY r.created DESC,r.id LIMIT ? OFFSET ?
   ) SELECT r.number AS applicationNumber,r.title,r.bureau,r.division,date(r.created,'+9 hours') AS requested,
     mu.request_id IS NOT NULL AS manual,
@@ -194,7 +205,7 @@ export async function noticeCases(c:Ctx,base:string,args:string[],singleModel:bo
       ELSE '해당 모델의 납품 문헌과 인용문헌을 대조해 주세요.'
     END AS reason
     FROM selected s JOIN portal_requests r ON r.id=s.id ${historyJoins} ORDER BY r.created DESC,r.id`,
-    ...args,model,size+1,(page-1)*size,model ?? c.query.get('model'));
+    ...args,model,...(band ? [band] : []),size+1,(page-1)*size,model ?? c.query.get('model'));
   const items=rows.slice(0,size).map(row=>row.bureau===c.demoBureau ? {...row,demo:true} : row);
   return {page,hasMore:rows.length>size,items};
 }

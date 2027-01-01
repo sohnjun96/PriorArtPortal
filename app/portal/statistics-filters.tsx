@@ -8,18 +8,18 @@ type FilterOptions = {
   months: string[]; divisions: string[]; examiners?: string[]; models: string[]; cpcs: string[];
 };
 type VersionPair = { modelVersion: string; promptVersion: string };
-const empty = { division: '', examiner: '', model: '', cpc: '', modelVersion: '', promptVersion: '' };
+const empty = { division: '', examiner: '', model: '', subclass: '', cpc: '', modelVersion: '', promptVersion: '' };
 type Details = typeof empty;
 type Field = keyof Details;
 const labels: Record<Field, string> = {
-  division: '심사과', examiner: '심사관 ID', model: 'AI 모델', cpc: 'CPC', modelVersion: '모델 버전', promptVersion: '프롬프트 버전',
+  division: '심사과', examiner: '심사관 ID', model: 'AI 모델', subclass: 'CPC 서브클래스', cpc: 'CPC', modelVersion: '모델 버전', promptVersion: '프롬프트 버전',
 };
 export const initialFilters = (allBureaus: boolean) => ({
-  all: allBureaus ? '1' : '', month: currentOperationMonth(), ...empty,
+  all: allBureaus ? '1' : '', month: currentOperationMonth(), span: '', ...empty,
 });
 export type Filters = ReturnType<typeof initialFilters>;
-type Drill = { drillBureau?: string; cpc4?: string };
-type Range = Pick<Filters, 'all' | 'month'> & Drill;
+type Drill = { drillBureau?: string; cpc4?: string; primary?: string };
+type Range = Pick<Filters, 'all' | 'month' | 'span'> & Drill;
 
 export function statsQuery(filters: Partial<Filters> & Drill) {
   const params = new URLSearchParams();
@@ -35,6 +35,7 @@ function monthText(month: string) {
 // Clearing a condition broadens the choices. Only versions require a selected model.
 function changeDetail(details: Details, name: Field, value: string): Details {
   if (name === 'division' && value) return { ...empty, division: value };
+  if (name === 'subclass' && value) return { ...details, subclass: value, cpc: '', modelVersion: '', promptVersion: '' };
   if (name === 'model' || (value && (name === 'examiner' || name === 'cpc'))) {
     return { ...details, modelVersion: '', promptVersion: '', [name]: value };
   }
@@ -42,14 +43,14 @@ function changeDetail(details: Details, name: Field, value: string): Details {
   return { ...details, [name]: value };
 }
 
-function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, close }: {
-  admin: boolean; details: Details; range: Range; pinnedDivision?: string; lists: FilterOptions;
+function DetailFilters({ admin, detailed, details, range, pinnedDivision, lists, apply, close }: {
+  admin: boolean; detailed: boolean; details: Details; range: Range; pinnedDivision?: string; lists: FilterOptions;
   apply: (details: Details) => void; close: () => void;
 }) {
   const { bureau, revision } = usePortal();
   const [draft, setDraft] = useState(details);
   const [retry, setRetry] = useState(0);
-  const { examiner, model, cpc, modelVersion } = draft;
+  const { examiner, model, cpc, subclass, modelVersion } = draft;
   const division = pinnedDivision ?? draft.division;
   const path = '/stats/monthly?detail=';
   const narrow = !!division && !pinnedDivision;
@@ -57,7 +58,9 @@ function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, cl
     ? path + 'filters&' + statsQuery({ ...range, division }) : '', revision + retry);
   const available = narrow ? options.data : lists;
   const versions = useData<{ items: VersionPair[] }>(bureau, model
-    ? path + 'versions&' + statsQuery({ ...range, division, model, examiner, cpc }) : '', revision + retry);
+    ? path + 'versions&' + statsQuery({ ...range, division, model, examiner, subclass, cpc }) : '', revision + retry);
+  const prefix = (code: string) => code.replace(/[ \t]/g, '').slice(0,4);
+  const subclasses = available && [...new Set(available.cpcs.map(prefix).filter(v => /^[A-Z]\d{2}[A-Z]$/.test(v)))];
   const pairs = versions.data?.items ?? [];
   const modelVersions = [...new Set(pairs.map(p => p.modelVersion).filter(Boolean))];
   const promptVersions = [...new Set(pairs.filter(p => !modelVersion || p.modelVersion === modelVersion)
@@ -94,7 +97,8 @@ function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, cl
         </div>
         <div>
           {picker('model', available?.models)}
-          {picker('cpc', available?.cpcs)}
+          {detailed && !range.cpc4 && picker('subclass', subclasses)}
+          {picker('cpc', available?.cpcs.filter(v => !subclass || prefix(v) === subclass))}
         </div>
         {model && <div>
           {picker('modelVersion', modelVersions)}
@@ -115,14 +119,14 @@ function DetailFilters({ admin, details, range, pinnedDivision, lists, apply, cl
   </RecordDialog>;
 }
 
-export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision, cpc4, setFilters, reset, resetGroup }: Drill & {
-  admin: boolean; filters: Filters; pinnedDivision?: string; setFilters: (filters: Filters) => void; reset: () => void; resetGroup: boolean;
+export function StatisticsFilters({ admin, detailed, filters, drillBureau, pinnedDivision, cpc4, primary, setFilters, reset, resetGroup }: Drill & {
+  admin: boolean; detailed: boolean; filters: Filters; pinnedDivision?: string; setFilters: (filters: Filters) => void; reset: () => void; resetGroup: boolean;
 }) {
   const { bureau, bureaus, busy, revision, refresh } = usePortal();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { all, month, ...details } = filters;
-  const range = { all, month, drillBureau, cpc4 };
+  const { all, month, span, ...details } = filters;
+  const range = { all, month, span, drillBureau, cpc4, primary };
   const choices = statsQuery({ ...range, division: pinnedDivision });
   const options = useData<FilterOptions>(bureau, '/stats/monthly?detail=filters' + (choices && '&' + choices), revision);
   const lists = options.data;
@@ -133,8 +137,8 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
   const showBureau = (admin || bureaus.length > 1) && !drillBureau && !pinnedDivision;
   const active = (Object.keys(labels) as Field[]).filter(name => details[name] && !(name === 'division' && pinnedDivision));
   const defaults = initialFilters(admin && bureaus.length > 1);
-  const changed = resetGroup || month !== defaults.month || (showBureau && all !== defaults.all) || active.length > 0;
-  const changeMonth = (month: string) => setFilters({ all, month, ...empty });
+  const changed = resetGroup || !!span || month !== defaults.month || (showBureau && all !== defaults.all) || active.length > 0;
+  const changeMonth = (month: string) => setFilters({ all, month, span: month ? span : '', ...(detailed ? details : empty) });
   const resetButton = changed && <button type="button" className="pp-stat-reset" disabled={busy}
     onClick={() => { trigger.current?.focus(); reset(); }}>
     <AppIcon name="restart" size={18} />초기화
@@ -143,7 +147,7 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
   return <div className="pp-stat-filters" role="group" aria-label="통계 조회 조건">
     <div className="pp-stat-toolbar">
       <div className="pp-stat-period">
-        <label><span>의뢰월</span>
+        <label><span>{span ? '종료월' : '의뢰월'}</span>
           <span className="pp-stat-picker">
             <select name="month" aria-label="의뢰월" value={month} disabled={busy} onChange={e => changeMonth(e.target.value)}>
               <option value="">전체 기간</option>
@@ -159,8 +163,13 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
             onClick={() => later && changeMonth(later)}><AppIcon name="arrow-right2" /></button>
         </>}
       </div>
+      {detailed && month && <span className="pp-stat-picker pp-span-picker">
+        <select aria-label="조회 기간" value={span} disabled={busy} onChange={e => setFilters({ ...filters, span: e.target.value })}>
+          <option value="">1개월</option><option value="3">3개월</option><option value="6">6개월</option><option value="12">12개월</option>
+        </select><AppIcon name="arrow-down2" size={17} />
+      </span>}
       {showBureau && <span className="pp-stat-picker pp-stat-bureau-picker">
-        <BureauPicker showSingle={admin} all={admin ? !!all : undefined} onChange={value => setFilters({ month, all: value ? '1' : '', ...empty })} />
+        <BureauPicker showSingle={admin} all={admin ? !!all : undefined} onChange={value => setFilters({ month, span, all: value ? '1' : '', ...empty })} />
         <AppIcon name="arrow-down2" size={17} />
       </span>}
       {!active.length && resetButton}
@@ -175,7 +184,7 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
       {active.map(name => {
         const value = name === 'model' ? modelText(filters[name]) : filters[name];
         return <button type="button" className="pp-stat-chip" key={name} disabled={busy} aria-label={labels[name] + ' ' + value + ' 필터 해제'}
-          onClick={() => { trigger.current?.focus(); setFilters({ all, month, ...changeDetail(details, name, '') }); }}>
+          onClick={() => { trigger.current?.focus(); setFilters({ all, month, span, ...changeDetail(details, name, '') }); }}>
           {name !== 'division' && name !== 'model' && <span>{labels[name]}</span>}
           {value}<AppIcon name="x" size={15} />
         </button>;
@@ -185,7 +194,7 @@ export function StatisticsFilters({ admin, filters, drillBureau, pinnedDivision,
     {!!options.error && <div role="alert" className="pp-hint pp-alert">{problem(options.error)}
       <button type="button" onClick={refresh}>다시 시도</button>
     </div>}
-    {open && lists && <DetailFilters admin={admin} details={details} range={range} pinnedDivision={pinnedDivision} lists={lists}
-      close={() => setOpen(false)} apply={next => { setFilters({ all, month, ...next }); setOpen(false); }} />}
+    {open && lists && <DetailFilters admin={admin} detailed={detailed} details={details} range={range} pinnedDivision={pinnedDivision} lists={lists}
+      close={() => setOpen(false)} apply={next => { setFilters({ all, month, span, ...next }); setOpen(false); }} />}
   </div>;
 }

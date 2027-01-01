@@ -5,6 +5,12 @@ import { noticeTargets } from './notice-checks';
 import { noticeCases, noticeStatsSql } from './notice-stats';
 import { deliveryReport, deliveryStatsSql } from './delivery-stats';
 import { ratingDetails } from './rating-stats';
+import { shiftMonth } from './analysis-period';
+import { trendAnalysis, trendRange } from './trend-analysis';
+import { usageAnalysis } from './usage-analysis';
+import { deliveryAnalysis } from './delivery-analysis';
+import { modelAnalysis } from './model-analysis';
+import { fieldAnalysis } from './field-analysis';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
 const cpcPrefix = "substr(upper(replace(replace(code.value,' ',''),char(9),'')),1,4)";
@@ -39,9 +45,9 @@ export function reportScope(c:Ctx) {
 }
 
 // Each list depends only on the selectors above it. A filtered report must not hide its alternatives.
-async function filterOptions(c:Ctx, scope:string, scopeArgs:string[], month:string | null, division:string) {
-  const byMonth = scope + (month ? ' AND ' + requestMonth + '=?' : '');
-  const monthArgs = month ? [...scopeArgs, month] : scopeArgs;
+async function filterOptions(c:Ctx, scope:string, scopeArgs:string[], month:string, division:string, span:number) {
+  const byMonth = scope + (month ? ' AND ' + requestMonth + ' BETWEEN ? AND ?' : '');
+  const monthArgs = month ? [...scopeArgs, shiftMonth(month,1-span), month] : scopeArgs;
   const selected = byMonth + (division ? ' AND r.division=?' : '');
   const args = division ? [...monthArgs, division] : monthArgs;
   const lists = await c.db.batch<{item:string}>([
@@ -69,20 +75,28 @@ export async function monthlyStats(c:Ctx) {
     filters.push('r.bureau=?'); args.push(drillBureau);
   }
   // A subclass can overlap an exact CPC filter. Test membership without multiplying jobs.
-  const cpc4 = value(c.query.get('cpc4'),4,true).toUpperCase();
-  if (cpc4) {
+  for (const name of ['cpc4', 'subclass']) {
+    const cpc4 = value(c.query.get(name),4,true).toUpperCase();
+    if (!cpc4) continue;
     const codes = `SELECT 1 FROM json_each(r.cpc) code WHERE ${validCpc}`;
     if (cpc4 === '미분류') filters.push(`NOT EXISTS(${codes})`);
     else {
       required(/^[A-Z][0-9]{2}[A-Z]$/.test(cpc4),'CPC 서브클래스를 확인해 주세요.');
-      filters.push(`EXISTS(${codes} AND ${cpcPrefix}=?)`);
+      filters.push(name === 'cpc4' && c.query.get('primary') === '1'
+        ? `(SELECT ${cpcPrefix} FROM json_each(r.cpc) code WHERE ${validCpc} ORDER BY code.key LIMIT 1)=?`
+        : `EXISTS(${codes} AND ${cpcPrefix}=?)`);
       args.push(cpc4);
     }
   }
   filters.push('r.cancelled IS NULL');
-  if (c.query.get('detail') === 'filters') return filterOptions(c, filters.join(' AND '), args, month, division);
+  const detail = c.query.get('detail');
+  const span = Number(c.query.get('span') || 1);
+  required([1,3,6,12].includes(span) && (month || span===1), '조회 기간을 확인해 주세요.');
+  const trend = detail === 'trend-analysis' ? trendRange(month, span, c.query.get('compare')) : undefined;
+  if (detail === 'filters') return filterOptions(c, filters.join(' AND '), args, month, division, span);
   if (month) {
-    filters.push(requestMonth + '=?'); args.push(month);
+    filters.push(requestMonth + ' BETWEEN ? AND ?');
+    args.push(trend?.start ?? shiftMonth(month,1-span), month);
   }
   if (division) { filters.push('r.division=?'); args.push(division); }
   const model = value(c.query.get('model'), 40, true);
@@ -124,6 +138,14 @@ export async function monthlyStats(c:Ctx) {
   if (c.query.get('detail') === 'notice-targets') return noticeTargets(c,base,args);
   if (c.query.get('detail') === 'notice-cases') return noticeCases(c,base,args,!!model);
   if (c.query.get('detail') === 'ratings') return ratingDetails(c,base,args);
+  if (trend || detail?.endsWith('-analysis')) {
+    c.allow(c.admin || c.manager);
+    if (trend) return trendAnalysis(c, base, args, trend, !!model, validCpc, cpcPrefix);
+    if (detail === 'usage-analysis') return usageAnalysis(c, base, args, !!model);
+    if (detail === 'delivery-analysis') return deliveryAnalysis(c, base, args, asOf);
+    if (detail === 'model-analysis') return modelAnalysis(c, base, args);
+    if (detail === 'field-analysis') return fieldAnalysis(c, base, args, requestGroups(false));
+  }
   const counts = `COUNT(t.score) AS ratings,COUNT(t.cited) AS confirmed,coalesce(SUM(t.cited),0) AS cited,ROUND(AVG(t.score),2) AS avgScore`;
   const scoreCounts = `${counts},COUNT(CASE WHEN t.score>=4 THEN 1 END) AS higher,
     COUNT(CASE WHEN t.score=3 THEN 1 END) AS equal,COUNT(CASE WHEN t.score<=2 THEN 1 END) AS lower,

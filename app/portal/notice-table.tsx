@@ -1,16 +1,14 @@
 import type { ReactNode } from 'react';
 import type { NoticeReason } from '@/app/lib/portal/notice-stats';
 import { usePortal } from './common';
-import { classified, countText, inspectionReasons, noticeCount, noticeLabels, percent, rateParts, unknownBasis,
+import { countText, inspectionReasons, noticeCount, noticeLabels, rateParts, unknownBasis,
   type OpenUsage, type Row, type Stats, type Table, type UsageRow } from './statistics-report';
 
-const grades = ['full', 'partial', 'none', 'unresolved'] as const;
 
 export function NoticeTable({ table, stats, openUsage }: {
   table: Table; stats: Stats['noticeStats']; openUsage: OpenUsage;
 }) {
   const { busy } = usePortal();
-  const decided = classified(stats.total);
   const total: UsageRow = { name: 'AI 전체', notice: stats.total };
 
   function row(values: Row, index: number) {
@@ -45,20 +43,6 @@ export function NoticeTable({ table, stats, openUsage }: {
   }
   const heading = (name: string) => <th key={name} scope="col" rowSpan={2}>{name}</th>;
   return <>
-    <div className="pp-stat-metrics" role="group" aria-label="활용 판정별 요약">
-      {grades.map(key => {
-        const value = stats.total[key];
-        return <button key={key} type="button" disabled={!value || busy}
-          onClick={() => openUsage({ row: total, reason: key })}>
-          <span>{noticeLabels[key]}</span>
-          {key === 'unresolved' ? <strong>{countText(value)}</strong> : <>
-            <strong>{percent(value, decided)}</strong>
-            {decided > 0 && <small>({countText(value)})</small>}
-          </>}
-          {key === 'unresolved' && value > 0 && <small>사유 확인</small>}
-        </button>;
-      })}
-    </div>
     <div className="pp-table pp-notice-table" role="region" aria-label={table.name} tabIndex={0}>
       <table>
         <thead>

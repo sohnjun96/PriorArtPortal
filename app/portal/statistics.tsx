@@ -1,87 +1,59 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useTable } from '@tanstack/react-table';
 import AppIcon from '@/app/components/app-icon';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
-import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
+import { call, Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
+import { periodLabel } from '@/app/lib/portal/analysis-period';
+import type { TrendData } from '@/app/lib/portal/trend-analysis';
+import type { UsageAnalysisData } from '@/app/lib/portal/usage-analysis';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
-import { breakdownLabels, breakdowns, bureauLabel, countText, deliveryTable, durationText, perExaminer, cpcChartGroups, cpcMetrics, detailTables, exportTables, gridOptions, noticeCount, noticeLabels,
-  percent, performanceScope, rateParts, reportTables, tableRows, usageTitle, type ModelGroup, type OpenReport, type OpenUsage,
-  type ReportSelection, type Row, type Stats, type Table } from './statistics-report';
+import { breakdowns, bureauLabel, countText, deliveryTable, durationText, perExaminer, exportTables,
+  percent, performanceScope, performanceTable, reportTables, tableRows, usageTitle, type ModelGroup, type OpenReport,
+  type ReportSelection, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
 import type { Actor, Go, ReportView, View } from './types';
-import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
-import { NoticeTable } from './notice-table';
+import { useNoticeBatch } from './notice-batch';
 import { UsagePage } from './usage-page';
 import { QualityPage } from './quality-page';
-import { chartSections, Charts, Overview, StatValue, type ChartView } from './statistics-charts';
+import { chartSections, Charts, Overview, type ChartView } from './statistics-charts';
+import { Grid, type OpenGroup } from './statistics-grid';
+import { DeliveryAnalysis, deliveryAnalysisTables, type DeliveryAnalysisData } from './delivery-analysis';
+import { FieldAnalysis, fieldAnalysisTables, type FieldAnalysisData, type FieldView } from './field-analysis';
+import { ModelAnalysis, modelAnalysisTables, type ModelAnalysisData } from './model-analysis';
+import { TrendAnalysis, trendTables, useTrendView } from './trend-analysis';
+import { UsageAnalysis, usageAnalysisTable } from './usage-analysis';
+import './analysis.css';
 
-type OpenModels = (group: ModelGroup) => void;
-type OpenGroup = (bureau: string, division?: string) => void;
+const sections = { summary: '종합 분석', model: 'AI 모델 비교', fields: '심사과·CPC', delivery: '납품·평가', notices: usageTitle };
+type Section = keyof typeof sections;
 
-function Grid({ table, openModels, openUsage, openGroup }: {
-  table: Table; openModels?: OpenModels; openUsage?: OpenUsage; openGroup?: OpenGroup;
-}) {
-  const options = useMemo(() => gridOptions(table), [table]);
-  const grid = useTable(options);
-  const { busy } = usePortal();
-  const { rows } = grid.getRowModel();
-  if (!rows.length) return <Empty>집계 자료가 없습니다.</Empty>;
-  const styles = table.columns.map(name =>
-    [breakdownLabels.cpc, '심사과', '심사관 ID', 'AI 모델', '비교 모델', '모델 버전', '프롬프트 버전', '상태'].includes(name) ? 'pp-stat-label'
-      : ['평가율', '납품률', '인용률', '인용 의뢰 비율', '확정분 인용률', '완료율'].includes(name) ? 'pp-stat-rate' : undefined);
-  function renderRow(row: Row, id: string) {
-    const group = table.modelGroups?.get(row);
-    const drill = table.drillRows?.get(row);
-    const open = drill && openGroup ? () => openGroup(drill.bureau, drill.division)
-      : group && openModels ? () => openModels(group) : undefined;
-    const subject = table.usage?.subjects.get(row);
-    return <tr key={id} className={open ? 'pp-stat-group' : undefined} data-drill-row={open && !subject}
-      onClick={busy || subject ? undefined : open}>
-      <th scope="row">{open ? <button type="button" disabled={busy} data-bureau={drill?.bureau} data-division={drill?.division}
-        aria-label={row[0] + (drill && !drill.division ? ' 심사과별 통계 보기' : ' AI 모델별 통계 보기')}
-        onClick={subject ? open : undefined}>
-        {row[0]}<AppIcon name="arrow-right" size={16} />
-      </button> : row[0]}</th>
-      {row.slice(1).map((value,i) => {
-        const parts = rateParts(value);
-        const content = parts ? <StatValue {...parts} /> : value;
-        const reason = table.usage?.reasons[i];
-        const count = subject && reason && noticeCount(subject.notice, reason);
-        return <td key={i} className={value === '—' ? 'pp-stat-none' : styles[i+1]}>
-          {subject && reason && count && openUsage
-            ? <button type="button" className="pp-usage-link" disabled={busy}
-                aria-label={[row[0], noticeLabels[reason], parts ? value : count + '건', '상세 보기'].join(' ')}
-                onClick={() => openUsage({ row: subject, reason })}>{content}</button>
-            : content}
-        </td>;
-      })}
-    </tr>;
+type AnalysisScope = { active: Section; bureau: string; filter: string; compare: string };
+async function analysisTables(s: Stats, all: boolean, { active, bureau, filter, compare }: AnalysisScope): Promise<Table[]> {
+  const path = (name: string) => '/stats/monthly?detail=' + name + '-analysis&' + filter;
+  switch (active) {
+    case 'summary':
+      return trendTables(await call<TrendData>(bureau, path('trend') + '&compare=' + compare), all);
+    case 'model':
+      return [...modelAnalysisTables(await call<ModelAnalysisData>(bureau, path('model'))), reportTables(s,all).distribution];
+    case 'fields':
+      return [...fieldAnalysisTables(await call<FieldAnalysisData>(bureau, path('field')), all),
+        performanceTable(s,all,'division'),performanceTable(s,all,'cpc')];
+    case 'delivery':
+      return [...deliveryAnalysisTables(await call<DeliveryAnalysisData>(bureau, path('delivery'))),
+        deliveryTable(s,all,'model','export'),deliveryTable(s,all,'division','export'),deliveryTable(s,all,'cpc','export'),
+        reportTables(s,all,'screen').models,reportTables(s,all).accounts];
+    case 'notices':
+      return [reportTables(s,all).notices, usageAnalysisTable(await call<UsageAnalysisData>(bureau,path('usage')))];
   }
-  return <div className="pp-table pp-stat-grid" role="region" aria-label={table.name} tabIndex={0}>
-    <table>
-      <thead>{grid.getHeaderGroups().map(group => <tr key={group.id}>
-        {group.headers.map(({ column, id, index }) => {
-          const sorted = column.getIsSorted();
-          const title = table.columns[index];
-          return <th key={id} className={styles[index]} scope="col"
-            aria-sort={sorted ? sorted === 'asc' ? 'ascending' : 'descending' : undefined}>
-            {rows.length > 1 ? <button type="button" onClick={column.getToggleSortingHandler()}>
-              {title}<AppIcon name={!sorted ? 'sort-v' : sorted === 'asc' ? 'arrow-up' : 'arrow-down'} size={16} />
-            </button> : title}
-          </th>;
-        })}
-      </tr>)}</thead>
-      <tbody>{rows.map(row => renderRow(row.original, row.id))}</tbody>
-      {table.total && rows.length > 1 && <tfoot>{renderRow(table.total, 'total')}</tfoot>}
-    </table>
-  </div>;
 }
 
-async function download(s: Stats, scope: string, all: boolean) {
-  const destination = await chooseSaveFile('조사통계_' + scope + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
+async function download(s: Stats, scope: string, all: boolean, detail?: AnalysisScope) {
+  const title = detail ? sections[detail.active] : '조사통계';
+  const destination = await chooseSaveFile(title + '_' + scope + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
   if (!destination) return;
-  const sheets: ExportSheet[] = [{ name: '운영 현황', rows: [
+  const sheets: ExportSheet[] = detail ? [{ name: '조회 조건', rows: [
+    ['항목', '값'], ['분석',title], ['조회 범위',scope], ['조회 시각',timeText(s.asOf)],
+  ] }] : [{ name: '운영 현황', rows: [
     ['항목', '집계'], ['조회 범위', scope], ['조회 시각', timeText(s.asOf)], ['참여 심사관', s.participants],
     ['집계 기준', '출원번호별로 배정된 모든 AI의 납품·평가 완료 여부'], ['조사 의뢰', s.applications],
     ['납품 완료', s.deliveredApplications], ['평가 완료', s.evaluatedApplications],
@@ -95,40 +67,9 @@ async function download(s: Stats, scope: string, all: boolean) {
     ['CPC 집계 기준', '출원별로 서로 다른 CPC 서브클래스에 한 번씩 포함하고 전체 건수에서 중복 제외'],
     ['활용률 기준', '전부활용·일부활용·미활용으로 판정된 건의 합계'],
   ] }];
-  for (const table of exportTables(s, all)) if (table.rows.length) sheets.push({ name: table.name, rows: tableRows(table) });
+  const tables = detail ? await analysisTables(s,all,detail) : exportTables(s,all);
+  for (const table of tables) if (table.rows.length) sheets.push({ name: table.name, rows: tableRows(table) });
   await writeChosenFile(destination, await createWorkbookBlob(sheets));
-}
-
-const sections = { model: 'AI 모델별', division: '심사과별', cpc: breakdownLabels.cpc, notices: usageTitle };
-type Section = keyof typeof sections;
-const modelViews = {
-  performance: '인용 성과', versions: '프롬프트 버전별', paired: '동일 의뢰 비교',
-  ranks: '문헌 순위별', models: 'AI 작업 현황',
-};
-type ModelView = keyof typeof modelViews;
-
-function ModelAnalysis({ stats }: { stats: Stats }) {
-  const tables = reportTables(stats, false, 'screen');
-  const [selected, select] = useState<ModelView>('performance');
-  const views = (Object.keys(modelViews) as ModelView[]).filter(key => {
-    if (key === 'versions') return stats.versions.some(v => v.modelVersion || v.methodVersion);
-    return tables[key].rows.length > 0;
-  });
-  const view = views.includes(selected) ? selected : views[0];
-  if (!view) return null;
-  return <details className="pp-stat-panel pp-stat-analysis">
-    <summary>모델 추가 분석<AppIcon name="arrow-down2" size={17} /></summary>
-    <header>
-      <h2>{tables[view].name}</h2>
-      <span className="pp-stat-picker">
-        <select aria-label="모델 분석 기준" value={view} onChange={e => select(e.target.value as ModelView)}>
-          {views.map(key => <option key={key} value={key}>{modelViews[key]}</option>)}
-        </select>
-        <AppIcon name="arrow-down2" size={17} />
-      </span>
-    </header>
-    <Grid key={view} table={tables[view]} />
-  </details>;
 }
 
 const DeliveryWeek = lazy(() => import('./delivery-week'));
@@ -168,80 +109,6 @@ function DeliveryOverview({ stats, all, only, openGroup }: {
   </>;
 }
 
-function DeliveryDetails({ stats, table, openModels }: { stats: Stats; table: Table; openModels: OpenModels }) {
-  const [weekly, setWeekly] = useState(false);
-  return <>
-    <section className="pp-stat-panel pp-delivery-panel">
-      <header>
-        <h2>납품 현황</h2>
-        <button type="button" className="pp-small" aria-expanded={weekly} onClick={() => setWeekly(!weekly)}>
-          주간 의뢰·납품 그래프<AppIcon name="arrow-down2" size={16} />
-        </button>
-      </header>
-      <Grid table={table} openModels={openModels} />
-      <p className="pp-delivery-basis">모든 AI의 첫 납품 완료 기준 · 예상은 최근 완납 최대 30건의 중앙값 · 1인당 의뢰는 의뢰한 심사관 기준</p>
-    </section>
-    {weekly && <Weekly stats={stats} />}
-  </>;
-}
-
-const CpcChart = lazy(() => import('./cpc-chart'));
-
-function CpcDetails({ stats, openModels, openUsage }: { stats: Stats; openModels: OpenModels; openUsage: OpenUsage }) {
-  const metrics = useMemo(() => cpcMetrics(stats).filter(metric => metric.points.length), [stats]);
-  const groups = useMemo(() => cpcChartGroups(metrics), [metrics]);
-  return <>
-    {!!metrics.length && <section className="pp-stat-panel pp-cpc-chart" aria-label="CPC 서브클래스별 비교 그래프">
-      <header>
-        <h2>CPC 서브클래스별 비교</h2>
-        <div className="pp-dist-legend">
-          {metrics.map(({ key, title, basis }) =>
-            <span key={key} data-metric={key} title={basis}>
-              {title}{key === 'score' ? ' (5점 만점)' : key === 'usage' ? ' (전부 + 일부)' : ''}
-            </span>)}
-        </div>
-      </header>
-      <Suspense fallback={<div role="status" className="pp-stat-loading">그래프 불러오는 중</div>}>
-        <CpcChart groups={groups} openModels={openModels} />
-      </Suspense>
-    </section>}
-    <DeliveryDetails stats={stats} table={deliveryTable(stats, false, 'cpc', 'detail')} openModels={openModels} />
-    {metrics.map(({ key, title, table }) =>
-      <section key={key} className="pp-stat-panel pp-cpc-table">
-        <header><h2>{title}</h2></header>
-        <Grid table={table} openModels={openModels} openUsage={openUsage} />
-      </section>)}
-  </>;
-}
-
-function Details({ stats, all, active, batch, openUsage, openModels }: {
-  stats: Stats; all: boolean; active: Section; batch: ReturnType<typeof useNoticeBatch>; openUsage: OpenUsage; openModels: OpenModels;
-}) {
-  const notices = stats.noticeStats;
-  const tables = active === 'model' || active === 'division' ? detailTables(stats, all, active) : undefined;
-  return <>
-    {active === 'notices' && <section className="pp-stat-panel pp-stat-notices">
-      <header>
-        <h2>심사이력 확인 <small>{notices.total.checked.toLocaleString('ko-KR')} / {notices.total.delivered.toLocaleString('ko-KR')}건</small></h2>
-        {notices.total.delivered > 0 && <NoticeBatchButton stats={notices} batch={batch} />}
-      </header>
-      {notices.total.delivered > 0 && <div className="pp-stat-history"><NoticeBatch stats={notices} batch={batch} /></div>}
-      <NoticeTable stats={notices} table={reportTables(stats, all, 'screen').notices} openUsage={openUsage} />
-    </section>}
-    {active === 'cpc' && <CpcDetails stats={stats} openModels={openModels} openUsage={openUsage} />}
-    {tables && <DeliveryDetails key={active} stats={stats} table={tables.evaluation} openModels={openModels} />}
-    {tables && <section className="pp-stat-panel">
-      <header><h2>문헌 점수 분포</h2></header>
-      <Grid key={active} table={tables.distribution} openModels={openModels} />
-    </section>}
-    {tables && <section className="pp-stat-panel">
-      <header><h2>{usageTitle}</h2></header>
-      <Grid key={active} table={tables.usage} openModels={openModels} openUsage={openUsage} />
-    </section>}
-    {active === 'model' && <ModelAnalysis stats={stats} />}
-  </>;
-}
-
 function ReportPage({ selection, filter, stats, inspect, source, back }: {
   selection: ReportSelection; filter: string; stats?: Stats; inspect: boolean; source: string; back: () => void;
 }) {
@@ -274,13 +141,17 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
   }));
   const [divisions, setDivisions] = useState(overview);
   const [models, setModels] = useState(overview);
-  const { filters, chart } = drill?.division ? models : drill ? divisions : overview;
-  const setDisplay = drill?.division ? setModels : drill ? setDivisions : setOverview;
+  const [analysis, setAnalysis] = useState(overview);
+  const { filters, chart } = detailed ? analysis : drill?.division ? models : drill ? divisions : overview;
+  const setDisplay = detailed ? setAnalysis : drill?.division ? setModels : drill ? setDivisions : setOverview;
   const setFilters = (filters: Filters) => setDisplay(current => ({ ...current, filters }));
   const setChart = (chart: ChartView) => setDisplay(current => ({ ...current, chart }));
-  const [view, setView] = useState<Section | { group: ModelGroup; parent: Filters }>('model');
-  const active = typeof view === 'string' ? view : 'model';
-  const detail = detailed && typeof view !== 'string' ? view : undefined;
+  const [active, setActive] = useState<Section>('summary');
+  const trendView = useTrendView();
+  const [fieldView, setFieldView] = useState<FieldView>({ metric: 'score', view: 'map' });
+  const [compare, setCompare] = useState('previous');
+  const [drilled, setDrilled] = useState<{ group: ModelGroup; parent: Filters; from: Section }>();
+  const detail = detailed ? drilled : undefined;
   const group = detail?.group;
   const returnButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -311,7 +182,8 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
   const pinnedDivision = organization?.division;
   const division = pinnedDivision ?? filters.division;
   const cpc4 = group?.kind === 'cpc' ? group.cpc4 : undefined;
-  const filter = statsQuery({ ...filters, division, drillBureau, cpc4 });
+  const primary = group?.kind === 'cpc' && group.primary ? '1' : undefined;
+  const filter = statsQuery({ ...filters, division, drillBureau, cpc4, primary });
   const batch = useNoticeBatch(filter);
   const { data, error } = useData<Stats>(bureau, '/stats/monthly' + (filter && '?' + filter), revision);
   useEffect(() => {
@@ -324,15 +196,27 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
     button?.scrollIntoView({ block: 'nearest' });
     restoreRow.current = undefined;
   }, [drill, data, error]);
-  const scope = [drillBureau ? bureauLabel(drillBureau) : all ? '전체 심사국' : bureau, month || '전체 기간', division, cpc4 && 'CPC ' + cpc4, examiner,
+  const scope = [drillBureau ? bureauLabel(drillBureau) : all ? '전체 심사국' : bureau, periodLabel(month, Number(filters.span || 1)), division,
+    filters.subclass, cpc4 && (primary ? '대표 CPC ' : 'CPC ') + cpc4, examiner,
     modelText(model), modelVersion && '모델 ' + modelVersion, filters.promptVersion && '프롬프트 ' + filters.promptVersion, cpc].filter(Boolean).join(' · ');
   const showAll = !!all && !drillBureau;
   const title = drill?.division ? drill.division + ' AI 모델별 통계'
     : drill ? bureauLabel(drill.bureau) + ' 심사과별 통계' : detailed ? '상세 통계' : '운영 현황';
   const parentTitle = drill?.division ? (admin ? '심사과별 통계' : '운영 현황') : '심사국별 통계';
-  function selectSection(next: Section) {
-    if (detail) setFilters(detail.parent);
-    setView(next);
+  function openModels(group: ModelGroup) {
+    setDrilled({ group, parent: filters, from: active });
+    setActive('model');
+  }
+  function leaveGroup() {
+    if (!detail) return;
+    setFilters(detail.parent);
+    setActive(detail.from);
+    setDrilled(undefined);
+  }
+  function selectSection(key:Section) {
+    if (key === active) return;
+    if (detail) leaveGroup();
+    setActive(key);
   }
   function openGroup(bureau: string, division?: string) {
     if (division) setModels({ filters, chart });
@@ -348,19 +232,18 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
       setFilters({ ...defaults(), all });
       return;
     }
-    if (typeof view !== 'string') setView(view.group.kind);
+    if (detail) {
+      setActive(detail.from);
+      setDrilled(undefined);
+    }
+    if (detailed) setCompare('previous');
     setFilters(defaults());
-  }
-
-  function change(next: Filters) {
-    if (!detailed && !drill && typeof view !== 'string') setView(view.group.kind);
-    setFilters(next);
   }
 
   const only = drill?.division ? 'model' : drill && 'division';
   const empty = data && !data.requests ? <div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
-    {month ? <button type="button" className="pp-small" onClick={() => change({ ...defaults(), all, month: '' })}>전체 기간 보기</button>
-      : ((!drill?.division && division) || examiner || model || cpc) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
+    {month ? <button type="button" className="pp-small" onClick={() => setFilters({ ...filters, month: '', span: '' })}>전체 기간 보기</button>
+      : ((!drill?.division && division) || examiner || model || cpc || filters.subclass || group) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
   </Empty></div> : null;
   // Keep the source mounted to preserve column sorting, graph settings and scroll positions.
   return <><div className={drill ? 'pp-stat pp-stat-divisions' : 'pp-stat'} ref={top} hidden={!!reportView}>
@@ -378,15 +261,16 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
         <button className="pp-small" aria-label="조회 결과 인쇄" title="인쇄" disabled={!data?.jobs || busy} onClick={() => window.print()}>
           <AppIcon name="printer" />
         </button>
-        <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" disabled={!data?.jobs || busy}
-          onClick={() => data && run(() => download(data, scope, showAll))}>
+        <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" title={detailed ? sections[active] + ' 엑셀 저장' : undefined} disabled={!data?.jobs || busy}
+          onClick={() => data && run(() => download(data, scope, showAll,
+            detailed ? { active, bureau, filter, compare } : undefined))}>
           <AppIcon name="download3" size={19} />엑셀 저장
         </button>
       </div>
     </Heading>
     <strong className="pp-stat-print">{scope} · {detailed ? sections[active] : chartSections[chart.section]}</strong>
-    <StatisticsFilters admin={admin} filters={filters} setFilters={change} reset={reset}
-      drillBureau={drillBureau} pinnedDivision={pinnedDivision} cpc4={cpc4} resetGroup={!!group} />
+    <StatisticsFilters admin={admin} detailed={detailed} filters={filters} setFilters={setFilters} reset={reset}
+      drillBureau={drillBureau} pinnedDivision={pinnedDivision} cpc4={cpc4} primary={primary} resetGroup={!!group} />
     {!detailed && !drill && <section className="pp-stat-panel pp-stat-overview" aria-label="운영 요약">
       <Overview stats={data} />
       {bureaus.includes(bureau) && <OperationControls key={showAll ? 'all' : bureau} bureau={bureau} all={showAll} />}
@@ -399,17 +283,24 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
         </div>
       </header>
     </div>}
-    {group && <div className="pp-stat-drill">
-      <button ref={returnButton} type="button" className="pp-small" disabled={busy} onClick={() => selectSection(group.kind)}
-        aria-label={sections[group.kind] + ' 통계로 돌아가기'}>
-        <AppIcon name="arrow-left" size={17} />{sections[group.kind]}
+    {detail && group && <div className="pp-stat-drill">
+      <button ref={returnButton} type="button" className="pp-small" disabled={busy} onClick={leaveGroup}
+        aria-label={sections[detail.from] + ' 돌아가기'}>
+        <AppIcon name="arrow-left" size={17} />{sections[detail.from]}
       </button>
-      <strong>{group.kind === 'division' ? bureauLabel(group.bureau) + ' · ' + group.division : 'CPC ' + group.cpc4}</strong>
+      <strong>{group.kind === 'division' ? bureauLabel(group.bureau) + ' · ' + group.division : (primary ? '대표 CPC ' : 'CPC ') + group.cpc4}</strong>
     </div>}
     {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
       : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
-      : detailed ? empty ?? <Details stats={data} all={showAll} active={active} openUsage={openReport} batch={batch}
-          openModels={group => setView({ group, parent: filters })} />
+      : detailed ? empty ?? <>
+          {active === 'summary' && <TrendAnalysis filter={filter} all={showAll} compare={compare} setCompare={setCompare}
+            view={trendView} openModels={openModels} />}
+          {active === 'model' && <ModelAnalysis stats={data} all={showAll} filter={filter} />}
+          {active === 'fields' && <FieldAnalysis stats={data} all={showAll} filter={filter} openModels={openModels} openUsage={openReport}
+            options={fieldView} change={setFieldView} />}
+          {active === 'delivery' && <DeliveryAnalysis stats={data} all={showAll} filter={filter} openModels={openModels} />}
+          {active === 'notices' && <UsageAnalysis stats={data} all={showAll} filter={filter} openUsage={openReport} batch={batch} />}
+        </>
       : <Charts stats={data} all={showAll} busy={busy} only={only} empty={empty}
           delivery={<DeliveryOverview stats={data} all={showAll} only={only} openGroup={openGroup} />}
           controls={{ view: chart, changeView: setChart, openGroup, openReport }} />}
