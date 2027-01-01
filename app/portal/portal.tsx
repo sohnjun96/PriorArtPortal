@@ -44,14 +44,14 @@ export default function Portal({ bureau }: { bureau: string }) {
   const [selection, setView] = useState<View>();
   const [notice, setNotice] = useState<{ text: string; failed: boolean }>();
   const view = selection ?? defaultView(actor);
-  // Let the browser Back button return from the full-page case list without
+  // Let the browser Back button return from either report without
   // putting the report filters or any case data in the URL or browser history.
-  const usageEntry = useRef(false);
+  const reportEntry = useRef(false);
   useEffect(() => {
-    if (selection?.page !== 'usage') return;
+    if (selection?.page !== 'report') return;
     const back = () => {
-      if (!usageEntry.current) return;
-      usageEntry.current = false;
+      if (!reportEntry.current) return;
+      reportEntry.current = false;
       setNotice(undefined);
       setView(selection.from);
     };
@@ -125,11 +125,11 @@ export default function Portal({ bureau }: { bureau: string }) {
     const saving = flushSaves();
     if (saving) await saving;
     if (!discard()) return;
-    if (next.page === 'usage') {
+    if (next.page === 'report') {
       window.history.pushState(window.history.state, '');
-      usageEntry.current = true;
-    } else if (usageEntry.current) {
-      usageEntry.current = false;
+      reportEntry.current = true;
+    } else if (reportEntry.current) {
+      reportEntry.current = false;
       window.history.back();
     }
     if (next.page === 'requests' && view.page === 'requests') refresh();
@@ -141,7 +141,7 @@ export default function Portal({ bureau }: { bureau: string }) {
     setNotice(undefined);
     setView(next);
     main.current?.focus({ preventScroll: true });
-    if (next.page === 'usage') window.scrollTo({ top: 0, behavior: 'instant' });
+    if (next.page === 'report') window.scrollTo({ top: 0, behavior: 'instant' });
     else window.scrollTo(0, 0);
   };
   const refresh = () => setRevision(value => value + 1);
@@ -231,10 +231,10 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'admin':
       case 'divisions':
       case 'stats':
-      case 'usage': {
-        const report = view.page === 'usage' ? view.from : view;
+      case 'report': {
+        const report = view.page === 'report' ? view.from : view;
         page = target && <Statistics key={target} actor={actor} go={go} detailed={report.page === 'stats'}
-          drill={report.page === 'divisions' ? report : undefined} usage={view.page === 'usage' ? view : undefined} />;
+          drill={report.page === 'divisions' ? report : undefined} reportView={view.page === 'report' ? view : undefined} />;
         break;
       }
       case 'models':
@@ -254,7 +254,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
-        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin', 'divisions', 'stats', 'usage', 'models', 'examiners'].includes(view.page) &&
+        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin', 'divisions', 'stats', 'report', 'models', 'examiners'].includes(view.page) &&
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
       </main>

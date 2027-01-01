@@ -1,11 +1,10 @@
-import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, type ReactNode } from 'react';
 import { useTable } from '@tanstack/react-table';
 import AppIcon from '@/app/components/app-icon';
 import type { NoticeReason } from '@/app/lib/portal/notice-stats';
 import { breakdownLabels, breakdowns, classified, countText as count, noticeCount, noticeLabels, outcomes, percent,
-  performanceGridOptions, performanceRows, rateText, scoreBands, usageTitle, type OpenUsage, type ScoreBand, type Breakdown, type PerformanceRow,
-  type PerformanceSection, type Stats } from './statistics-report';
-import { QualityDialog, qualityMetric, type QualitySelection } from './quality-dialog';
+  performanceGridOptions, performanceRows, qualityMetric, rateText, scoreBands, usageTitle, type Breakdown, type OpenReport,
+  type PerformanceRow, type PerformanceSection, type QualitySelection, type ScoreBand, type Stats } from './statistics-report';
 
 export function StatValue({ value, sample }: { value: string; sample: string }) {
   return <span className="pp-stat-value"><strong>{value}</strong> <small>({sample})</small></span>;
@@ -107,7 +106,7 @@ function Rating({ row, metric, busy, open }: QualitySelection & {
   const { label, value, sample } = qualityMetric({ row, metric });
   return <td className="pp-stat-rating" data-score={metric === 'score'} data-label={metric === 'score' ? '평균 품질점수' : label}>
     {!row.ratings ? '—' : <button type="button" className="pp-rating-link" disabled={busy}
-      aria-haspopup="dialog" aria-label={row.name + ' ' + label + ' ' + value + ' ' + sample + ' 상세 보기'}
+      aria-label={row.name + ' ' + label + ' ' + value + ' ' + sample + ' 상세 보기'}
       onClick={event => { event.stopPropagation(); open({ row, metric }); }}>
       <StatValue value={value} sample={sample} />
     </button>}
@@ -116,15 +115,14 @@ function Rating({ row, metric, busy, open }: QualitySelection & {
 
 export type ChartView = { section: keyof typeof chartSections; graph: boolean };
 export type ChartControls = {
-  view: ChartView; changeView: (next: ChartView) => void; openGroup: (bureau: string, division?: string) => void; openUsage: OpenUsage;
+  view: ChartView; changeView: (next: ChartView) => void; openGroup: (bureau: string, division?: string) => void; openReport: OpenReport;
 };
 
-export function Charts({ stats: s, all, controls, busy, filter, only, delivery, empty }: {
+export function Charts({ stats: s, all, controls, busy, only, delivery, empty }: {
   delivery: ReactNode; empty?: ReactNode;
-  stats: Stats; all: boolean; controls: ChartControls; busy: boolean; filter: string; only?: 'division' | 'model';
+  stats: Stats; all: boolean; controls: ChartControls; busy: boolean; only?: 'division' | 'model';
 }) {
-  const [selection, setSelection] = useState<QualitySelection>();
-  const { view, changeView, openGroup, openUsage } = controls;
+  const { view, changeView, openGroup, openReport } = controls;
   const panels = useMemo(() => breakdowns(s, only).map(group => ({ group, ...performanceRows(s, all, group) })), [s, all, only]);
   const nameLabel = only === 'model' ? 'AI 모델' : only && breakdownLabels[only];
   const total = panels[0].total;
@@ -135,7 +133,7 @@ export function Charts({ stats: s, all, controls, busy, filter, only, delivery, 
     return {
       type: 'button', disabled: busy,
       'aria-label': [row.name, noticeLabels[reason], denominator === undefined ? count(n) : rateText(n, denominator), '상세 보기'].join(' '),
-      onClick: () => openUsage({ row, reason }),
+      onClick: () => openReport({ row, reason }),
     } as const;
   }
 
@@ -148,15 +146,15 @@ export function Charts({ stats: s, all, controls, busy, filter, only, delivery, 
   function bandAction(row: PerformanceRow, band: ScoreBand) {
     const n = row[band.key];
     return {
-      type: 'button', disabled: busy, 'aria-haspopup': 'dialog',
+      type: 'button', disabled: busy,
       'aria-label': [row.name, band.label, band.range, rateText(n, row.ratings), '상세 보기'].join(' '),
-      onClick: () => setSelection({ row, metric: 'score', band }),
+      onClick: () => openReport({ row, metric: 'score', band }),
     } as const;
   }
 
   function qualityCells(r: PerformanceRow) {
     return <>
-      <Rating row={r} metric="citation" busy={busy} open={setSelection} />
+      <Rating row={r} metric="citation" busy={busy} open={openReport} />
       {view.graph ? <td className="pp-stat-stack" onClick={event => event.stopPropagation()}>
         {!r.ratings ? '평가 문헌 없음' : <Suspense fallback={<span>그래프 불러오는 중</span>}>
           <DistributionChart name={r.name} segments={scoreBands.map(band => ({
@@ -170,7 +168,7 @@ export function Charts({ stats: s, all, controls, busy, filter, only, delivery, 
           {!r.ratings ? '—' : n ? <button className="pp-usage-link" {...bandAction(r, band)}>{content}</button> : content}
         </td>;
       })}
-      <Rating row={r} metric="score" busy={busy} open={setSelection} />
+      <Rating row={r} metric="score" busy={busy} open={openReport} />
     </>;
   }
 
@@ -224,7 +222,10 @@ export function Charts({ stats: s, all, controls, busy, filter, only, delivery, 
       <span className="pp-chart-total">
         {view.section === 'delivery'
           ? <>의뢰 {count(s.applications)} · 납품 {count(s.deliveredApplications)} · 납품률 <b>{percent(s.deliveredApplications, s.applications)}</b></>
-          : view.section === 'evaluation' ? <>평가 문헌 {count(total.ratings)}</> : <>판정 {metric(total, 'classified')}</>}
+          : view.section === 'evaluation' ? <>평가 문헌 {total.ratings ? <button type="button" className="pp-usage-link" disabled={busy}
+              aria-label={'평가 문헌 ' + count(total.ratings) + ' 상세 보기'} onClick={() => openReport({ row: total, metric: 'score' })}>
+              {count(total.ratings)}
+            </button> : count(0)}</> : <>판정 {metric(total, 'classified')}</>}
       </span>
       {view.section !== 'delivery' && <button type="button" role="switch" aria-checked={view.graph} className="pp-stat-graph-toggle"
         onClick={() => changeView({ ...view, graph: !view.graph })}>
@@ -234,6 +235,5 @@ export function Charts({ stats: s, all, controls, busy, filter, only, delivery, 
     {section === 'delivery' ? delivery : !empty && panels.map(panel => <PerformanceGrid key={section + '-' + panel.group} {...panel} nameLabel={nameLabel}
       section={section} graph={view.graph} renderRow={row} />)}
     {empty}
-    {selection && <QualityDialog {...selection} filter={filter} close={() => setSelection(undefined)} />}
   </>;
 }

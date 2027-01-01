@@ -129,10 +129,29 @@ type Performance = ApplicationCounts & Count & Scores & { delivery: DeliveryMetr
 export type PerformanceRow = Performance & { name: string; model?: string; bureau?: string; modelGroup?: ModelGroup };
 export type UsageRow = Pick<PerformanceRow, 'name' | 'notice' | 'model' | 'bureau' | 'modelGroup'>;
 export type UsageSelection = { row: UsageRow; reason: NoticeReason };
+export type QualitySelection = { row: PerformanceRow; metric: 'citation' | 'score'; band?: ScoreBand };
+export type ReportSelection = UsageSelection | QualitySelection;
+export type OpenReport = (selection: ReportSelection) => void;
 export type OpenUsage = (selection: UsageSelection) => void;
 export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') ? '데모' : bureau;
 export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 서브클래스' };
 export type Breakdown = keyof typeof breakdownLabels;
+
+export function qualityMetric({ row, metric }: QualitySelection) {
+  const { avgScore, cited, confirmed, ratings } = row;
+  if (metric === 'score') return {
+    label: '품질점수', value: decimal(avgScore, '점'), sample: ratings.toLocaleString('ko-KR') + '개 문헌',
+  };
+  return {
+    label: '인용률', value: percent(cited, confirmed),
+    sample: confirmed ? cited.toLocaleString('ko-KR') + ' / ' + confirmed.toLocaleString('ko-KR') : '미확정 ' + countText(ratings),
+  };
+}
+
+export function scoreSelectionLabel(selected: readonly number[]) {
+  const grade = scoreBands.find(({ scores }) => scores.length === selected.length && scores.every(n => selected.includes(n)));
+  return grade?.label ?? (selected.length === 1 ? selected[0] + '점 문헌' : '선택 문헌');
+}
 
 // Distinct model IDs can share a display name (e.g. chatgpt and ChatGPT).
 export function performanceRowKey(group: Breakdown, row: PerformanceRow) {
@@ -155,7 +174,10 @@ export function performanceScope(row: UsageRow, filter: string) {
   const context = [bureau && bureauLabel(bureau), params.get('division'), cpc4 && 'CPC ' + cpc4, model && modelText(model)].filter(Boolean);
   const subject = context.length ? context.join(' · ') : row.name;
   const period = month ? month.slice(0, 4) + '년 ' + Number(month.slice(5)) + '월' : '전체 기간';
-  return { params, caption: subject + ' · ' + period };
+  const caption = [subject, period, params.get('modelVersion') && '모델 ' + params.get('modelVersion'),
+    params.get('promptVersion') && '프롬프트 ' + params.get('promptVersion'), params.get('examiner'),
+    params.get('cpc') && 'CPC ' + params.get('cpc')].filter(Boolean).join(' · ');
+  return { params, caption };
 }
 
 export function breakdowns(s: Stats, only?: 'division' | 'model'): Breakdown[] {

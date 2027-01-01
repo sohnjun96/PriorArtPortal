@@ -107,6 +107,12 @@ function sortRows(rows, { index, direction }) {
   assert.deepEqual(order('evaluation', 'higher'), ['ChatGPT', 'chatgpt', 'C']);
   assert.deepEqual(order('evaluation', 'score', false), ['chatgpt', 'ChatGPT', 'C']);
   assert.equal(order('evaluation', 'citation')[0], 'ChatGPT');
+  assert.equal(report.qualityMetric({row:rows[0], metric:'citation'}).sample, '미확정 10건');
+  assert.equal(report.qualityMetric({row:rows[1], metric:'score'}).value, '3.00점');
+  const scope = report.performanceScope(rows[0], 'month=2026-09&modelVersion=v2&promptVersion=v3');
+  assert.match(scope.caption, /2026년 9월 · 모델 v2 · 프롬프트 v3/);
+  assert.deepEqual([[4,5], [3], [2,1], [5], [2,4]].map(report.scoreSelectionLabel),
+    ['우수', '보통', '미흡', '5점 문헌', '선택 문헌']);
   assert.deepEqual(order('usage', 'full'), ['ChatGPT', 'chatgpt', 'C']);
   assert.deepEqual(order('usage', 'partial', false), ['ChatGPT', 'chatgpt', 'C']);
   assert.deepEqual(order('usage', 'started'), ['chatgpt', 'ChatGPT', 'C']);

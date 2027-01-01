@@ -1,9 +1,9 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useId, useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import type { NoticeCases, NoticeReason } from '@/app/lib/portal/notice-stats';
-import { call, Heading, numberText, problem, useData, usePortal } from './common';
+import { call, numberText, problem, useData, usePortal } from './common';
 import { detailPages, Pager } from './pager';
-import { bureauLabel, countText, noticeCount, noticeLabels, performanceScope, usageTitle,
+import { bureauLabel, countText, noticeCount, noticeLabels,
   type Stats, type UsageRow, type UsageSelection } from './statistics-report';
 import { NoticeEvidence } from './utilization';
 
@@ -26,28 +26,22 @@ function currentCounts(stats: Stats | undefined, row: UsageRow) {
   return stats.noticeStats.total;
 }
 
-export function UsagePage({ row, reason, filter, stats, inspect, source, back }: UsageSelection & {
-  filter: string; stats?: Stats; inspect: boolean; source: string; back: () => void;
+export function UsagePage({ row, reason, filter, stats, inspect }: UsageSelection & {
+  filter: string; stats?: Stats; inspect: boolean;
 }) {
   const { busy } = usePortal();
-  const backButton = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { backButton.current?.focus({ preventScroll: true }); }, []);
   const [grade, setGrade] = useState(reason);
   const [basis, setBasis] = useState<NoticeReason>('full');
   const selected = grade === 'full' ? basis : grade;
   const counts = currentCounts(stats, row);
   const count = (key: NoticeReason) => noticeCount(counts, key);
-  const { params, caption } = performanceScope(row, filter);
   const grades = gradeFilters[reason];
-  const scope = [caption, params.get('modelVersion') && '모델 ' + params.get('modelVersion'),
-    params.get('promptVersion') && '프롬프트 ' + params.get('promptVersion'), params.get('examiner'),
-    params.get('cpc') && 'CPC ' + params.get('cpc')].filter(Boolean).join(' · ');
 
   function choices(label: string, keys: NoticeReason[], current: NoticeReason, select: (next: NoticeReason) => void) {
     const options = keys.filter((key, index) => !index || count(key) || key === current);
     if (options.length < 2) return null;
     if (options.length === 2 && keys[0] === 'full' && current === 'full' && options[1] !== 'basis') return null;
-    return <div className="pp-usage-filters" data-types={keys[0] === 'full'} role="group" aria-label={label}>
+    return <div className="pp-report-filters" data-types={keys[0] === 'full'} role="group" aria-label={label}>
       {options.map((key, index) => <button key={key} type="button" aria-pressed={key === current}
         disabled={busy} onClick={() => select(key)}>
         {index === 0 ? (grades && key === 'full' ? '전체 유형' : '전체') : <>{noticeLabels[key]} <strong>{countText(count(key))}</strong></>}
@@ -57,23 +51,14 @@ export function UsagePage({ row, reason, filter, stats, inspect, source, back }:
 
   const types = grade === 'full' && choices('전부활용 유형',
     ['full', 'directGrant', 'noInventive', 'fullMatch', 'basis'], basis, setBasis);
-  return <div className="pp-stat pp-usage-page">
-    <div className="pp-stat-drill">
-      <button type="button" className="pp-small" ref={backButton} disabled={busy} onClick={back}
-        aria-label={source + (source === '운영 현황' ? '으로' : '로') + ' 돌아가기'}>
-        <AppIcon name="arrow-left" size={17} />{source}
-      </button>
-    </div>
-    <Heading title={usageTitle} info={scope} />
-    <section className="pp-stat-panel pp-usage-details">
-      <header>
-        <h2>{reason === 'used' ? '전부·일부활용' : noticeLabels[reason]} <span className="pp-stat-total">{countText(count(reason))}</span></h2>
-        {grades ? choices('활용 판정', grades, grade, next => { setGrade(next); setBasis('full'); }) : types}
-      </header>
-      {grades && types}
-      <NoticeCaseList key={selected} model={row.model} filter={params.toString()} reason={selected} total={count(selected)} inspect={inspect} />
-    </section>
-  </div>;
+  return <section className="pp-stat-panel pp-usage-details">
+    <header>
+      <h2>{reason === 'used' ? '전부·일부활용' : noticeLabels[reason]} <span className="pp-stat-total">{countText(count(reason))}</span></h2>
+      {grades ? choices('활용 판정', grades, grade, next => { setGrade(next); setBasis('full'); }) : types}
+    </header>
+    {grades && types}
+    <NoticeCaseList key={selected} model={row.model} filter={filter} reason={selected} total={count(selected)} inspect={inspect} />
+  </section>;
 }
 
 function NoticeCaseList({ reason, model, total, filter, inspect }: {
