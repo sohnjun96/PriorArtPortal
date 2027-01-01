@@ -9,7 +9,7 @@ import type { UsageAnalysisData } from '@/app/lib/portal/usage-analysis';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
 import { breakdowns, bureauLabel, countText, deliveryTable, durationText, perExaminer, exportTables,
   percent, performanceScope, performanceTable, reportTables, tableRows, usageTitle, type ModelGroup, type OpenReport,
-  type ReportSelection, type Stats, type Table } from './statistics-report';
+  screenStats, type ReportSelection, type SectionStats, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
 import type { Actor, Go, ReportView, View } from './types';
 import { useNoticeBatch } from './notice-batch';
@@ -47,10 +47,18 @@ async function analysisTables(s: Stats, all: boolean, { active, bureau, filter, 
   }
 }
 
-async function download(s: Stats, scope: string, all: boolean, detail?: AnalysisScope) {
+async function download(shown: Stats, scope: string, all: boolean, source: AnalysisScope & { detailed: boolean }) {
+  const detail = source.detailed ? source : undefined;
   const title = detail ? sections[detail.active] : '조사통계';
   const destination = await chooseSaveFile(title + '_' + scope + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
   if (!destination) return;
+  // Resolve the destination during the click. Only a requested workbook needs
+  // the full dashboard or the administrator's per-examiner delivery sheet.
+  const { bureau, filter } = source;
+  const s = !detail ? await call<Stats>(bureau, '/stats/monthly' + (filter && '?' + filter))
+    : detail.active === 'delivery'
+      ? screenStats(await call<SectionStats>(bureau, '/stats/monthly?section=progress&export=1&' + filter))
+      : shown;
   const sheets: ExportSheet[] = detail ? [{ name: '조회 조건', rows: [
     ['항목', '값'], ['분석',title], ['조회 범위',scope], ['조회 시각',timeText(s.asOf)],
   ] }] : [{ name: '운영 현황', rows: [
@@ -185,7 +193,10 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
   const primary = group?.kind === 'cpc' && group.primary ? '1' : undefined;
   const filter = statsQuery({ ...filters, division, drillBureau, cpc4, primary });
   const batch = useNoticeBatch(filter);
-  const { data, error } = useData<Stats>(bureau, '/stats/monthly' + (filter && '?' + filter), revision);
+  const section = detailed ? (active === 'delivery' ? 'progress' : active) : chart.section;
+  const path = '/stats/monthly?section=' + section + (filter && '&' + filter);
+  const { data: response, error } = useData<SectionStats>(bureau, path, revision);
+  const data = useMemo(() => response && screenStats(response), [response]);
   useEffect(() => {
     const row = restoreRow.current;
     if (!row || (!data && !error)) return;
@@ -241,6 +252,8 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
   }
 
   const only = drill?.division ? 'model' : drill && 'division';
+  const status = error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
+    : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div> : null;
   const empty = data && !data.requests ? <div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
     {month ? <button type="button" className="pp-small" onClick={() => setFilters({ ...filters, month: '', span: '' })}>전체 기간 보기</button>
       : ((!drill?.division && division) || examiner || model || cpc || filters.subclass || group) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
@@ -262,8 +275,7 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
           <AppIcon name="printer" />
         </button>
         <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" title={detailed ? sections[active] + ' 엑셀 저장' : undefined} disabled={!data?.jobs || busy}
-          onClick={() => data && run(() => download(data, scope, showAll,
-            detailed ? { active, bureau, filter, compare } : undefined))}>
+          onClick={() => data && run(() => download(data, scope, showAll, { detailed, active, bureau, filter, compare }))}>
           <AppIcon name="download3" size={19} />엑셀 저장
         </button>
       </div>
@@ -290,9 +302,10 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
       </button>
       <strong>{group.kind === 'division' ? bureauLabel(group.bureau) + ' · ' + group.division : (primary ? '대표 CPC ' : 'CPC ') + group.cpc4}</strong>
     </div>}
-    {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
-      : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
-      : detailed ? empty ?? <>
+    {!detailed ? <Charts stats={data} all={showAll} busy={busy} only={only} empty={status ?? empty}
+          delivery={data && <DeliveryOverview stats={data} all={showAll} only={only} openGroup={openGroup} />}
+          controls={{ view: chart, changeView: setChart, openGroup, openReport }} />
+      : !data ? status : empty ?? <>
           {active === 'summary' && <TrendAnalysis filter={filter} all={showAll} compare={compare} setCompare={setCompare}
             view={trendView} openModels={openModels} />}
           {active === 'model' && <ModelAnalysis stats={data} all={showAll} filter={filter} />}
@@ -300,10 +313,7 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
             options={fieldView} change={setFieldView} />}
           {active === 'delivery' && <DeliveryAnalysis stats={data} all={showAll} filter={filter} openModels={openModels} />}
           {active === 'notices' && <UsageAnalysis stats={data} all={showAll} filter={filter} openUsage={openReport} batch={batch} />}
-        </>
-      : <Charts stats={data} all={showAll} busy={busy} only={only} empty={empty}
-          delivery={<DeliveryOverview stats={data} all={showAll} only={only} openGroup={openGroup} />}
-          controls={{ view: chart, changeView: setChart, openGroup, openReport }} />}
+        </>}
   </div>
     {reportView && <ReportPage selection={reportView.selection} filter={filter} stats={data} inspect={detailed}
       source={title} back={() => go(reportView.from)} />}

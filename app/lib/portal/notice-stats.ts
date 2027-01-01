@@ -71,15 +71,16 @@ export function scoredRequests(singleModel:boolean) {
         ELSE CASE ${firstGround} WHEN 0 THEN 'noInventive' WHEN 1 THEN 'fullMatch' END
       END AS basis
     FROM delivered_requests r ${historyJoins}
+  ), delivered_models AS MATERIALIZED (
+    SELECT request_id,model FROM jobs WHERE result_id IS NOT NULL
   ), by_model AS (
     SELECT e.id,j.model,coalesce(json_extract(mm.value,'$.grade'),json_extract(m.value,'$.grade')) AS grade,
       CASE WHEN e.selected_novelty IS NULL THEN json_extract(m.value,'$.novelty')
         ELSE EXISTS(SELECT 1 FROM json_each(e.selected_novelty) WHERE value=j.model) END AS novelty,
       EXISTS(SELECT 1 FROM json_each(e.first_models) WHERE value=j.model) AS first_match
-    FROM jobs j JOIN evidence e ON e.id=j.request_id
+    FROM delivered_models j JOIN evidence e ON e.id=j.request_id
     LEFT JOIN json_each(e.model_grades) m ON json_extract(m.value,'$.model')=j.model
     LEFT JOIN json_each(e.manual,'$.models') mm ON json_extract(mm.value,'$.model')=j.model
-    WHERE j.result_id IS NOT NULL
   ), grades AS (
     SELECT * FROM by_model UNION ALL
     ${singleModel ? 'SELECT id,NULL,grade,novelty,first_match FROM by_model'
@@ -125,9 +126,10 @@ export const caseCounts = (['full','directGrant','noInventive','fullMatch','part
 // Use the same request mean for the cross-tabulation and its individual case links.
 export const scoreGroups = `, score_groups AS (
   SELECT j.request_id,
-    CASE WHEN min(j.evaluated)=0 OR count(t.score)=0 THEN 'pending'
-      WHEN avg(t.score)>=4 THEN 'high' WHEN avg(t.score)>=3 THEN 'middle' ELSE 'low' END AS band
-  FROM jobs j LEFT JOIN portal_ratings t ON j.evaluated AND t.result_id=j.result_id
+    CASE WHEN min(j.evaluated)=0 OR coalesce(sum(t.ratings),0)=0 THEN 'pending'
+      WHEN sum(t.points)>=4*sum(t.ratings) THEN 'high'
+      WHEN sum(t.points)>=3*sum(t.ratings) THEN 'middle' ELSE 'low' END AS band
+  FROM jobs j LEFT JOIN portal_result_stats t ON j.evaluated AND t.result_id=j.result_id
   GROUP BY j.request_id
 ) `;
 

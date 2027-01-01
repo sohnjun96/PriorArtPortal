@@ -1,6 +1,7 @@
 import { integer, iso, required, value } from './common';
 import { PUBLIC_BUREAUS } from '@/app/lib/bureaus';
 import { versionSql, type Ctx } from './store';
+import { quotaPeriod } from './quota';
 import { noticeTargets } from './notice-checks';
 import { noticeCases, noticeStatsSql } from './notice-stats';
 import { deliveryReport, deliveryStatsSql } from './delivery-stats';
@@ -13,12 +14,26 @@ import { modelAnalysis } from './model-analysis';
 import { fieldAnalysis } from './field-analysis';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
+
+// Month labels still use KST. Compare the stored UTC ISO strings directly so
+// (bureau,created) can bound the scan, including multi-month comparisons.
+export function requestPeriod(month: string, first = month) {
+  if (!month) return { sql: '', args: [] };
+  const last = quotaPeriod(Date.parse(month + '-01T00:00:00Z'));
+  const start = first === month ? last.start : quotaPeriod(Date.parse(first + '-01T00:00:00Z')).start;
+  return { sql: 'r.created>=? AND r.created<?', args: [start,last.end] };
+}
+
 const cpcPrefix = "substr(upper(replace(replace(code.value,' ',''),char(9),'')),1,4)";
 const validCpc = `code.type='text' AND ${cpcPrefix} GLOB '[A-Z][0-9][0-9][A-Z]'`;
 
 // Both document scores and notice verdicts use the same set of groups. A request
 // contributes at most once to each CPC subclass, even with several matching codes.
-function requestGroups(byBureau: boolean) {
+function requestGroups(byBureau: boolean, overview = false) {
+  // The dashboard shows just one organization level, with no CPC expansion.
+  if (overview) return `, request_groups AS (
+    SELECT DISTINCT request_id,bureau,${byBureau ? 'NULL' : 'division'} AS division,NULL AS cpc4 FROM jobs
+  ) `;
   return `, scoped AS (
     SELECT DISTINCT request_id,bureau,division FROM jobs
   ), request_groups AS (
@@ -45,9 +60,9 @@ export function reportScope(c:Ctx) {
 }
 
 // Each list depends only on the selectors above it. A filtered report must not hide its alternatives.
-async function filterOptions(c:Ctx, scope:string, scopeArgs:string[], month:string, division:string, span:number) {
-  const byMonth = scope + (month ? ' AND ' + requestMonth + ' BETWEEN ? AND ?' : '');
-  const monthArgs = month ? [...scopeArgs, shiftMonth(month,1-span), month] : scopeArgs;
+async function filterOptions(c:Ctx, scope:string, scopeArgs:string[], period:ReturnType<typeof requestPeriod>, division:string) {
+  const byMonth = scope + (period.sql ? ' AND ' + period.sql : '');
+  const monthArgs = [...scopeArgs, ...period.args];
   const selected = byMonth + (division ? ' AND r.division=?' : '');
   const args = division ? [...monthArgs, division] : monthArgs;
   const lists = await c.db.batch<{item:string}>([
@@ -93,11 +108,12 @@ export async function monthlyStats(c:Ctx) {
   const span = Number(c.query.get('span') || 1);
   required([1,3,6,12].includes(span) && (month || span===1), '조회 기간을 확인해 주세요.');
   const trend = detail === 'trend-analysis' ? trendRange(month, span, c.query.get('compare')) : undefined;
-  if (detail === 'filters') return filterOptions(c, filters.join(' AND '), args, month, division, span);
-  if (month) {
-    filters.push(requestMonth + ' BETWEEN ? AND ?');
-    args.push(trend?.start ?? shiftMonth(month,1-span), month);
-  }
+  const period = requestPeriod(month, trend?.start ?? (span > 1 ? shiftMonth(month,1-span) : month));
+  if (detail === 'filters') return filterOptions(c, filters.join(' AND '), args, period, division);
+  // Model pages advance their lower bound with the (created,id) cursor.
+  if (period.sql && detail === 'model-analysis') {
+    filters.push('r.created<?'); args.push(period.args[1]);
+  } else if (period.sql) { filters.push(period.sql); args.push(...period.args); }
   if (division) { filters.push('r.division=?'); args.push(division); }
   const model = value(c.query.get('model'), 40, true);
   const modelVersion = value(c.query.get('modelVersion'), 120, true);
@@ -125,7 +141,7 @@ export async function monthlyStats(c:Ctx) {
   if (modelVersion) { filters.push(versionSql.model + '=?'); args.push(modelVersion); }
   if (promptVersion) { filters.push(versionSql.prompt + '=?'); args.push(promptVersion); }
   const asOf = iso();
-  const base = `WITH jobs AS (
+  const selection = `(
     SELECT r.id AS request_id,r.owner,r.bureau,r.division,r.number,r.created,j.id,j.model,j.state,j.result_id,
       e.result_id IS NOT NULL AS evaluated,
       CASE WHEN json_extract(r.policy,'$.createdBasis') IS NOT 'selectionDeadline'
@@ -135,23 +151,23 @@ export async function monthlyStats(c:Ctx) {
     LEFT JOIN portal_results s ON s.id=j.result_id LEFT JOIN portal_evaluations e ON e.result_id=j.result_id
     WHERE ${filters.join(' AND ')}
   ) `;
-  if (c.query.get('detail') === 'notice-targets') return noticeTargets(c,base,args);
-  if (c.query.get('detail') === 'notice-cases') return noticeCases(c,base,args,!!model);
-  if (c.query.get('detail') === 'ratings') return ratingDetails(c,base,args);
+  // Reused job sets need a stable join plan even when SQLite underestimates a
+  // month range. Keep one-pass and paginated reads free to push filters down.
+  const base = 'WITH jobs AS ' + selection;
+  const scoped = 'WITH jobs AS MATERIALIZED ' + selection;
+  if (detail === 'notice-targets') return noticeTargets(c,base,args);
+  if (detail === 'notice-cases') return noticeCases(c,scoped,args,!!model);
+  if (detail === 'ratings') return ratingDetails(c,base,args);
   if (trend || detail?.endsWith('-analysis')) {
     c.allow(c.admin || c.manager);
-    if (trend) return trendAnalysis(c, base, args, trend, !!model, validCpc, cpcPrefix);
-    if (detail === 'usage-analysis') return usageAnalysis(c, base, args, !!model);
+    if (trend) return trendAnalysis(c, scoped, args, trend, !!model, validCpc, cpcPrefix);
+    if (detail === 'usage-analysis') return usageAnalysis(c, scoped, args, !!model);
     if (detail === 'delivery-analysis') return deliveryAnalysis(c, base, args, asOf);
-    if (detail === 'model-analysis') return modelAnalysis(c, base, args);
-    if (detail === 'field-analysis') return fieldAnalysis(c, base, args, requestGroups(false));
+    if (detail === 'model-analysis') return modelAnalysis(c, base, args, period.args[0]);
+    if (detail === 'field-analysis') return fieldAnalysis(c, scoped, args, requestGroups(false));
   }
   const counts = `COUNT(t.score) AS ratings,COUNT(t.cited) AS confirmed,coalesce(SUM(t.cited),0) AS cited,ROUND(AVG(t.score),2) AS avgScore`;
-  const scoreCounts = `${counts},COUNT(CASE WHEN t.score>=4 THEN 1 END) AS higher,
-    COUNT(CASE WHEN t.score=3 THEN 1 END) AS equal,COUNT(CASE WHEN t.score<=2 THEN 1 END) AS lower,
-    coalesce(SUM(t.score),0) AS points`;
-  const utilization = (alias: 'j' | 'p') => `COUNT(DISTINCT CASE WHEN t.cited=1 THEN ${alias}.request_id END) AS utilized`;
-  if (c.query.get('detail') === 'applications') {
+  if (detail === 'applications') {
     c.allow(c.admin);
     const page = integer(Number(c.query.get('page') || 1),1,1_000_000);
     const size = 50;
@@ -169,8 +185,15 @@ export async function monthlyStats(c:Ctx) {
       GROUP BY j.id ORDER BY j.created DESC,j.request_id,j.model`,...args,size+1,(page-1)*size);
     return { items: items.slice(0,size), page, hasMore: items.length>size };
   }
+  // Sum the underlying points and denominators, never averages of averages.
+  // A result with zero citations may have no aggregate row at all.
+  const totalsByResult = `coalesce(SUM(t.ratings),0) AS ratings,coalesce(SUM(t.confirmed),0) AS confirmed,
+    coalesce(SUM(t.cited),0) AS cited,ROUND(1.0*SUM(t.points)/nullif(SUM(t.ratings),0),2) AS avgScore`;
+  const scoreCounts = `${totalsByResult},coalesce(SUM(t.higher),0) AS higher,coalesce(SUM(t.equal),0) AS equal,
+    coalesce(SUM(t.lower),0) AS lower,coalesce(SUM(t.points),0) AS points`;
+  const utilization = (alias: 'j' | 'p') => `COUNT(DISTINCT CASE WHEN t.cited>0 THEN ${alias}.request_id END) AS utilized`;
   // A model filter selects requests, but cannot hide another unfinished AI on the same request.
-  const tracked = base + `, completion AS (
+  const tracked = scoped + `, completion AS (
     SELECT a.request_id,MIN(a.result_id IS NOT NULL) AS all_delivered,MIN(e.result_id IS NOT NULL) AS all_evaluated
     FROM portal_jobs a LEFT JOIN portal_evaluations e ON e.result_id=a.result_id
     WHERE a.request_id IN (SELECT request_id FROM jobs) GROUP BY a.request_id
@@ -184,11 +207,10 @@ export async function monthlyStats(c:Ctx) {
     COUNT(DISTINCT application)-COUNT(DISTINCT CASE WHEN NOT all_evaluated THEN application END) AS evaluatedApplications`;
   const totals = tracked + `, totals AS (
     SELECT request_id,owner,bureau,division,application,all_delivered,all_evaluated,
-      COUNT(*) AS n,COUNT(result_id) AS done,SUM(evaluated) AS rated,
+      COUNT(*) AS n,COUNT(j.result_id) AS done,SUM(evaluated) AS rated,
       SUM(state='in_progress') AS active,SUM(state='failed') AS failed,
-      SUM((SELECT COUNT(*) FROM portal_citations a WHERE a.result_id=j.result_id)) AS documents,
-      MAX(EXISTS(SELECT 1 FROM portal_ratings t WHERE t.result_id=j.result_id AND t.cited=1)) AS used
-    FROM tracked j GROUP BY request_id) `;
+      coalesce(SUM(t.documents),0) AS documents,MAX(coalesce(t.cited,0)>0) AS used
+    FROM tracked j LEFT JOIN portal_result_stats t ON t.result_id=j.result_id GROUP BY request_id) `;
   const progress = `${applications},COUNT(*) AS requests,COUNT(DISTINCT owner) AS participants,coalesce(SUM(n),0) AS jobs,
     coalesce(SUM(done),0) AS delivered,coalesce(SUM(rated),0) AS evaluated,coalesce(SUM(active),0) AS inProgress,
     coalesce(SUM(failed),0) AS failed,coalesce(SUM(done>0 AND done<n),0) AS partial,
@@ -197,52 +219,57 @@ export async function monthlyStats(c:Ctx) {
     coalesce(SUM(rated=n AND used=1),0) AS utilized`;
   const summarySql = totals + 'SELECT ' + progress + ' FROM totals';
   if (c.query.get('summary') === '1') return c.first(summarySql,...args);
-  const byBureau = c.admin && !drillBureau;
-  const groups = c.admin || c.manager ? requestGroups(byBureau) : '';
+  // Without a section the public report and workbook retain the entire snapshot.
+  const section = c.query.get('section') || '';
+  const full = !section;
+  const overview = ['delivery','evaluation','usage'].includes(section);
+  required(full || overview || ['summary','model','fields','progress','notices'].includes(section), '통계 항목을 확인해 주세요.');
+  const organization = full || overview || section === 'fields' || section === 'progress';
+  const byBureau = c.admin && !drillBureau && (full || overview);
+  const groups = organization && (c.admin || c.manager) ? requestGroups(byBureau,overview) : '';
+  const withDelivery = full || section === 'delivery' || section === 'progress';
+  const withNotices = full || section === 'usage' || section === 'fields' || section === 'notices';
   const performanceSql = `SELECT g.bureau,g.division,g.cpc4,
     ${applications},COUNT(DISTINCT j.request_id) AS requests,COUNT(DISTINCT j.result_id) AS delivered,
     COUNT(DISTINCT CASE WHEN j.evaluated THEN j.result_id END) AS evaluated,${scoreCounts}
     FROM tracked j JOIN request_groups g ON g.request_id=j.request_id
-    LEFT JOIN portal_ratings t ON j.evaluated=1 AND t.result_id=j.result_id
+    LEFT JOIN portal_result_stats t ON j.evaluated=1 AND t.result_id=j.result_id
     GROUP BY g.bureau,g.division,g.cpc4 ORDER BY g.bureau,g.division,g.cpc4`;
-  const [summary,models,ranks,versions,paired,notices,deliveryRows,performance,divisions,accounts] = await c.db.batch<Record<string, unknown>>([
-    c.sql(summarySql,...args),
-    c.sql(tracked + `, by_model AS (
-      SELECT model,${applications},COUNT(*) AS jobs,COUNT(result_id) AS delivered,SUM(evaluated) AS evaluated,
-        SUM((SELECT COUNT(*) FROM portal_citations a WHERE a.result_id=j.result_id)) AS documents,
-        SUM(state='failed') AS failed,ROUND(AVG(hours),2) AS avgHours FROM tracked j GROUP BY model
-      ), scores AS (
-      SELECT j.model,${scoreCounts},${utilization('j')}
-      FROM jobs j JOIN portal_ratings t ON t.result_id=j.result_id WHERE j.evaluated=1 GROUP BY j.model)
-      SELECT b.*,coalesce(s.ratings,0) AS ratings,coalesce(s.cited,0) AS cited,coalesce(s.confirmed,0) AS confirmed,
-        coalesce(s.higher,0) AS higher,coalesce(s.equal,0) AS equal,coalesce(s.lower,0) AS lower,coalesce(s.points,0) AS points,
-        s.avgScore,coalesce(s.utilized,0) AS utilized FROM by_model b LEFT JOIN scores s USING(model) ORDER BY b.model`,...args),
-    c.sql(base + `SELECT a.rank,${counts} FROM jobs j JOIN portal_ratings t ON t.result_id=j.result_id
-      JOIN portal_citations a ON a.id=t.citation_id GROUP BY a.rank ORDER BY a.rank`,...args),
-    c.sql(base + `SELECT j.model,j.model_version AS modelVersion,j.method_version AS methodVersion,
-      COUNT(DISTINCT j.request_id) AS requests,${counts},${utilization('j')}
-      FROM jobs j LEFT JOIN portal_ratings t ON t.result_id=j.result_id WHERE j.evaluated=1
-      GROUP BY j.model,j.model_version,j.method_version ORDER BY j.model,j.model_version,j.method_version`,...args),
-    c.sql(base + `, compared AS (
+  // Name the statements so optional sections can't shift positional results.
+  const sql = {
+    summary: summarySql,
+    models: (organization || section === 'model') && tracked + `SELECT j.model,${applications},COUNT(*) AS jobs,COUNT(j.result_id) AS delivered,
+      SUM(evaluated) AS evaluated,coalesce(SUM(t.documents),0) AS documents,SUM(state='failed') AS failed,
+      ROUND(AVG(hours),2) AS avgHours,${scoreCounts},${utilization('j')}
+      FROM tracked j LEFT JOIN portal_result_stats t ON t.result_id=j.result_id GROUP BY j.model ORDER BY j.model`,
+    ranks: full && base + `SELECT a.rank,${counts} FROM jobs j JOIN portal_ratings t ON t.result_id=j.result_id
+      JOIN portal_citations a ON a.id=t.citation_id GROUP BY a.rank ORDER BY a.rank`,
+    versions: full && base + `SELECT j.model,j.model_version AS modelVersion,j.method_version AS methodVersion,
+      COUNT(DISTINCT j.request_id) AS requests,${totalsByResult},${utilization('j')}
+      FROM jobs j LEFT JOIN portal_result_stats t ON t.result_id=j.result_id WHERE j.evaluated=1
+      GROUP BY j.model,j.model_version,j.method_version ORDER BY j.model,j.model_version,j.method_version`,
+    paired: full && scoped + `, compared AS (
       SELECT a.model AS model,b.model AS peer,a.request_id,a.result_id,
         a.evaluated AND b.evaluated AS matched
       FROM jobs a JOIN jobs b ON a.request_id=b.request_id AND a.model<>b.model
     )
     SELECT p.model,p.peer,COUNT(DISTINCT p.request_id) AS eligible,
       COUNT(DISTINCT CASE WHEN p.matched THEN p.request_id END) AS matched,
-      ${counts},${utilization('p')}
-    FROM compared p LEFT JOIN portal_ratings t ON p.matched AND t.result_id=p.result_id
-    GROUP BY p.model,p.peer ORDER BY min(p.model,p.peer),max(p.model,p.peer),p.model`,...args),
-    c.sql(base + groups + noticeStatsSql(!!model,!!groups),...args),
-    c.sql(base + deliveryStatsSql(groups),...args),
-    ...(groups ? [c.sql(tracked + groups + performanceSql,...args)] : []),
-    ...(c.admin ? [
-      c.sql(totals + `SELECT bureau,division,${progress} FROM totals GROUP BY bureau,division ORDER BY bureau,division`,...args),
-      c.sql(totals + `SELECT t.bureau,t.division,coalesce(l.login_id,t.owner) AS examiner,${progress}
+      ${totalsByResult},${utilization('p')}
+    FROM compared p LEFT JOIN portal_result_stats t ON p.matched AND t.result_id=p.result_id
+    GROUP BY p.model,p.peer ORDER BY min(p.model,p.peer),max(p.model,p.peer),p.model`,
+    notices: withNotices && scoped + groups + noticeStatsSql(!!model,!!groups),
+    delivery: withDelivery && base + deliveryStatsSql(groups),
+    performance: !!groups && tracked + groups + performanceSql,
+    divisions: full && c.admin && totals + `SELECT bureau,division,${progress} FROM totals GROUP BY bureau,division ORDER BY bureau,division`,
+    accounts: c.admin && (full || (section === 'progress' && c.query.get('export') === '1')) &&
+      totals + `SELECT t.bureau,t.division,coalesce(l.login_id,t.owner) AS examiner,${progress}
         FROM totals t LEFT JOIN portal_report_logins l ON l.user_id=t.owner
-        GROUP BY t.bureau,t.division,t.owner ORDER BY t.bureau,t.division,examiner`,...args),
-    ] : []),
-  ]);
+        GROUP BY t.bureau,t.division,t.owner ORDER BY t.bureau,t.division,examiner`,
+  };
+  const keys = (Object.keys(sql) as (keyof typeof sql)[]).filter(key => sql[key]);
+  const batch = await c.db.batch<Record<string,unknown>>(keys.map(key => c.sql(String(sql[key]),...args)));
+  const rows = (key:keyof typeof sql) => batch[keys.indexOf(key)]?.results ?? [];
   const noticeStats = {
     targets:0,familyTargets:0,waiting:0,retryable:0,awaiting:0,
     models:[] as Record<string,unknown>[],
@@ -252,7 +279,7 @@ export async function monthlyStats(c:Ctx) {
     } as Record<string,unknown>,
   };
   const groupNotices = new Map<string,Record<string,unknown>>();
-  for (const {targets,familyTargets,waiting,retryable,awaiting,bureau,division,cpc4,...row} of notices.results) {
+  for (const {targets,familyTargets,waiting,retryable,awaiting,bureau,division,cpc4,...row} of rows('notices')) {
     if (bureau!==null || cpc4!==null) groupNotices.set(JSON.stringify([bureau,division,cpc4]),row);
     else if (row.model!==null) noticeStats.models.push(row);
     else {
@@ -264,22 +291,27 @@ export async function monthlyStats(c:Ctx) {
       noticeStats.awaiting=Number(awaiting);
     }
   }
-  const delivery = deliveryReport(deliveryRows.results);
+  const delivery = withDelivery ? deliveryReport(rows('delivery')) : undefined;
   const divisionPerformance = [];
   const bureauPerformance = [];
   const cpcPerformance = [];
-  for (const {bureau,division,cpc4,...counts} of performance?.results ?? []) {
-    counts.delivery = delivery.get(bureau,division,cpc4);
+  for (const {bureau,division,cpc4,...counts} of rows('performance')) {
+    if (delivery) counts.delivery = delivery.get(bureau,division,cpc4);
     const notice = groupNotices.get(JSON.stringify([bureau,division,cpc4]));
-    if (cpc4 !== null) cpcPerformance.push({ cpc4,...counts,notice });
-    else if (division === null) bureauPerformance.push({ bureau,...counts,notice });
-    else divisionPerformance.push({ bureau,division,...counts,notice });
+    if (notice) counts.notice = notice;
+    if (cpc4 !== null) cpcPerformance.push({ cpc4,...counts });
+    else if (division === null) bureauPerformance.push({ bureau,...counts });
+    else divisionPerformance.push({ bureau,division,...counts });
   }
-  return {...summary.results[0],month:month||null,asOf,delivery:delivery.total,
-    models:models.results.map(row => ({...row,delivery:delivery.get(row.model)})),
-    ranks:ranks.results,versions:versions.results,paired:paired.results,
-    noticeStats,
-    ...(groups ? { divisionPerformance, cpcPerformance } : {}),
+  return {...rows('summary')[0],month:month||null,asOf,
+    ...(section && { section }),
+    ...(delivery && { delivery:delivery.total }),
+    ...(sql.models && { models:rows('models').map(row => delivery ? {...row,delivery:delivery.get(row.model)} : row) }),
+    ...(full && { ranks:rows('ranks'), versions:rows('versions'), paired:rows('paired') }),
+    ...(withNotices && { noticeStats }),
+    ...(groups && !(overview && byBureau) ? { divisionPerformance } : {}),
+    ...(groups && !overview ? { cpcPerformance } : {}),
     ...(byBureau ? { bureauPerformance } : {}),
-    ...(c.admin ? { divisions:divisions.results, accounts:accounts.results } : {})};
+    ...(sql.divisions && { divisions:rows('divisions') }),
+    ...(sql.accounts && { accounts:rows('accounts') })};
 }

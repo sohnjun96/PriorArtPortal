@@ -52,7 +52,7 @@ async function verifyPageStyles() {
   for (const name of [...navigation, 'pp-guest', 'pp-welcome', 'pp-login-art', 'pp-login-globe', 'pp-login-ribbons',
     'pp-chip-core', 'pp-motion', 'pp-role', 'notice-markdown',
     'pp-admin-panel', 'pp-admin-directory', 'pp-admin-model', 'pp-admin-dialog', 'pp-notice',
-    'pp-stat-metrics', 'pp-performance-chart', 'pp-notice-overview', 'pp-notice-table',
+    'pp-stat-tabs', 'pp-trend-metrics', 'pp-performance-chart', 'pp-notice-overview', 'pp-notice-table',
     'pp-api', 'pp-reader-stage', 'pp-reader-layout', 'pp-reader-choice', 'pp-reader-inspector', 'pp-reader-copy',
     'pp-reader-models', 'pp-reader-evaluation', 'pp-reader-memo', 'pp-reader-autosave', 'pp-reader-results',
     'pp-eval-results', 'pp-eval-documents', 'pp-overall-memo',

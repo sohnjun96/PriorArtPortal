@@ -6,7 +6,7 @@ import * as react from 'react';
 import * as jsx from 'react/jsx-runtime';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
-import { PORTAL_SCHEMA } from '../app/lib/portal/schema.ts';
+import { PORTAL_SCHEMA, RESULT_STATS } from '../app/lib/portal/schema.ts';
 import * as evaluation from '../app/lib/evaluation.ts';
 
 function load(fileName, imports) {
@@ -19,11 +19,11 @@ function load(fileName, imports) {
 }
 
 const backend = { '@/app/lib/evaluation': evaluation };
-for (const file of ['common', 'store', 'citations', 'analysis-period', 'model-analysis', 'stats']) {
+for (const file of ['common', 'store', 'quota', 'citations', 'analysis-period', 'model-analysis', 'stats']) {
   backend['./' + file] = load('app/lib/portal/' + file + '.ts', backend);
 }
 const db = new DatabaseSync(':memory:');
-for (const sql of PORTAL_SCHEMA) db.exec(sql);
+for (const sql of [...PORTAL_SCHEMA,...RESULT_STATS]) db.exec(sql);
 const bureau = '샘플';
 function request(filters = {}, manager = true) {
   return backend['./stats'].monthlyStats({
@@ -111,5 +111,10 @@ assert.match(render(), /문헌 순위/);
 
 for (let i = 0; i < 301; i++) seed('page-' + i, { a: [], b: [] }, { division: '예시심사과' });
 assert.equal((await request({ division: '예시심사과' })).pairs[0].matched, 301);
+db.exec(`UPDATE portal_requests SET created='2026-11-30T15:00:00.000Z' WHERE division='예시심사과';
+  UPDATE portal_requests SET created='2026-11-30T14:59:59.999Z' WHERE id='page-1';
+  UPDATE portal_requests SET created='2026-12-31T15:00:00.000Z' WHERE id='page-2';`);
+assert.equal((await request({ month:'2026-12', division:'예시심사과' })).pairs[0].matched, 299);
+assert.equal((await request({ month:'2027-01', span:'3', division:'예시심사과' })).pairs[0].matched, 301);
 db.close();
 console.log('Passed sample model comparison, citation identity, undecided results, filters, paging and export checks.');

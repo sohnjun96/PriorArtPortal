@@ -39,9 +39,9 @@ export async function trendAnalysis(c: Ctx, base: string, args: string[], range:
   // The field matrix separately counts all associated subclasses.
   const rows = await c.all<Sample & { kind: string; name: string; bureau: string; period: string }>(
     base + scoredRequests(single) + `, ratings AS (
-      SELECT j.request_id,coalesce(sum(t.score),0) AS points,count(t.score) AS ratings,
-        count(t.cited) AS confirmed,coalesce(sum(t.cited),0) AS cited
-      FROM jobs j LEFT JOIN portal_ratings t ON j.evaluated AND t.result_id=j.result_id
+      SELECT j.request_id,coalesce(sum(t.points),0) AS points,coalesce(sum(t.ratings),0) AS ratings,
+        coalesce(sum(t.confirmed),0) AS confirmed,coalesce(sum(t.cited),0) AS cited
+      FROM jobs j LEFT JOIN portal_result_stats t ON j.evaluated AND t.result_id=j.result_id
       GROUP BY j.request_id
     ), samples AS MATERIALIZED (
       SELECT r.bureau,r.division,coalesce((SELECT ${cpcPrefix} FROM json_each(r.cpc) code

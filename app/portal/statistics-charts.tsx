@@ -120,12 +120,12 @@ export type ChartControls = {
 
 export function Charts({ stats: s, all, controls, busy, only, delivery, empty }: {
   delivery: ReactNode; empty?: ReactNode;
-  stats: Stats; all: boolean; controls: ChartControls; busy: boolean; only?: 'division' | 'model';
+  stats?: Stats; all: boolean; controls: ChartControls; busy: boolean; only?: 'division' | 'model';
 }) {
   const { view, changeView, openGroup, openReport } = controls;
-  const panels = useMemo(() => breakdowns(s, only).map(group => ({ group, ...performanceRows(s, all, group) })), [s, all, only]);
+  const panels = useMemo(() => s ? breakdowns(s, only).map(group => ({ group, ...performanceRows(s, all, group) })) : [], [s, all, only]);
   const nameLabel = only === 'model' ? 'AI 모델' : only && breakdownLabels[only];
-  const total = panels[0].total;
+  const total = panels[0]?.total;
   const section = view.section;
 
   function action(row: PerformanceRow, reason: NoticeReason, denominator?: number) {
@@ -220,12 +220,12 @@ export function Charts({ stats: s, all, controls, busy, only, delivery, empty }:
         </div>
       </div>
       <span className="pp-chart-total">
-        {view.section === 'delivery'
+        {s && total && (view.section === 'delivery'
           ? <>의뢰 {count(s.applications)} · 납품 {count(s.deliveredApplications)} · 납품률 <b>{percent(s.deliveredApplications, s.applications)}</b></>
           : view.section === 'evaluation' ? <>평가 문헌 {total.ratings ? <button type="button" className="pp-usage-link" disabled={busy}
               aria-label={'평가 문헌 ' + count(total.ratings) + ' 상세 보기'} onClick={() => openReport({ row: total, metric: 'score' })}>
               {count(total.ratings)}
-            </button> : count(0)}</> : <>판정 {metric(total, 'classified')}</>}
+            </button> : count(0)}</> : <>판정 {metric(total, 'classified')}</>)}
       </span>
       {view.section !== 'delivery' && <button type="button" role="switch" aria-checked={view.graph} className="pp-stat-graph-toggle"
         onClick={() => changeView({ ...view, graph: !view.graph })}>

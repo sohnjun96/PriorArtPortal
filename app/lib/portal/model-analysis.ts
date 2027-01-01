@@ -6,9 +6,8 @@ type Job = {
   model: string; modelVersion: string; promptVersion: string; evaluated: number;
   delivered: number; hours: number | null; papers: Paper[];
 };
-type Source = Omit<Job, 'papers'> & Omit<Paper, 'key'> & {
-  requestId: string; citationId: string | null; citation: string | null;
-};
+type Source = Omit<Job, 'papers'> & { created: string; requestId: string; referencesJson: string };
+type Reference = Omit<Paper, 'key'> & { citationId: string; citation: Citation };
 
 function scores() {
   return { ratings: 0, points: 0, confirmed: 0, cited: 0 };
@@ -85,44 +84,48 @@ function compare(total: ReturnType<typeof pair>, a: Job, b: Job) {
 // Use the first delivery for timing and the current revision for scores and document identity.
 const pageSize = 300;
 const pageSql = `, page AS (
-  SELECT DISTINCT request_id FROM jobs WHERE request_id>? ORDER BY request_id LIMIT ${pageSize}
+  SELECT DISTINCT created,request_id FROM jobs WHERE (created,request_id)>(?,?)
+  ORDER BY created,request_id LIMIT ${pageSize}
 )
-SELECT j.request_id AS requestId,j.model,j.model_version AS modelVersion,j.method_version AS promptVersion,
+SELECT j.created,j.request_id AS requestId,j.model,j.model_version AS modelVersion,j.method_version AS promptVersion,
   j.evaluated,j.result_id IS NOT NULL AS delivered,
   CASE WHEN j.hours IS NOT NULL AND julianday(s.delivered)>=julianday(j.created)
     THEN ROUND((julianday(s.delivered)-julianday(j.created))*86400)/3600.0 END AS hours,
-  a.id AS citationId,a.rank,t.score,t.cited,
-  CASE WHEN json_extract(a.citation,'$.kind')='patent'
-    THEN json_object('kind','patent','documentNumber',json_extract(a.citation,'$.documentNumber'))
-    ELSE a.citation END AS citation
+  CASE WHEN j.evaluated THEN (
+    SELECT json_group_array(json_object(
+      'citationId',a.id,'rank',a.rank,'score',t.score,'cited',t.cited,
+      'citation',json(CASE WHEN json_extract(a.citation,'$.kind')='patent'
+        THEN json_object('kind','patent','documentNumber',json_extract(a.citation,'$.documentNumber'))
+        ELSE a.citation END)))
+    FROM portal_citations a LEFT JOIN portal_ratings t ON t.citation_id=a.id AND t.result_id=a.result_id
+    WHERE a.result_id=j.result_id
+  ) ELSE '[]' END AS referencesJson
 FROM page JOIN jobs j USING(request_id)
 LEFT JOIN portal_results s ON s.job_id=j.id AND s.version=1
-LEFT JOIN portal_citations a ON j.evaluated AND a.result_id=j.result_id
-LEFT JOIN portal_ratings t ON t.citation_id=a.id AND t.result_id=j.result_id
-ORDER BY j.request_id,j.model,a.rank`;
+ORDER BY page.created,page.request_id,j.model`;
 
-export async function modelAnalysis(c: Ctx, base: string, args: string[]) {
+export async function modelAnalysis(c: Ctx, base: string, args: string[], start = '') {
   c.allow(c.staff);
   const models = new Map<string, ReturnType<typeof metrics>>();
   const versions = new Map<string, ReturnType<typeof metrics> & { modelVersion: string; promptVersion: string }>();
   const ranks = new Map<string, ReturnType<typeof scores> & { model: string; rank: number }>();
   const pairs = new Map<string, ReturnType<typeof pair>>();
-  let after = '';
+  // IDs are nonempty. Include requests exactly at the first KST midnight,
+  // then resume after the last complete request, even for tied timestamps.
+  let created = start, after = '';
   for (;;) {
-    const rows = await c.all<Source>(base + pageSql, ...args, after);
+    const rows = await c.all<Source>(base + pageSql, ...args, created, after);
     const requests = new Map<string, Job[]>();
-    for (const { requestId, citationId, citation, rank, score, cited, ...meta } of rows) {
+    // Transfer one record per job. Only the reference identity and submitted
+    // rating are needed for rank and same-request overlap calculations.
+    for (const { requestId, referencesJson, ...meta } of rows) {
       const jobs = requests.get(requestId) ?? [];
       requests.set(requestId, jobs);
-      let job = jobs.at(-1);
-      if (!job || job.model !== meta.model) {
-        job = { ...meta, papers: [] };
-        jobs.push(job);
-      }
-      if (!citationId || !citation) continue;
-      const item: Citation = JSON.parse(citation);
-      const key = item.kind + '/' + (citationKey(item) || citationId);
-      job.papers.push({ key, rank, score, cited });
+      const references: Reference[] = JSON.parse(referencesJson);
+      const papers = references.map(({ citation, citationId, rank, score, cited }) => ({
+        key: citation.kind + '/' + (citationKey(citation) || citationId), rank, score, cited,
+      }));
+      jobs.push({ ...meta, papers });
     }
     for (const jobs of requests.values()) {
       for (const [index, job] of jobs.entries()) {
@@ -150,7 +153,9 @@ export async function modelAnalysis(c: Ctx, base: string, args: string[]) {
       }
     }
     if (requests.size < pageSize) break;
-    after = rows.at(-1)!.requestId;
+    const last = rows.at(-1)!;
+    created = last.created;
+    after = last.requestId;
   }
   const byModel = (a: { model: string }, b: { model: string }) => a.model.localeCompare(b.model, 'ko');
   return {

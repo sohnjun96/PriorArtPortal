@@ -56,3 +56,5 @@ verify('migrations/0020_account_logins.sql', 'Reserve login names for password a
   statements('ACCOUNT_LOGIN_SCHEMA', 'app/lib/portal/auth.ts'));
 verify('migrations/0021_activity_index.sql', 'Bound authentication history reads to one workspace and day.',
   statements('ACTIVITY_INDEX', 'app/lib/portal/auth.ts'));
+verify('migrations/0022_result_stats.sql', 'Maintain per-result document and submitted rating aggregates.',
+  statements('RESULT_STATS', 'app/lib/portal/schema.ts'));

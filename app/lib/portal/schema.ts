@@ -144,11 +144,62 @@ export const FAMILY_CACHE = [
   )`,
 ];
 
+// One row per published result version. Scope, cancellation and the current
+// version are still resolved from requests/jobs at read time. This view is
+// also the source of truth for rebuilding an individual corrected result.
+export const RESULT_STATS = [
+  'CREATE INDEX IF NOT EXISTS portal_request_report ON portal_requests(bureau,created,id) WHERE cancelled IS NULL',
+  `CREATE TABLE IF NOT EXISTS portal_result_stats (
+    result_id TEXT PRIMARY KEY REFERENCES portal_results(id) ON DELETE CASCADE,
+    documents INTEGER NOT NULL DEFAULT 0, ratings INTEGER NOT NULL DEFAULT 0,
+    confirmed INTEGER NOT NULL DEFAULT 0, cited INTEGER NOT NULL DEFAULT 0,
+    points INTEGER NOT NULL DEFAULT 0, higher INTEGER NOT NULL DEFAULT 0,
+    equal INTEGER NOT NULL DEFAULT 0, lower INTEGER NOT NULL DEFAULT 0
+  ) WITHOUT ROWID`,
+  `CREATE VIEW IF NOT EXISTS portal_result_counts AS
+    SELECT s.id AS result_id,(SELECT COUNT(*) FROM portal_citations a WHERE a.result_id=s.id) AS documents,
+      COUNT(t.score) AS ratings,COUNT(t.cited) AS confirmed,coalesce(SUM(t.cited),0) AS cited,
+      coalesce(SUM(t.score),0) AS points,COUNT(*) FILTER (WHERE t.score>=4) AS higher,
+      COUNT(*) FILTER (WHERE t.score=3) AS equal,COUNT(*) FILTER (WHERE t.score<=2) AS lower
+    FROM portal_results s LEFT JOIN portal_ratings t ON t.result_id=s.id GROUP BY s.id`,
+  'INSERT OR IGNORE INTO portal_result_stats SELECT * FROM portal_result_counts',
+  `CREATE TRIGGER IF NOT EXISTS portal_stats_citation_insert AFTER INSERT ON portal_citations BEGIN
+    INSERT INTO portal_result_stats(result_id,documents) VALUES(NEW.result_id,1)
+    ON CONFLICT(result_id) DO UPDATE SET documents=documents+1;
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS portal_stats_rating_insert AFTER INSERT ON portal_ratings BEGIN
+    INSERT INTO portal_result_stats(result_id,ratings,confirmed,cited,points,higher,equal,lower)
+    VALUES(NEW.result_id,1,NEW.cited IS NOT NULL,coalesce(NEW.cited,0),NEW.score,NEW.score>=4,NEW.score=3,NEW.score<=2)
+    ON CONFLICT(result_id) DO UPDATE SET ratings=ratings+1,confirmed=confirmed+excluded.confirmed,
+      cited=cited+excluded.cited,points=points+excluded.points,higher=higher+excluded.higher,
+      equal=equal+excluded.equal,lower=lower+excluded.lower;
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS portal_stats_citation_update AFTER UPDATE OF result_id ON portal_citations BEGIN
+    INSERT OR REPLACE INTO portal_result_stats SELECT * FROM portal_result_counts WHERE result_id IN (OLD.result_id,NEW.result_id);
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS portal_stats_citation_delete AFTER DELETE ON portal_citations BEGIN
+    INSERT OR REPLACE INTO portal_result_stats SELECT * FROM portal_result_counts WHERE result_id=OLD.result_id;
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS portal_stats_rating_update AFTER UPDATE OF result_id,score,cited ON portal_ratings BEGIN
+    INSERT OR REPLACE INTO portal_result_stats SELECT * FROM portal_result_counts WHERE result_id IN (OLD.result_id,NEW.result_id);
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS portal_stats_rating_delete AFTER DELETE ON portal_ratings BEGIN
+    INSERT OR REPLACE INTO portal_result_stats SELECT * FROM portal_result_counts WHERE result_id=OLD.result_id;
+  END`,
+  'PRAGMA optimize',
+];
+
 let initialized: Promise<void> | undefined;
 export async function initPortal(db: D1Database) {
   initialized ??= db.batch([...PORTAL_SCHEMA, ...INDEFINITE_JOBS, ...REQUEST_QUOTAS, ...BUREAU_NOTICES, ...UTILIZATION_SCHEMA,
     ...NOTICE_CHECKS, ...PC_ASSIGNMENTS, ...EVALUATION_WORK, ...REQUEST_MEMOS, ...MANUAL_UTILIZATION,
-    ...DELIVERY_DRAFTS, ...FAMILY_CACHE].map(sql => db.prepare(sql)))
-    .then(() => undefined).catch(error => { initialized = undefined; throw error; });
+    ...DELIVERY_DRAFTS, ...FAMILY_CACHE,
+    "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='portal_stats_rating_delete'",
+  ].map(sql => db.prepare(sql)))
+    .then(async results => {
+      // D1 batches are atomic. The last trigger marks a completed installation
+      // even on empty databases. Avoid a historical scan on each worker start.
+      if (!results.at(-1)?.results.length) await db.batch(RESULT_STATS.map(sql => db.prepare(sql)));
+    }).catch(error => { initialized = undefined; throw error; });
   await initialized;
 }

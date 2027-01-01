@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { runInThisContext } from 'node:vm';
 import ts from 'typescript';
-import { PORTAL_SCHEMA, UTILIZATION_SCHEMA, MANUAL_UTILIZATION } from '../app/lib/portal/schema.ts';
+import { PORTAL_SCHEMA, UTILIZATION_SCHEMA, MANUAL_UTILIZATION, RESULT_STATS } from '../app/lib/portal/schema.ts';
 
 // Use the real report entry point, request filters, score bands and notice predicates.
 // Everything here, including the database, is local to this process.
 const modules = {};
-for (const file of ['common','store','notice-checks','notice-stats','analysis-period','trend-analysis','usage-analysis','stats']) {
+for (const file of ['common','store','quota','notice-checks','notice-stats','analysis-period','trend-analysis','usage-analysis','stats']) {
   const fileName = 'app/lib/portal/' + file + '.ts';
   const code = ts.transpileModule(readFileSync(fileName, 'utf8'), {
     fileName, compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
@@ -32,7 +32,7 @@ assert.deepEqual(trendRange('',1,null), {
 });
 
 const db = new DatabaseSync(':memory:');
-for (const statement of [...PORTAL_SCHEMA,...UTILIZATION_SCHEMA,...MANUAL_UTILIZATION]) db.exec(statement);
+for (const statement of [...PORTAL_SCHEMA,...UTILIZATION_SCHEMA,...MANUAL_UTILIZATION,...RESULT_STATS]) db.exec(statement);
 const month = '2026-02';
 const bureau = '샘플';
 const run = (sql,...args) => db.prepare(sql).run(...args);

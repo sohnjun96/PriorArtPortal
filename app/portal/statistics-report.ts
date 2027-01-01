@@ -29,10 +29,27 @@ export type Stats = Progress & {
   bureauPerformance?: (Performance & { bureau: string })[];
   accounts?: (Division & { examiner: string })[];
   versions: (Count & { model: string; modelVersion: string; methodVersion: string; requests: number; utilized: number })[];
-  models: (ApplicationCounts & Count & Scores & { delivery: DeliveryMetrics; model: string; jobs: number; documents: number; delivered: number; evaluated: number; utilized: number; avgHours: number | null })[];
+  models: (ApplicationCounts & Count & Scores & { delivery?: DeliveryMetrics; model: string; jobs: number; documents: number; delivered: number; evaluated: number; utilized: number; avgHours: number | null })[];
   ranks: (Count & { rank: number })[];
   paired: (Count & { model: string; peer: string; matched: number; eligible: number; utilized: number })[];
 };
+export type SectionStats = Pick<Stats, keyof Progress | 'month' | 'asOf'> & Partial<Stats>;
+
+// Shared table builders also construct inactive tables. Give them empty inputs
+// for omitted sections. Full workbook exports always fetch a complete report.
+export function screenStats(data: SectionStats): Stats {
+  return {
+    models: [], ranks: [], versions: [], paired: [],
+    delivery: { participants: 0, timed: 0, expectedHours: null, averageHours: null, daily: [] },
+    noticeStats: {
+      targets: 0, familyTargets: 0, waiting: 0, retryable: 0, awaiting: 0, models: [],
+      total: { delivered: 0, checked: 0, started: 0, full: 0, partial: 0, none: 0, unresolved: 0,
+        directGrant: 0, noInventive: 0, fullMatch: 0, novelty: 0, primaryMatch: 0 },
+    },
+    ...data,
+  };
+}
+
 export type Row = (string | number)[];
 export type ModelGroup = { kind: 'division'; bureau: string; division: string } | { kind: 'cpc'; cpc4: string; primary?: boolean };
 export type Table = {
@@ -127,7 +144,7 @@ export function scoreTotals(models: Stats['models']) {
   }), { higher: 0, equal: 0, lower: 0, points: 0, ratings: 0, cited: 0, confirmed: 0 });
 }
 
-type Performance = ApplicationCounts & Count & Scores & { delivery: DeliveryMetrics; notice?: NoticeCounts };
+type Performance = ApplicationCounts & Count & Scores & { delivery?: DeliveryMetrics; notice?: NoticeCounts };
 export type PerformanceRow = Performance & { name: string; model?: string; bureau?: string; modelGroup?: ModelGroup };
 export type UsageRow = Pick<PerformanceRow, 'name' | 'notice' | 'model' | 'bureau' | 'modelGroup'> & { scoreBand?: UsageBand };
 export type UsageSelection = { row: UsageRow; reason: NoticeReason };
@@ -256,7 +273,7 @@ export function durationText(hours: number | null) {
   return Number((hours / 24).toFixed(1)) + '일';
 }
 
-export function perExaminer(row: ApplicationCounts & { delivery: DeliveryMetrics }) {
+export function perExaminer(row: ApplicationCounts & { delivery?: DeliveryMetrics }) {
   return row.delivery?.participants ? (row.applications / row.delivery.participants).toFixed(1) + '건' : '—';
 }
 
@@ -270,9 +287,9 @@ export function deliveryTable(s: Stats, all: boolean, group: Breakdown, mode: 'o
   function cells(row: PerformanceRow): Row {
     const { applications: requests, deliveredApplications: delivered, evaluatedApplications: evaluated, delivery } = row;
     const result = [requests, delivered, requests - delivered, percent(delivered, requests),
-      durationText(delivery?.expectedHours), durationText(delivery?.averageHours), perExaminer(row)];
+      durationText(delivery?.expectedHours ?? null), durationText(delivery?.averageHours ?? null), perExaminer(row)];
     if (detail) result.push(evaluated, percent(evaluated, delivered));
-    if (mode === 'export') result.push(delivery.participants, delivery.timed);
+    if (mode === 'export') result.push(delivery?.participants ?? '—', delivery?.timed ?? '—');
     return result;
   }
   const table = groupedTable(label, '납품 현황', headings, rows.map(row => ({ row, cells: cells(row) })),

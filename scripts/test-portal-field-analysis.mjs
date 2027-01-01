@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as react from 'react';
 import * as jsx from 'react/jsx-runtime';
 import ts from 'typescript';
+import { RESULT_STATS } from '../app/lib/portal/schema.ts';
 
 // Exercise the actual monthly filters and SQL with a private sample database.
 function load(path, modules) {
@@ -18,7 +19,7 @@ function load(path, modules) {
   return exports;
 }
 const backend = {};
-for (const file of ['common','store','notice-checks','notice-stats','field-analysis','analysis-period','stats']) {
+for (const file of ['common','store','quota','notice-checks','notice-stats','field-analysis','analysis-period','stats']) {
   backend['./' + file] = load('app/lib/portal/' + file + '.ts',backend);
 }
 const db = new DatabaseSync(':memory:');
@@ -52,6 +53,7 @@ db.exec(`
   INSERT INTO portal_evaluations VALUES ('1'),('2'),('3'),('4');
   INSERT INTO portal_ratings VALUES ('1',5,1),('1',3,NULL),('2',2,0),('3',1,0),('4',5,1);
 `);
+for (const statement of RESULT_STATS) db.exec(statement);
 function notice(id, revision, models) {
   const assessment = { history:[{kind:'notice',date:'2026-04-01'}], grade:'full',
     models:Object.entries(models).map(([model,grade])=>({model,grade})) };

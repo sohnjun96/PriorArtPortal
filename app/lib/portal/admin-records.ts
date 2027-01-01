@@ -1,5 +1,5 @@
 import { integer, required, value } from './common';
-import { reportScope, requestMonth } from './stats';
+import { reportScope, requestMonth, requestPeriod } from './stats';
 import { selectedScores } from './rating-stats';
 import { versionSql, type Ctx } from './store';
 import { assessmentSummaries, primaryUtilizationSql } from './assessments';
@@ -96,8 +96,9 @@ async function choices(c:Ctx, scope:string, args:string[], month:string, divisio
   const base = ' FROM portal_requests r JOIN portal_jobs j ON j.request_id=r.id' +
     (literature ? ' JOIN portal_citations a ON a.result_id=j.result_id' : '') +
     ' LEFT JOIN portal_report_logins l ON l.user_id=r.owner WHERE ' + scope;
-  const byMonth = base + (month ? ' AND ' + requestMonth + '=?' : '');
-  const monthArgs = month ? [...args, month] : args;
+  const period = requestPeriod(month);
+  const byMonth = base + (period.sql ? ' AND ' + period.sql : '');
+  const monthArgs = [...args, ...period.args];
   const byDivision = byMonth + (division ? ' AND r.division=?' : '');
   const selectedArgs = division ? [...monthArgs, division] : monthArgs;
   const lists = await c.db.batch<{item:string}>([
@@ -126,7 +127,8 @@ export async function adminRecords(c:Ctx, literature:boolean) {
   const examiner = value(c.query.get('examiner'),200,true);
   const state = value(c.query.get('state'),30,true);
   const q = value(c.query.get('q'),150,true);
-  if (month) { filters.push(requestMonth + '=?'); args.push(month); }
+  const period = requestPeriod(month);
+  if (period.sql) { filters.push(period.sql); args.push(...period.args); }
   if (division) { filters.push('r.division=?'); args.push(division); }
   if (examiner) { filters.push(owner + '=?'); args.push(examiner); }
   if (model) {

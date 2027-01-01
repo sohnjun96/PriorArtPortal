@@ -283,7 +283,8 @@ Cloudflare Pages에서 두 평가 모드를 검증하려면 `main` 커밋 제목
 | 조회 오류 재조회 | `noticeStats.retryable`은 첫 통지서 재평가 대상 수이며 `noticeStats.awaiting`은 그중 원문 누락 건수다. 아래 일괄 조회의 대상 목록 GET과 평가 POST 양쪽에 `retry=review`를 추가한다. 저장 시각, 판정 여부, 납품본을 다시 확인하므로 목록 조회 후 확정된 건은 건너뛴다. |
 | 패밀리 반영 재판정 | `noticeStats.familyTargets`는 대상 의뢰 수다. 대상 목록 GET과 일괄 조회 POST에 `retry=family`를 추가하고 응답의 `mode`와 `lastChecked`를 사용한다. 직권 판정, 납품본, 기존 평가를 다시 확인한다. 응답의 `changed`는 등급 변경, `review`는 추가 검증 후보를 나타낸다. |
 | 심사이력 일괄 조회 | `noticeStats.targets`는 직권·자동 확정 건을 제외한 일괄 조회 대상 수이고 `noticeStats.waiting`은 그중 미착수 건수다. `GET /stats/monthly?detail=notice-targets`에 동일한 통계 조건을 적용하면 미확인·미착수 의뢰가 최대 100건씩 반환된다. `cursor`가 있으면 다음 페이지에 사용한다. 각 의뢰의 해당 심사국에서 `POST /requests/{id}/utilization?mode=after&batch=1` 본문에 대상의 `lastChecked`를 보낸다. 이미 처리됐거나 다른 사용자가 조회 중인 건은 `skipped`로 반환한다. 데모는 기존 데모 경로를 사용한다. |
-| 통계 선택 목록 | `GET /stats/monthly?detail=filters`는 심사국 범위의 `months`, 선택월의 `divisions`, 선택월과 심사과에 해당하는 `models`, `cpcs` 및 관리자 전용 `examiners`를 반환한다. |
+| 화면별 집계 | `GET /stats/monthly`에서 운영 현황은 `section=delivery`(납품), `evaluation`(품질평가), `usage`(통지서 활용률)를 사용한다. 상세 통계는 `summary`(종합), `model`(모델), `fields`(심사과·CPC), `progress`(납품·평가), `notices`(통지서)를 사용한다. 각 응답에는 공통 진행 건수와 해당 화면의 집계만 들어간다. 빠진 항목은 미조회 상태다. 납품·평가 엑셀은 `section=progress&export=1`을 사용하며 총괄 관리자에게만 계정별 진행을 포함한다. `section`을 생략하면 기존 전체 보고서를 받는다. |
+| 통계 선택 목록 | `GET /stats/monthly?detail=filters`는 심사국 범위의 `months`, 선택 기간의 `divisions`, 선택 기간과 심사과에 해당하는 `models`, `cpcs` 및 관리자 전용 `examiners`를 반환한다. |
 | 관리자 통계 | `all=1`로 전체 심사국, `examiner`로 심사관 ID를 지정한다. `detail=applications&page=1`은 출원별 모델 평가를 50개씩 반환한다. |
 | 버전별 통계 | `GET /stats/monthly?detail=versions&model=chatgpt`는 현재 조회 조건에 해당하는 버전 조합을 반환한다. 집계 시 `model`과 함께 `modelVersion`, `promptVersion` 중 하나 또는 둘 다 지정한다. |
 | 관리 목록 | `GET /admin/cases`, `GET /admin/literature`는 해당 심사국의 프론티어 또는 총괄 관리자 세션에서 사용한다. 총괄 관리자만 `all=1`로 전체 심사국을 조회할 수 있다. `page`는 1부터 시작하며 25건씩 반환한다. `detail=filters`로 필터 후보를 조회한다. `month`, `division`, `examiner`, `model`, `state`, `q`를 지원한다. |
@@ -313,12 +314,23 @@ Cloudflare Pages에서 두 평가 모드를 검증하려면 `main` 커밋 제목
 
 ## 배포와 검증
 
+[납품본별 통계 마이그레이션](../migrations/0022_result_stats.sql)은 기존 문헌과 제출 평가를 한 번 집계하고 `PRAGMA optimize`를 실행한다. 미적용 DB에서는 포털 초기화 시 같은 작업을 수행한다. 이후 문헌과 평가가 추가·수정·삭제되면 같은 트랜잭션의 트리거가 `portal_result_stats`를 갱신한다. 문헌이 없는 납품본의 집계 행은 없을 수 있다. 취소 여부, 현재 납품본, 조회 권한과 통지서 판정은 조회 시 반영한다. 월별 조건은 한국 시간 첫날 0시부터 다음 달 첫날 0시 직전까지를 UTC로 변환해 `portal_request_bureau(bureau,created)` 인덱스를 활용한다.
+
+모델 비교는 취소하지 않은 의뢰를 대상으로 `portal_request_report(bureau,created,id)` 인덱스를 사용한다. 의뢰 시각과 ID를 함께 기준으로 다음 300건을 읽어 같은 시각에 접수된 의뢰를 구분한다.
+
+`node scripts/test-portal-statistics.mjs --benchmark`는 임시 D1에 샘플 의뢰 3,000건을 만들고 화면별 SQL 개수와 읽은 행 수를 출력한다. 선택 목록과 각 탭의 추가 분석 요청은 이 표에서 제외한다.
+
 신규 테이블과 인덱스는 API가 처음 실행될 때 필요한 범위부터 생성한다. [로그인 아이디 등록](../migrations/0020_account_logins.sql)에는 [개인 비밀번호](../migrations/0019_account_passwords.sql)를 발급한 계정만 포함한다. 비밀번호 발급 전의 옛 계정은 관리 목록과 참여 인원에서 제외하고 해당 세션과 PC 자동화 키로는 접속할 수 없다. 같은 아이디로 새 계정을 만들어도 이전 사용자의 의뢰와 권한은 연결되지 않는다. 총괄 관리자와 로컬 샘플의 기본 역할은 별도로 인증한다. 운영 보존 기간과 PC 자료 삭제 절차는 기관에서 정한다. 실제 자료를 AI에 전송하기 전에 공개 여부와 이용 조건을 확인한다.
 
 개발자용 검증에는 Node.js 22.13 이상과 Python 3.10 이상을 사용한다. PC 동기화 검증은 Windows PowerShell 5.1을 사용하며 다른 OS에서는 `pwsh`가 필요하다. 포털에서 배포하는 PC용 ZIP은 Windows 기본 PowerShell만 사용한다. 로컬 검증 DB는 운영과 분리한다.
 
 ```powershell
 node scripts/portal-schema.mjs
+node scripts/test-portal-statistics.mjs
+node scripts/test-portal-trend-analysis.mjs
+node scripts/test-portal-model-analysis.mjs
+node scripts/test-portal-field-analysis.mjs
+node scripts/test-portal-delivery-analysis.mjs
 node scripts/test-portal-auth.mjs
 node scripts/test-portal-kipris.mjs
 python -X utf8 -B -m unittest discover -s frontier -v

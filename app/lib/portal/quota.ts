@@ -6,7 +6,11 @@ export const maxBureauLimit = 1_000_000;
 export function quotaPeriod(at = Date.now()) {
   const offset = 9 * 60 * 60 * 1000;
   const local = new Date(at + offset);
-  const boundary = (month: number) => new Date(Date.UTC(local.getUTCFullYear(), month, 1) - offset).toISOString();
+  const boundary = (month: number) => {
+    const date = new Date(0);
+    date.setUTCFullYear(local.getUTCFullYear(), month, 1);
+    return new Date(date.getTime() - offset).toISOString();
+  };
   return { start: boundary(local.getUTCMonth()), end: boundary(local.getUTCMonth() + 1) };
 }
 

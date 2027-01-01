@@ -13,11 +13,10 @@ export async function fieldAnalysis(c: Ctx, base: string, args: string[], groups
   // Aggregate documents before joining notices. Each model gets one verdict per
   // request, regardless of document count or repeated codes in the same subclass.
   const cells = await c.all<FieldCell>(base + groups + scoredRequests(false) + `, field_scores AS (
-    SELECT j.request_id,j.model,coalesce(SUM(t.score),0) AS points,COUNT(t.score) AS ratings,
-      coalesce(SUM(t.cited),0) AS cited,COUNT(t.cited) AS confirmed
-    FROM jobs j LEFT JOIN portal_ratings t ON j.evaluated=1 AND t.result_id=j.result_id
+    SELECT j.request_id,j.model,coalesce(t.points,0) AS points,coalesce(t.ratings,0) AS ratings,
+      coalesce(t.cited,0) AS cited,coalesce(t.confirmed,0) AS confirmed
+    FROM jobs j LEFT JOIN portal_result_stats t ON j.evaluated=1 AND t.result_id=j.result_id
     WHERE j.result_id IS NOT NULL
-    GROUP BY j.request_id,j.model
   )
   SELECT g.bureau,g.division,g.cpc4,f.model,
     SUM(f.points) AS points,SUM(f.ratings) AS ratings,SUM(f.cited) AS cited,SUM(f.confirmed) AS confirmed,
