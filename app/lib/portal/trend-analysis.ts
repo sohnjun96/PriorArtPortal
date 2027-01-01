@@ -40,7 +40,7 @@ function add(target: Sample, row: Sample) {
 
 export async function trendAnalysis(c: Ctx, base: string, args: string[], range: ReturnType<typeof trendRange>,
   single: boolean, validCpc: string, cpcPrefix: string): Promise<TrendData> {
-  // One row per request before aggregating. Use the first valid CPC for additive contributions.
+  // Use the first valid CPC so every request belongs to one group in the summary.
   // The field matrix separately counts all associated subclasses.
   const rows = await c.all<Sample & { kind: string; name: string; bureau: string; period: string }>(
     base + scoredRequests(single) + `, ratings AS (

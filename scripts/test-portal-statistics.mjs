@@ -124,7 +124,7 @@ async function checkProject(db) {
   const records = [
     ['before',1,'2027-01-31T14:59:59.999Z'], ['a',5,'2027-01-31T15:00:00.000Z'],
     ['b',2,'2027-02-28T14:59:59.999Z'], ['a',5,'2027-02-28T15:00:00.000Z'],
-    ['c',6,'2027-03-04T00:00:00.000Z'], ['b',3,'2028-01-31T14:59:59.999Z'],
+    ['c',8,'2027-03-04T00:00:00.000Z'], ['b',3,'2028-01-31T14:59:59.999Z'],
     ['after',1,'2028-01-31T15:00:00.000Z'], ['cancelled',4,'2027-02-10T00:00:00.000Z'],
   ];
   const insert = db.prepare(`INSERT INTO portal_requests
@@ -139,15 +139,15 @@ async function checkProject(db) {
       WHERE r.bureau=? AND r.division='샘플참여과'`).bind(bureau),
   ]);
   const report = await read();
-  assert.deepEqual([report.requests,report.applications,report.participants,report.jobs], [21,3,3,42]);
+  assert.deepEqual([report.requests,report.applications,report.participants,report.jobs], [23,3,3,46]);
   assert.deepEqual(report.participation, [
-    {month:'2027-02',participants:2,newcomers:2,requests:7,reached:1,firstReached:1,distribution:{2:1,5:1}},
-    {month:'2027-03',participants:2,newcomers:1,requests:11,reached:2,firstReached:1,distribution:{5:1,6:1}},
-    {month:'2028-01',participants:1,newcomers:0,requests:3,reached:0,firstReached:0,distribution:{3:1}},
+    {month:'2027-02',participants:2,newcomers:2,requests:7,distribution:{2:1,5:1}},
+    {month:'2027-03',participants:2,newcomers:1,requests:13,distribution:{5:1,8:1}},
+    {month:'2028-01',participants:1,newcomers:0,requests:3,distribution:{3:1}},
   ]);
   assert.deepEqual((await read({section:'progress',model:'A'})).participation, report.participation);
-  assert.deepEqual((await read({examiner:'a'})).participation.map(r => r.firstReached), [1,0]);
-  assert.equal((await read({month:'2027-03',span:'1'})).participation[0].firstReached, 2);
+  assert.deepEqual((await read({examiner:'a'})).participation.map(r => r.newcomers), [1,0]);
+  assert.equal((await read({month:'2027-03',span:'1'})).participation[0].newcomers, 2);
   const trend = await read({ detail:'trend-analysis' });
   assert.equal(trend.baseline, '');
   assert.deepEqual(trend.months.map(row => row.date), ['2027-02','2027-03','2028-01']);
@@ -168,7 +168,7 @@ async function checkProject(db) {
   }
   const scale = await read({division:'샘플규모과'});
   assert.deepEqual([scale.requests,scale.participants,scale.participation.length], [length * 5000,1000,length]);
-  assert.equal(scale.participation.reduce((n,r) => n + r.firstReached,0), 1000);
+  assert.equal(scale.participation.reduce((n,r) => n + r.newcomers,0), 1000);
   assert.ok(scale.participation.every(r => r.requests===5000 && r.participants===1000 && r.distribution[5]===1000));
   console.log('Passed project participation and monthly loads for', scale.requests, 'sample requests.');
 }

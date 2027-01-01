@@ -4,10 +4,8 @@
 .pp .pp-stat-fields [role=status] { align-self:center; color:var(--stat-text); font-size:13px; }
 .pp .pp-stat-fields label:has(+ label input[type=search]), .pp .pp-stat-fields [role=status] { grid-column:1 / -1; }
 .pp .pp-participation > header { border-bottom:1px solid var(--stat-line); }
-.pp .pp-participation-empty {
-  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
-  padding:14px var(--stat-pad); font-size:14px; background:var(--pp-light); color:var(--stat-text); word-break:keep-all;
-}
+.pp .pp-participation .pp-delivery-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.pp .pp-participation .pp-delivery-kpis > div + div { border-left:1px solid var(--stat-line); }
 .pp .pp-participation .pp-stat-grid { max-height:590px; }
 .pp .pp-participation-months { border-top:1px solid var(--stat-line); }
 .pp .pp-participation-tools {
@@ -37,10 +35,6 @@
   padding:8px var(--stat-pad) 14px; margin:0; font-size:13px; color:var(--stat-text); word-break:keep-all;
 }
 .pp .pp-stat .pp-field .pp-stat-picker { width:152px; }
-.pp .pp-stat .pp-trend .pp-stat-picker { width:136px; }
-.pp .pp-trend .pp-share-cell { display:inline-grid; min-width:62px; gap:4px; }
-.pp .pp-trend .pp-share-cell > span { height:4px; border-radius:4px; background:#e7edf6; }
-.pp .pp-trend .pp-share-cell i { display:block; height:100%; background:#4275de; border-radius:inherit; }
 .pp .pp-trend-metrics {
   display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--stat-gap);
 }
@@ -72,16 +66,11 @@
 .pp .pp-gain { color:#007260; }
 .pp .pp-loss { color:#b3302d; }
 .pp .pp-trend h2 small { margin-left:8px; }
-.pp .pp-trend .pp-stat-picker select { min-height:38px; font-size:14px; }
 .pp .pp-trend-chart { height:205px; width:100%; }
-.pp .pp-trend-tools, .pp .pp-adjusted, .pp .pp-usage-summary {
+.pp .pp-trend-tools, .pp .pp-usage-summary {
   display:flex; gap:8px 14px; align-items:center; flex-wrap:wrap; padding:12px var(--stat-pad);
 }
 .pp .pp-trend-tools { border-top:1px solid var(--stat-line); }
-.pp .pp-trend-tools .pp-stat-switch:last-child { margin-left:auto; }
-.pp .pp-adjusted { background:var(--pp-light); font-size:15px; }
-.pp .pp-adjusted span { color:var(--stat-blue); font-weight:600; margin-right:auto; }
-.pp .pp-adjusted strong { font-size:19px; }
 .pp .pp-usage-summary { padding-top:0; }
 .pp .pp-usage-summary button.pp-usage-link { font-size:15px; display:flex; gap:8px; flex-wrap:wrap; align-items:baseline; }
 .pp .pp-usage-summary strong { font-size:20px; }
@@ -109,6 +98,12 @@
   .pp .pp-participation-bars:has(> :nth-child(7)) {
     grid-auto-flow:row; grid-template-columns:repeat(6,minmax(0,1fr)); gap:3px 0;
   }
+  .pp .pp-participation .pp-delivery-kpis { grid-template-columns:1fr; gap:6px; padding-block:10px; }
+  .pp .pp-participation .pp-delivery-kpis > div {
+    display:grid; grid-template-columns:1fr auto; align-items:center; gap:0 8px;
+  }
+  .pp .pp-participation .pp-delivery-kpis > div + div { border:0; }
+  .pp .pp-participation .pp-delivery-kpis dd:first-of-type { grid-area:1 / 2 / 3; font-size:20px; }
   .pp .pp-participation-bars button { grid-template-rows:auto 42px auto; font-size:12px; }
   .pp .pp-participation-tools .pp-stat-switch { flex:1; max-width:300px; }
   .pp .pp-participation-tools .pp-stat-switch button { white-space:nowrap; flex:1; }
@@ -132,7 +127,8 @@
   .pp .pp-trend-metrics button > small { grid-column:1/-1; text-align:right; }
   .pp .pp-trend-metrics strong { font-size:19px; }
   .pp .pp-trend-tools small { order:1; width:100%; font-size:12px; }
-  .pp .pp-trend-tools .pp-stat-switch:last-child { margin-left:0; }
+  .pp .pp-trend .pp-stat-grid table tr > :is(th,td) { padding-inline:5px; }
+  .pp .pp-trend .pp-stat-grid table tr > th:first-child { min-width:80px; }
   .pp .pp-stat-detail > header .pp-stat-tabs { display:flex; gap:0 12px; }
   .pp .pp-stat-detail > header .pp-stat-tabs button { min-height:42px; }
   .pp .pp-trend h2 small { display:block; margin:0; }
@@ -153,7 +149,6 @@
   .pp .pp-stat-toolbar:has(.pp-stat-period[data-project=true]) .pp-stat-reset { grid-area:3 / 1 / 4 / -1; }
 }
 @media print {
-  .pp .pp-participation-empty button { display:none; }
   .pp .pp-participation, .pp .pp-participation-bars { break-inside:avoid; print-color-adjust:exact; }
   .pp .pp-participation-bars button { font-size:11px; }
   .pp .pp-participation .pp-delivery-kpis dd:first-of-type { font-size:18px; }

@@ -56,7 +56,6 @@ export type Row = (string | number)[];
 export type ModelGroup = { kind: 'division'; bureau: string; division: string } | { kind: 'cpc'; cpc4: string; primary?: boolean };
 export type Table = {
   name: string; columns: string[]; rows: Row[]; total?: Row; modelGroups?: Map<Row, ModelGroup>;
-  shareColumns?: string[];
   drillRows?: Map<Row, { bureau: string; division?: string }>;
   sortValues?: Map<Row, (number | undefined)[]>;
   usage?: { reasons: readonly (NoticeReason | undefined)[]; subjects: Map<Row, UsageRow> };
@@ -283,7 +282,7 @@ export function deliveryTable(s: Stats, all: boolean, group: Breakdown, mode: 'o
   const { rows, total } = performanceRows(s, all, group);
   const label = nameLabel ?? (group === 'model' && mode !== 'overview' ? 'AI 모델' : breakdownLabels[group]);
   const detail = mode !== 'overview';
-  const headings = ['조사 의뢰', '납품 완료', '납품 대기', '납품률', '예상 기간', '평균 기간', '1인당 의뢰'];
+  const headings = ['조사 의뢰', '납품 완료', '납품 대기', '납품률', detail ? '최근 중앙값' : '예상 기간', '평균 기간', '1인당 의뢰'];
   if (detail) headings.push('평가 완료', '평가율');
   if (mode === 'export') headings.push('참여 심사관', '기간 집계 건수');
   function cells(row: PerformanceRow): Row {

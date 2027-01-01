@@ -6,7 +6,7 @@ import { noticeTargets } from './notice-checks';
 import { noticeCases, noticeStatsSql } from './notice-stats';
 import { deliveryReport, deliveryStatsSql } from './delivery-stats';
 import { ratingDetails } from './rating-stats';
-import { project, shiftMonth } from './analysis-period';
+import { shiftMonth } from './analysis-period';
 import { trendAnalysis, trendRange } from './trend-analysis';
 import { usageAnalysis } from './usage-analysis';
 import { deliveryAnalysis } from './delivery-analysis';
@@ -16,7 +16,7 @@ import { fieldAnalysis } from './field-analysis';
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
 
 export type ParticipationMonth = {
-  month: string; participants: number; newcomers: number; requests: number; reached: number; firstReached: number;
+  month: string; participants: number; newcomers: number; requests: number;
   distribution: Record<number, number>;
 };
 
@@ -26,17 +26,13 @@ const participationSql = `, loads AS (
     SELECT owner,strftime('%Y-%m',created,'+9 hours') AS month,COUNT(*) AS n
     FROM totals GROUP BY owner,month
   ), firsts AS (
-    SELECT month,n,MIN(month) OVER by_owner AS first_month,
-      MIN(month) FILTER (WHERE n>=${project.monthlyLimit}) OVER by_owner AS first_reached
-    FROM loads WINDOW by_owner AS (PARTITION BY owner)
+    SELECT month,n,MIN(month) OVER (PARTITION BY owner) AS first_month FROM loads
   ), buckets AS (
-    SELECT month,MIN(n,${project.monthlyLimit + 1}) AS bucket,COUNT(*) AS people,
-      SUM(month=first_month) AS newcomers,SUM(n) AS requests,
-      SUM(n>=${project.monthlyLimit}) AS reached,COUNT(*) FILTER (WHERE month=first_reached) AS firstReached
-    FROM firsts GROUP BY month,bucket
+    SELECT month,n,COUNT(*) AS people,SUM(month=first_month) AS newcomers
+    FROM firsts GROUP BY month,n
   ), months AS (
-    SELECT month,SUM(people) AS participants,SUM(newcomers) AS newcomers,SUM(requests) AS requests,
-      SUM(reached) AS reached,SUM(firstReached) AS firstReached,json_group_object(bucket,people) AS distribution
+    SELECT month,SUM(people) AS participants,SUM(newcomers) AS newcomers,SUM(n*people) AS requests,
+      json_group_object(n,people) AS distribution
     FROM buckets GROUP BY month ORDER BY month
   )`;
 
@@ -266,7 +262,7 @@ export async function monthlyStats(c:Ctx) {
     summary: participation ? totals + participationSql + `
       SELECT ${progress},(SELECT json_group_array(json_object(
         'month',month,'participants',participants,'newcomers',newcomers,'requests',requests,
-        'reached',reached,'firstReached',firstReached,'distribution',json(distribution))) FROM months) AS participation
+        'distribution',json(distribution))) FROM months) AS participation
       FROM totals` : summarySql,
     models: (organization || section === 'model') && tracked + `SELECT j.model,${applications},COUNT(*) AS jobs,COUNT(j.result_id) AS delivered,
       SUM(evaluated) AS evaluated,coalesce(SUM(t.documents),0) AS documents,SUM(state='failed') AS failed,

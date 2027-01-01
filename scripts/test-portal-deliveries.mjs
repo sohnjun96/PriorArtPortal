@@ -140,7 +140,7 @@ function sortRows(rows, { index, direction }) {
   assert.deepEqual(table.rows[0].slice(17,20), ['—','—','—']);
   const {evaluation, distribution, usage} = report.detailTables({models,noticeStats:{models:[]}},false,'model');
   assert.equal(evaluation.name, 'AI 모델별 납품 현황');
-  assert.deepEqual(evaluation.columns, ['AI 모델','조사 의뢰','납품 완료','납품 대기','납품률','예상 기간','평균 기간','1인당 의뢰','평가 완료','평가율']);
+  assert.deepEqual(evaluation.columns, ['AI 모델','조사 의뢰','납품 완료','납품 대기','납품률','최근 중앙값','평균 기간','1인당 의뢰','평가 완료','평가율']);
   assert.deepEqual(distribution.columns.slice(1,4), ['평가 문헌','인용률','인용 / 확정 문헌']);
   assert.deepEqual(distribution.rows[0], ['A',0,'—','—','—','—','—','—']);
   assert.deepEqual(distribution.rows[1], ['B',4,'0.0%','0 / 2','0.0% (0건)','25.0% (1건)','75.0% (3건)','2.00점']);

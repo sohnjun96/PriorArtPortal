@@ -4,7 +4,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { runInThisContext } from 'node:vm';
 import ts from 'typescript';
 import { currentOperationMonth } from '../app/lib/evaluation.ts';
-import { SAMPLE_BUREAU } from '../app/lib/bureaus.ts';
 import { PORTAL_SCHEMA, UTILIZATION_SCHEMA, MANUAL_UTILIZATION, RESULT_STATS } from '../app/lib/portal/schema.ts';
 
 // Use the real report entry point, request filters, score bands and notice predicates.
@@ -168,9 +167,7 @@ assert.equal(items[0].manual,1);
 await assert.rejects(read('notice-cases',{scoreBand:'other'}),/구간/);
 db.close();
 
-// Mix changed from 50/30/20 to 25/25/50. Every division gained two points.
 modules['@/app/lib/portal/analysis-period'] = modules['./analysis-period'];
-modules['@/app/lib/bureaus'] = { SAMPLE_BUREAU };
 modules['@/app/lib/evaluation'] = { currentOperationMonth };
 for (const file of ['statistics-report','trend-report','participation-report']) {
   const source=readFileSync('app/portal/'+file+'.ts','utf8');
@@ -179,45 +176,45 @@ for (const file of ['statistics-report','trend-report','participation-report']) 
   runInThisContext('(function(require,exports){'+output+'\n})')(id=>modules[id]??{},exports);
   modules['./'+file]=exports;
 }
-const {comparison,groupTable,trendTables}=modules['./trend-report'];
-const mix={
-  current:sample(0,0,0,0,200,114),previous:sample(0,0,0,0,200,132),
-  divisions:[[100,80,50,41],[60,36,50,31],[40,16,100,42]].map(([p,x,n,y],i)=>({
-    bureau,division:'샘플'+i+'과',cpc:'',previous:sample(0,0,0,0,p,x),current:sample(0,0,0,0,n,y),
-  })),
-};
-for (const fixed of [false,true]) {
-  const result=comparison(mix,'divisions','usage',fixed);
-  assert.equal(result.adjusted,fixed);
-  assert.ok(Math.abs(result.result-(fixed?68:57))<1e-8);
-  assert.ok(Math.abs(result.rows.reduce((sum,r)=>sum+r.contribution,0)-(fixed?2:-9))<1e-8);
-  const table=groupTable(mix,'divisions','usage',fixed,true);
-  assert.ok(table.rows.every(r=>r.length===table.columns.length && table.modelGroups.has(r)));
-}
-assert.equal(comparison({...mix,divisions:mix.divisions.map((g,i)=>i?g:{...g,current:sample(0,0,0,0,0,0)})},
-  'divisions','usage',true).adjusted,false);
+const {groupTable,trendTables}=modules['./trend-report'];
+const group = (division,n,y,p,x) => ({
+  bureau,division,cpc:'',current:sample(0,0,0,0,n,y),previous:sample(0,0,0,0,p,x),
+});
+const mix={ label:'2027-03',baseline:'2027-02',divisions:[
+  group('샘플1과',50,41,100,80),group('샘플2과',30,0,0,0),group('샘플3과',0,0,40,16),
+]};
+const table=groupTable(mix,'divisions','usage',false);
+assert.deepEqual(table.columns,['심사과','2027-02','2027-03','증감']);
+assert.deepEqual(table.rows,[
+  ['샘플1과','80.0% (80 / 100건)','82.0% (41 / 50건)','+2.0%p'],
+  ['샘플2과','—','0.0% (0 / 30건)','—'],
+]);
+assert.ok(table.rows.every(r => table.modelGroups.has(r)));
+const disjoint=groupTable({...mix,divisions:mix.divisions.slice(1)},'divisions','usage',false);
+assert.deepEqual(disjoint.columns,['심사과','2027-03']);
+assert.deepEqual(disjoint.rows,[['샘플2과','0.0% (0 / 30건)']]);
+assert.deepEqual(groupTable({...mix,baseline:''},'divisions','usage',false).columns,['심사과','2027-03']);
 const sheets=trendTables(trend,true);
 assert.ok(sheets.every(t=>t.rows.every(r=>r.length===t.columns.length)));
 assert.equal(new Set(sheets.map(s=>s.name)).size,sheets.length);
+assert.doesNotMatch(JSON.stringify(sheets),/고정|비중|보정|기여도|전년 동기/);
 const {participationReport,distributionTable}=modules['./participation-report'];
-const filter=new URLSearchParams(projectPeriod).toString();
 const stats={month:projectPeriod.month,asOf:'2027-04-30T15:00:00Z',requests:16,participants:3,participation:[
-  {month:'2027-02',participants:2,newcomers:2,requests:6,reached:1,firstReached:1,distribution:{1:1,5:1}},
-  {month:'2027-04',participants:2,newcomers:1,requests:10,reached:2,firstReached:1,distribution:{5:2}},
+  {month:'2027-02',participants:2,newcomers:2,requests:6,distribution:{1:1,5:1}},
+  {month:'2027-04',participants:2,newcomers:1,requests:10,distribution:{5:2}},
 ]};
-const projectReport=participationReport(stats,filter,bureau);
-assert.equal(projectReport.plan,60000);
+const projectReport=participationReport(stats,12);
 assert.equal(projectReport.perPerson,4);
-assert.equal(projectReport.reached,2);
-assert.deepEqual(projectReport.monthly.rows[1],['2027-03',0,0,2,0,6,'—',0]);
-assert.deepEqual(projectReport.monthly.rows[2],['2027-04',2,1,3,10,16,5,2]);
+assert.doesNotMatch(JSON.stringify(projectReport),/예상|한도|이상|예정|참여율|계획/);
+assert.deepEqual(projectReport.monthly.rows[1],['2027-03',0,0,2,0,6,'—']);
+assert.deepEqual(projectReport.monthly.rows[2],['2027-04',2,1,3,10,16,5]);
 assert.equal(projectReport.monthly.rows[3][1],0);
-assert.equal(projectReport.monthly.rows[4][1],'예정');
-assert.equal(participationReport(stats,filter+'&division=샘플과',bureau).plan,null);
-assert.equal(participationReport({...stats,month:''},'',bureau).plan,null);
+assert.equal(projectReport.monthly.rows.length,4);
+assert.equal(participationReport({...stats,month:''},1).monthly.rows.length,2);
 const distribution=distributionTable(stats);
-assert.deepEqual(distribution.rows[4],['5건',3,'75.0%']);
-assert.deepEqual(distributionTable(stats,'2027-02').rows[0],['1건',1,'50.0%']);
+assert.deepEqual(distribution.counts,[1,5]);
+assert.deepEqual(distribution.rows,[['1건',1,'25.0%'],['5건',3,'75.0%']]);
+assert.deepEqual(distributionTable(stats,'2027-04').rows,[['5건',2,'100.0%']]);
 assert.equal(distribution.total[1],4);
 assert.ok([distribution,projectReport.summary,projectReport.monthly].every(t=>t.rows.every(r=>r.length===t.columns.length)));
 console.log('Passed sample trend periods, KST boundaries, document and request totals, usage bands and notice lists.');

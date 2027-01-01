@@ -25,62 +25,35 @@ export function sampleText(s: Sample, key: Metric) {
   return (key === 'score' ? '' : s[num].toLocaleString('ko-KR') + ' / ') + s[den].toLocaleString('ko-KR') + '건';
 }
 
-export function comparison(data: TrendData, axis: Axis, key: Metric, fixed: boolean) {
-  const { den } = metrics[key];
-  const current = measure(data.current, key), previous = measure(data.previous, key);
-  const groups = data[axis].filter(g => g.current[den] || g.previous[den]);
-  const comparable = previous != null && current != null;
-  // The baseline population must be fully represented. Never fill missing rates with zero.
-  const available = comparable && groups.length > 1 && groups.every(g => !g.previous[den] || g.current[den] > 0);
-  const adjusted = available && fixed;
-  const rows = groups.map(group => {
-    const now = measure(group.current, key), before = measure(group.previous, key);
-    const share = group.current[den] / (data.current[den] || 1);
-    const oldShare = group.previous[den] / (data.previous[den] || 1);
-    const weight = adjusted ? oldShare : share;
-    // Center on the previous overall mean. The contributions add up to the total change,
-    // including groups that entered or left the sample.
-    const contribution = comparable
-      ? weight * ((now ?? previous) - previous) - oldShare * ((before ?? previous) - previous) : null;
-    return { group, now, before, weight, oldShare, contribution };
-  }).sort((a,b) => Math.abs(b.contribution ?? 0) - Math.abs(a.contribution ?? 0) || b.weight - a.weight);
-  const result = adjusted ? rows.reduce((sum,r) => sum + (r.now ?? 0) * r.weight, 0) : current;
-  return { rows, result, previous, adjusted, available, comparable };
-}
-
 function groupName(row: TrendGroup, all: boolean) {
   return row.cpc || (all ? bureauLabel(row.bureau) + ' · ' : '') + row.division;
 }
 
-export function groupTable(data: TrendData, axis: Axis, key: Metric, fixed: boolean, all: boolean): Table {
-  const { rows, previous, adjusted } = comparison(data, axis, key, fixed);
-  const comparable = previous != null;
+export function groupTable(data: TrendData, axis: Axis, key: Metric, all: boolean): Table {
   const modelGroups = new Map<Row, ModelGroup>();
   const sortValues = new Map<Row, (number | undefined)[]>();
   const den = metrics[key].den;
   const label = axis === 'divisions' ? '심사과' : '대표 CPC';
+  const groups = data[axis].filter(g => g.current[den] > 0).sort((a,b) => b.current[den] - a.current[den]);
+  const comparable = !!data.baseline && groups.some(g => g.previous[den] > 0);
   const cell = (n: number | null, s: Sample) => n == null ? '—' :
     format(n,key) + ' (' + sampleText(s,key) + ')' + (s[den] < 10 ? '*' : '');
-  const entries = rows.map(({group, before, now, oldShare, weight, contribution}) => {
+  const rows = groups.map(group => {
+    const now = measure(group.current,key), before = measure(group.previous,key);
     const delta = now != null && before != null ? now - before : null;
     const row: Row = [groupName(group,all)];
     if (comparable) row.push(cell(before,group.previous));
     row.push(cell(now,group.current));
     if (comparable) row.push(format(delta,key,true));
-    if (comparable && !adjusted) row.push(percent(oldShare,1));
-    row.push(data.current[den] ? percent(weight,1) : '—');
-    if (comparable) row.push(format(contribution,key,true));
     sortValues.set(row,comparable
-      ? [undefined,before ?? undefined,now ?? undefined,delta ?? undefined,...(adjusted ? [] : [oldShare]),weight,contribution ?? undefined]
-      : [undefined,now ?? undefined,weight]);
-    if (now != null) modelGroups.set(row,group.cpc ? { kind:'cpc', cpc4:group.cpc, primary:true }
+      ? [undefined,before ?? undefined,now ?? undefined,delta ?? undefined]
+      : [undefined,now ?? undefined]);
+    modelGroups.set(row,group.cpc ? { kind:'cpc', cpc4:group.cpc, primary:true }
       : { kind:'division', division:group.division, bureau:group.bureau });
     return row;
   });
-  return { name:label + '별 ' + metrics[key].name + (adjusted ? ' 보정' : ''), rows:entries, modelGroups, sortValues,
-    shareColumns: ['이전 비중','현재 비중','고정 비중','표본 비중'],
-    columns: comparable ? [label, data.baseline, data.label, '증감', ...(adjusted ? ['고정 비중'] : ['이전 비중','현재 비중']), '변화 기여도']
-      : [label, data.label, '표본 비중'] };
+  return { name:label + '별 ' + metrics[key].name, rows, modelGroups, sortValues,
+    columns: comparable ? [label, data.baseline, data.label, '증감'] : [label, data.label] };
 }
 
 export function trendTables(data: TrendData, all: boolean): Table[] {
@@ -91,11 +64,7 @@ export function trendTables(data: TrendData, all: boolean): Table[] {
   });
   const result = [series('월별 추이',data.months), series('주별 추이',data.weeks)];
   for (const axis of ['divisions','cpcs'] as const) for (const key of keys) {
-    const { result: adjusted, available, previous } = comparison(data,axis,key,true);
-    const table = groupTable(data,axis,key,false,all);
-    const change = previous != null && adjusted != null ? format(adjusted-previous,key,true) : '—';
-    if (available) table.total = ['이전 비중 고정',format(previous,key),format(adjusted,key),change,'','',''];
-    result.push({ ...table, name:table.name + ' 추이' });
+    result.push(groupTable(data,axis,key,all));
   }
   return result;
 }

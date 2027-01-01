@@ -34,8 +34,7 @@ export function Grid({ table, openModels, openUsage, openGroup }: {
       </button> : row[0]}</th>
       {row.slice(1).map((value,i) => {
         const parts = rateParts(value);
-        const content = parts ? <StatValue {...parts} /> : table.shareColumns?.includes(table.columns[i+1]) && value !== '—'
-          ? <span className="pp-share-cell">{value}<span aria-hidden="true"><i style={{width:String(value)}} /></span></span>
+        const content = parts ? <StatValue {...parts} />
           : typeof value === 'number' ? value.toLocaleString('ko-KR') : value;
         const reason = table.usage?.reasons[i];
         const count = subject && reason && noticeCount(subject.notice, reason);

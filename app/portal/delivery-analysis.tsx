@@ -53,7 +53,7 @@ export function deliveryAnalysisTables(data: DeliveryAnalysisData, stats: Stats)
   const distribution = distributionTable(stats);
   const byMonth: Table = {
     name: '월별 의뢰 건수별 인원', columns: ['의뢰월', ...distribution.rows.map(row => String(row[0])), '참여 인원'],
-    rows: (stats.participation ?? []).map(row => [row.month, ...distribution.rows.map((_, i) => row.distribution[i+1] ?? 0), row.participants]),
+    rows: (stats.participation ?? []).map(row => [row.month, ...distribution.counts.map(n => row.distribution[n] ?? 0), row.participants]),
   };
   return [deadlines,durations,waiting,distribution,byMonth];
 }
@@ -135,7 +135,7 @@ export function DeliveryAnalysis({ stats, filter, all, openModels }: {
           {options.map(key => <button type="button" key={key} aria-pressed={key === group} onClick={() => select(key)}>{groups[key]}</button>)}
         </div>
         {group === 'jobs' ? <span>배정 작업 기준</span> :
-          <span title="예상 기간은 최근 완납 최대 30건의 중앙값">납품률은 의뢰 기준 · 평가율은 완납 기준</span>}
+          <span title="최근 중앙값은 최근 완납한 최대 30건의 납품 기간 기준">납품률은 의뢰 기준 · 평가율은 완납 기준</span>}
       </header>
       <Grid key={group} table={table} openModels={openModels} />
     </section>

@@ -32,7 +32,6 @@
 .pp .pp-examiner-distribution li > :last-child { color: var(--stat-text); }
 .pp .pp-examiner-distribution [aria-hidden] { background: #edf2fa; border-radius: 4px; overflow: hidden; }
 .pp .pp-examiner-distribution i { display: block; height: 9px; background: var(--stat-blue); border-radius: inherit; }
-.pp .pp-examiner-distribution li:nth-last-child(2) i { background: #007e72; }
 @container (max-width: 1090px) {
   .pp .pp-delivery-analysis { grid-template-columns: minmax(0, 1fr); }
 }
