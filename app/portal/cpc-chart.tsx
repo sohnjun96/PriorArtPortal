@@ -7,7 +7,7 @@ import {
 } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
 import { usePortal } from './common';
-import { cpcSeries, type cpcChartGroups, type ModelGroup } from './statistics-report';
+import { cpcSeries, usageTitle, type cpcChartGroups, type ModelGroup } from './statistics-report';
 
 register([BarChart, LineChart, GridComponent, TooltipComponent, DataZoomInsideComponent, DataZoomSliderComponent, SVGRenderer]);
 
@@ -32,7 +32,7 @@ function options(groups: Groups, width: number, print: boolean): Options {
     const color = usage ? '#007d6a' : '#235bcc';
     const data = usage ? used : cited;
     return {
-      name: usage ? '활용률' : '인용률', type: 'line', yAxisIndex: 1, connectNulls: false,
+      name: usage ? usageTitle : '인용률', type: 'line', yAxisIndex: 1, connectNulls: false,
       data: data.map((value, i) => {
         if (value == null) return '-';
         const other = (usage ? cited : used)[i];

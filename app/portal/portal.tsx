@@ -42,7 +42,22 @@ export default function Portal({ bureau }: { bureau: string }) {
     if (actor?.sessionScope) return connectSession(actor.sessionScope, setPrompt);
   }, [actor]);
   const [selection, setView] = useState<View>();
+  const [notice, setNotice] = useState<{ text: string; failed: boolean }>();
   const view = selection ?? defaultView(actor);
+  // Let the browser Back button return from the full-page case list without
+  // putting the report filters or any case data in the URL or browser history.
+  const usageEntry = useRef(false);
+  useEffect(() => {
+    if (selection?.page !== 'usage') return;
+    const back = () => {
+      if (!usageEntry.current) return;
+      usageEntry.current = false;
+      setNotice(undefined);
+      setView(selection.from);
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, [selection]);
   const [selectedBureau, setSelectedBureau] = useState(bureau);
   const bureaus = actor ? managedBureaus(actor) : [];
   const target = bureaus.includes(selectedBureau) ? selectedBureau : bureaus[0];
@@ -98,7 +113,6 @@ export default function Portal({ bureau }: { bureau: string }) {
     setDirty(false);
     return true;
   };
-  const [notice, setNotice] = useState<{ text: string; failed: boolean }>();
   const selectBureau = (name: string) => {
     if (name === target || !bureaus.includes(name) || !discard()) return;
     setNotice(undefined);
@@ -111,6 +125,13 @@ export default function Portal({ bureau }: { bureau: string }) {
     const saving = flushSaves();
     if (saving) await saving;
     if (!discard()) return;
+    if (next.page === 'usage') {
+      window.history.pushState(window.history.state, '');
+      usageEntry.current = true;
+    } else if (usageEntry.current) {
+      usageEntry.current = false;
+      window.history.back();
+    }
     if (next.page === 'requests' && view.page === 'requests') refresh();
     if (next.page === 'requests' && !['requests', 'read', 'lookup'].includes(view.page)) setFilters(initialFilters);
     if (next.page === 'jobs' && !['jobs', 'deliver', 'read'].includes(view.page)) setJobFilters(initialJobFilters);
@@ -120,7 +141,8 @@ export default function Portal({ bureau }: { bureau: string }) {
     setNotice(undefined);
     setView(next);
     main.current?.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
+    if (next.page === 'usage') window.scrollTo({ top: 0, behavior: 'instant' });
+    else window.scrollTo(0, 0);
   };
   const refresh = () => setRevision(value => value + 1);
   const reload = () => setSession(value => value + 1);
@@ -208,8 +230,13 @@ export default function Portal({ bureau }: { bureau: string }) {
       case 'deliver': page = <Deliver view={view} go={go} />; break;
       case 'admin':
       case 'divisions':
-      case 'stats': page = target && <Statistics actor={actor} go={go} detailed={view.page === 'stats'}
-        drill={view.page === 'divisions' ? view : undefined} />; break;
+      case 'stats':
+      case 'usage': {
+        const report = view.page === 'usage' ? view.from : view;
+        page = target && <Statistics key={target} actor={actor} go={go} detailed={report.page === 'stats'}
+          drill={report.page === 'divisions' ? report : undefined} usage={view.page === 'usage' ? view : undefined} />;
+        break;
+      }
       case 'models':
       case 'examiners': page = target && <Administration key={target} actor={actor} section={view.page} />; break;
       case 'cases':
@@ -227,7 +254,7 @@ export default function Portal({ bureau }: { bureau: string }) {
       <a href="#pp-main" className="skip-link">본문 바로가기</a>
       {actor && <Navigation actor={actor} view={view} go={go} signOut={signOut} />}
       <main className="pp-inner" id="pp-main" tabIndex={-1} ref={main}>
-        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin', 'divisions', 'stats', 'models', 'examiners'].includes(view.page) &&
+        {actor && bureau === SAMPLE_BUREAU && ['lookup', 'deliver', 'read', 'keys', 'admin', 'divisions', 'stats', 'usage', 'models', 'examiners'].includes(view.page) &&
           <aside className="pp-sample"><AppIcon name="info-circle" size={17}/>실제 업무 자료와 개인정보를 입력하지 마세요.</aside>}
         {page}
       </main>

@@ -94,7 +94,7 @@ export default function DistributionChart({ name, segments }: { name: string; se
     <div className="pp-dist-stack" ref={host} aria-hidden="true" />
     <div ref={keys} className="pp-dist-overflow">
       {segments.map(({ key, label, value, action }) =>
-        <button key={key} type="button" {...action} aria-haspopup="dialog" hidden={!value}
+        <button key={key} type="button" {...action} hidden={!value}
           data-segment={key} data-inline={!outside.includes(key)}>
           {label} <strong>{percent(value, total)}</strong> ({countText(value)})
         </button>)}

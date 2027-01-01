@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTable } from '@tanstack/react-table';
 import AppIcon from '@/app/components/app-icon';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
@@ -6,12 +6,12 @@ import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
 import { breakdownLabels, breakdowns, bureauLabel, countText, deliveryTable, durationText, perExaminer, cpcChartGroups, cpcMetrics, detailTables, exportTables, gridOptions, noticeCount, noticeLabels,
-  percent, rateParts, reportTables, tableRows, type ModelGroup, type Row, type Stats, type Table } from './statistics-report';
+  percent, rateParts, reportTables, tableRows, usageTitle, type ModelGroup, type OpenUsage, type Row, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
-import type { Actor, Go, View } from './types';
+import type { Actor, Go, UsageView, View } from './types';
 import { NoticeBatch, NoticeBatchButton, useNoticeBatch } from './notice-batch';
 import { NoticeTable } from './notice-table';
-import { UsageDialog, type OpenUsage, type UsageSelection } from './usage-dialog';
+import { UsagePage } from './usage-page';
 import { chartSections, Charts, Overview, StatValue, type ChartView } from './statistics-charts';
 
 type OpenModels = (group: ModelGroup) => void;
@@ -48,7 +48,7 @@ function Grid({ table, openModels, openUsage, openGroup }: {
         const count = subject && reason && noticeCount(subject.notice, reason);
         return <td key={i} className={value === '—' ? 'pp-stat-none' : styles[i+1]}>
           {subject && reason && count && openUsage
-            ? <button type="button" className="pp-usage-link" aria-haspopup="dialog" disabled={busy}
+            ? <button type="button" className="pp-usage-link" disabled={busy}
                 aria-label={[row[0], noticeLabels[reason], parts ? value : count + '건', '상세 보기'].join(' ')}
                 onClick={() => openUsage({ row: subject, reason })}>{content}</button>
             : content}
@@ -97,7 +97,7 @@ async function download(s: Stats, scope: string, all: boolean) {
   await writeChosenFile(destination, await createWorkbookBlob(sheets));
 }
 
-const sections = { model: 'AI 모델별', division: '심사과별', cpc: breakdownLabels.cpc, notices: '통지서 점검' };
+const sections = { model: 'AI 모델별', division: '심사과별', cpc: breakdownLabels.cpc, notices: usageTitle };
 type Section = keyof typeof sections;
 const modelViews = {
   performance: '인용 성과', versions: '프롬프트 버전별', paired: '동일 의뢰 비교',
@@ -212,10 +212,9 @@ function CpcDetails({ stats, openModels, openUsage }: { stats: Stats; openModels
   </>;
 }
 
-function Details({ stats, all, active, batch, filter, openModels }: {
-  stats: Stats; all: boolean; active: Section; batch: ReturnType<typeof useNoticeBatch>; filter: string; openModels: OpenModels;
+function Details({ stats, all, active, batch, openUsage, openModels }: {
+  stats: Stats; all: boolean; active: Section; batch: ReturnType<typeof useNoticeBatch>; openUsage: OpenUsage; openModels: OpenModels;
 }) {
-  const [selection, openUsage] = useState<UsageSelection>();
   const notices = stats.noticeStats;
   const tables = active === 'model' || active === 'division' ? detailTables(stats, all, active) : undefined;
   return <>
@@ -234,16 +233,15 @@ function Details({ stats, all, active, batch, filter, openModels }: {
       <Grid key={active} table={tables.distribution} openModels={openModels} />
     </section>}
     {tables && <section className="pp-stat-panel">
-      <header><h2>통지서 활용</h2></header>
+      <header><h2>{usageTitle}</h2></header>
       <Grid key={active} table={tables.usage} openModels={openModels} openUsage={openUsage} />
     </section>}
     {active === 'model' && <ModelAnalysis stats={stats} />}
-    {selection && <UsageDialog {...selection} filter={filter} inspect close={() => openUsage(undefined)} />}
   </>;
 }
 
-export function Statistics({ actor, go, detailed, drill }: {
-  actor: Actor; go: Go; detailed: boolean; drill?: Extract<View, { page: 'divisions' }>;
+export function Statistics({ actor, go, detailed, drill, usage }: {
+  actor: Actor; go: Go; detailed: boolean; drill?: Extract<View, { page: 'divisions' }>; usage?: UsageView;
 }) {
   const { bureau, bureaus, busy, revision, refresh, run } = usePortal();
   const admin = actor.role === 'admin';
@@ -269,6 +267,22 @@ export function Statistics({ actor, go, detailed, drill }: {
   const organization = group?.kind === 'division' ? group : drill;
   const drillBureau = admin ? organization?.bureau : undefined;
   const top = useRef<HTMLDivElement>(null);
+  const origin = useRef<{ button: Element | null; y: number; from: UsageView['from'] } | null>(null);
+  const openUsage: OpenUsage = selection => {
+    const from: UsageView['from'] = drill ?? { page: detailed ? 'stats' : 'admin' };
+    origin.current = { button: document.activeElement, y: window.scrollY, from };
+    go({ page: 'usage', from, selection });
+  };
+  useLayoutEffect(() => {
+    const saved = origin.current;
+    if (usage || !saved) return;
+    origin.current = null;
+    if (saved.from.page !== (drill?.page ?? (detailed ? 'stats' : 'admin'))) return;
+    if (saved.button instanceof HTMLElement && top.current?.contains(saved.button)) {
+      saved.button.focus({ preventScroll: true });
+    }
+    window.scrollTo({ top: saved.y, behavior: 'instant' });
+  }, [usage, drill, detailed]);
   const restoreRow = useRef<typeof drill>(undefined);
   const { all, month, model, modelVersion, examiner, cpc } = filters;
   const pinnedDivision = organization?.division;
@@ -325,7 +339,8 @@ export function Statistics({ actor, go, detailed, drill }: {
     {month ? <button type="button" className="pp-small" onClick={() => change({ ...defaults(), all, month: '' })}>전체 기간 보기</button>
       : ((!drill?.division && division) || examiner || model || cpc) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
   </Empty></div> : null;
-  return <div className={drill ? 'pp-stat pp-stat-divisions' : 'pp-stat'} ref={top}>
+  // Keep the source mounted to preserve column sorting, graph settings and scroll positions.
+  return <><div className={drill ? 'pp-stat pp-stat-divisions' : 'pp-stat'} ref={top} hidden={!!usage}>
     {drill && <div className="pp-stat-drill">
       <button ref={returnButton} type="button" className="pp-small" disabled={busy} onClick={backToParent}
         aria-label={parentTitle + (parentTitle === '운영 현황' ? '으로' : '로') + ' 돌아가기'}>
@@ -370,10 +385,13 @@ export function Statistics({ actor, go, detailed, drill }: {
     </div>}
     {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
       : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
-      : detailed ? empty ?? <Details stats={data} all={showAll} active={active} filter={filter} batch={batch}
+      : detailed ? empty ?? <Details stats={data} all={showAll} active={active} openUsage={openUsage} batch={batch}
           openModels={group => setView({ group, parent: filters })} />
       : <Charts stats={data} all={showAll} filter={filter} busy={busy} only={only} empty={empty}
           delivery={<DeliveryOverview stats={data} all={showAll} only={only} openGroup={openGroup} />}
-          controls={{ view: chart, changeView: setChart, openGroup }} />}
-  </div>;
+          controls={{ view: chart, changeView: setChart, openGroup, openUsage }} />}
+  </div>
+    {usage && <UsagePage {...usage.selection} filter={filter} stats={data} inspect={detailed}
+      source={title} back={() => go(usage.from)} />}
+  </>;
 }

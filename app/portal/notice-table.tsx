@@ -2,8 +2,7 @@ import type { ReactNode } from 'react';
 import type { NoticeReason } from '@/app/lib/portal/notice-stats';
 import { usePortal } from './common';
 import { classified, countText, inspectionReasons, noticeCount, noticeLabels, percent, rateParts, unknownBasis,
-  type Row, type Stats, type Table, type UsageRow } from './statistics-report';
-import type { OpenUsage } from './usage-dialog';
+  type OpenUsage, type Row, type Stats, type Table, type UsageRow } from './statistics-report';
 
 const grades = ['full', 'partial', 'none', 'unresolved'] as const;
 
@@ -23,7 +22,7 @@ export function NoticeTable({ table, stats, openUsage }: {
       const count = noticeCount(counts, reason);
       if (!count) return content;
       return <>
-        <button className="pp-case-link" type="button" aria-haspopup="dialog" disabled={busy}
+        <button className="pp-case-link" type="button" disabled={busy}
           aria-label={[subject.name, noticeLabels[reason], countText(count), '상세 보기'].join(' ')}
           onClick={() => openUsage({ row: subject, reason })}>{content}</button>
         <span className="pp-stat-print">{content}</span>
@@ -46,10 +45,10 @@ export function NoticeTable({ table, stats, openUsage }: {
   }
   const heading = (name: string) => <th key={name} scope="col" rowSpan={2}>{name}</th>;
   return <>
-    <div className="pp-stat-metrics" role="group" aria-label="활용 판정별 점검">
+    <div className="pp-stat-metrics" role="group" aria-label="활용 판정별 요약">
       {grades.map(key => {
         const value = stats.total[key];
-        return <button key={key} type="button" disabled={!value || busy} aria-haspopup="dialog"
+        return <button key={key} type="button" disabled={!value || busy}
           onClick={() => openUsage({ row: total, reason: key })}>
           <span>{noticeLabels[key]}</span>
           {key === 'unresolved' ? <strong>{countText(value)}</strong> : <>

@@ -1,6 +1,7 @@
 import type { Citation } from '@/app/lib/portal/citations';
 import type { ModelPrompt } from '@/app/lib/portal/prompts';
 import type { RequestEvaluation } from '@/app/lib/portal/request-evaluation';
+import type { UsageSelection } from './statistics-report';
 
 export type { Citation };
 export type Actor = { id: string; sessionScope?: string; loginId?: string; bureau: string; division: string; role: 'examiner' | 'frontier' | 'admin'; frontierBureaus: string[] };
@@ -37,9 +38,12 @@ export type Result = {
 export type Rating = { citationId: string; rank: number; cited: boolean | null; score: number };
 export type Evaluation = { resultVersionId: string; ratings: Rating[]; comment: string };
 export type AdminPage = 'admin' | 'examiners' | 'models' | 'cases' | 'literature';
+type DivisionView = { page: 'divisions'; bureau: string; division?: string };
+export type UsageView = { page: 'usage'; from: { page: 'admin' | 'stats' } | DivisionView; selection: UsageSelection };
 export type View =
   | { page: 'requests' | 'lookup' | 'jobs' | 'stats' | 'keys' | 'profile' | AdminPage }
-  | { page: 'divisions'; bureau: string; division?: string }
+  | DivisionView
+  | UsageView
   | { page: 'read'; resultId: string; from: 'requests' | 'jobs'; title: string; job: Job; jobs?: Job[]; demo?: boolean; showResults?: boolean }
   | { page: 'deliver'; job: Job; result?: Result };
 export type Go = (view: View) => void;

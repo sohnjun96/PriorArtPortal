@@ -72,8 +72,9 @@ const performance = (row: Count & { utilized: number }, evaluated: number) => [
 
 export const unknownBasis = (r:NoticeCounts) => r.full - r.directGrant - r.noInventive - r.fullMatch;
 export const classified = (r?: NoticeCounts) => r ? r.full + r.partial + r.none : 0;
+export const usageTitle = '통지서 활용률';
 export const noticeLabels = {
-  started: '착수', classified: '판정', used: '활용률', full: '전부활용', partial: '일부활용', none: '미활용', unresolved: '미판정',
+  started: '착수', classified: '판정', used: usageTitle, full: '전부활용', partial: '일부활용', none: '미활용', unresolved: '미판정',
   directGrant: '착수등록', noInventive: '진보성 미통지', fullMatch: '진보성 통지', basis: '구분 미확인',
   novelty: '신규성 부정', primaryMatch: '주인용발명',
 } satisfies Record<NoticeReason, string>;
@@ -106,7 +107,7 @@ function noticeTable(stats: Stats['noticeStats'], compact: boolean): Table {
   };
   const details = ['착수등록','진보성 미통지',compact ? noticeLabels.fullMatch : '전부활용'];
   return {
-    name: '통지서 분석 통계',
+    name: usageTitle,
     columns: compact ? ['AI 모델','착수 건수','합계',...details,'일부활용률','미활용률','신규성 부정','주인용발명','미판정']
       : ['AI 모델','납품 의뢰','심사이력 확인','착수 건수','전부활용 합계','일부활용','미활용','미판정',
         '전부활용률','일부활용률','미활용률',...details,'세부 구분 미확인','신규성 부정','주인용발명',
@@ -127,6 +128,8 @@ export function scoreTotals(models: Stats['models']) {
 type Performance = ApplicationCounts & Count & Scores & { delivery: DeliveryMetrics; notice?: NoticeCounts };
 export type PerformanceRow = Performance & { name: string; model?: string; bureau?: string; modelGroup?: ModelGroup };
 export type UsageRow = Pick<PerformanceRow, 'name' | 'notice' | 'model' | 'bureau' | 'modelGroup'>;
+export type UsageSelection = { row: UsageRow; reason: NoticeReason };
+export type OpenUsage = (selection: UsageSelection) => void;
 export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') ? '데모' : bureau;
 export const breakdownLabels = { model: 'AI 종류', bureau: '심사국', division: '심사과', cpc: 'CPC 서브클래스' };
 export type Breakdown = keyof typeof breakdownLabels;
@@ -275,7 +278,7 @@ export function detailTables(s: Stats, all: boolean, group: 'model' | 'division'
     ['평가 문헌', '인용률', '인용 / 확정 문헌', ...bandColumns, '품질점수 평균'],
     r => [r.ratings, percent(r.cited, r.confirmed), ratio(r.cited, r.confirmed),
       ...bandValues(r, true), decimal(r.avgScore, '점')]);
-  const usage = table('통지서 활용', usageReasons.map(key => noticeLabels[key]), r =>
+  const usage = table(usageTitle, usageReasons.map(key => noticeLabels[key]), r =>
     usageReasons.map(key => {
       const n = noticeCount(r.notice, key);
       return key === 'full' || key === 'partial' || key === 'none' ? share(n, classified(r.notice)) : n;
@@ -313,7 +316,7 @@ export function cpcMetrics(s: Stats) {
       const value = percent(r.cited, r.confirmed);
       return { fraction: r.cited / r.confirmed, value, cells: [value, ratio(r.cited, r.confirmed), r.ratings] };
     }),
-    metric('usage', '활용률', '전부활용률 + 일부활용률',
+    metric('usage', usageTitle, '전부활용률 + 일부활용률',
       cpcUsageReasons.slice(1).map(key => noticeLabels[key]), r => {
         const n = r.notice;
         const count = classified(n);

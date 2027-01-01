@@ -3,9 +3,8 @@ import { useTable } from '@tanstack/react-table';
 import AppIcon from '@/app/components/app-icon';
 import type { NoticeReason } from '@/app/lib/portal/notice-stats';
 import { breakdownLabels, breakdowns, classified, countText as count, noticeCount, noticeLabels, outcomes, percent,
-  performanceGridOptions, performanceRows, rateText, scoreBands, type ScoreBand, type Breakdown, type PerformanceRow,
+  performanceGridOptions, performanceRows, rateText, scoreBands, usageTitle, type OpenUsage, type ScoreBand, type Breakdown, type PerformanceRow,
   type PerformanceSection, type Stats } from './statistics-report';
-import { UsageDialog, type UsageSelection } from './usage-dialog';
 import { QualityDialog, qualityMetric, type QualitySelection } from './quality-dialog';
 
 export function StatValue({ value, sample }: { value: string; sample: string }) {
@@ -27,7 +26,7 @@ export function Overview({ stats }: { stats?: Stats }) {
 }
 
 const DistributionChart = lazy(() => import('./distribution-chart'));
-export const chartSections = { evaluation: '품질평가', usage: '통지서 활용률', delivery: '납품 현황' };
+export const chartSections = { evaluation: '품질평가', usage: usageTitle, delivery: '납품 현황' };
 
 function PerformanceGrid({ section, group, rows, total, graph, renderRow, nameLabel = breakdownLabels[group] }: {
   section: PerformanceSection; group: Breakdown; rows: PerformanceRow[]; total: PerformanceRow; graph: boolean;
@@ -117,15 +116,15 @@ function Rating({ row, metric, busy, open }: QualitySelection & {
 
 export type ChartView = { section: keyof typeof chartSections; graph: boolean };
 export type ChartControls = {
-  view: ChartView; changeView: (next: ChartView) => void; openGroup: (bureau: string, division?: string) => void;
+  view: ChartView; changeView: (next: ChartView) => void; openGroup: (bureau: string, division?: string) => void; openUsage: OpenUsage;
 };
 
 export function Charts({ stats: s, all, controls, busy, filter, only, delivery, empty }: {
   delivery: ReactNode; empty?: ReactNode;
   stats: Stats; all: boolean; controls: ChartControls; busy: boolean; filter: string; only?: 'division' | 'model';
 }) {
-  const [selection, setSelection] = useState<UsageSelection | QualitySelection>();
-  const { view, changeView, openGroup } = controls;
+  const [selection, setSelection] = useState<QualitySelection>();
+  const { view, changeView, openGroup, openUsage } = controls;
   const panels = useMemo(() => breakdowns(s, only).map(group => ({ group, ...performanceRows(s, all, group) })), [s, all, only]);
   const nameLabel = only === 'model' ? 'AI 모델' : only && breakdownLabels[only];
   const total = panels[0].total;
@@ -134,9 +133,9 @@ export function Charts({ stats: s, all, controls, busy, filter, only, delivery, 
   function action(row: PerformanceRow, reason: NoticeReason, denominator?: number) {
     const n = noticeCount(row.notice, reason);
     return {
-      type: 'button', disabled: busy, 'aria-haspopup': 'dialog',
+      type: 'button', disabled: busy,
       'aria-label': [row.name, noticeLabels[reason], denominator === undefined ? count(n) : rateText(n, denominator), '상세 보기'].join(' '),
-      onClick: () => setSelection({ row, reason }),
+      onClick: () => openUsage({ row, reason }),
     } as const;
   }
 
@@ -235,8 +234,6 @@ export function Charts({ stats: s, all, controls, busy, filter, only, delivery, 
     {section === 'delivery' ? delivery : !empty && panels.map(panel => <PerformanceGrid key={section + '-' + panel.group} {...panel} nameLabel={nameLabel}
       section={section} graph={view.graph} renderRow={row} />)}
     {empty}
-    {selection && ('metric' in selection
-      ? <QualityDialog {...selection} filter={filter} close={() => setSelection(undefined)} />
-      : <UsageDialog {...selection} filter={filter} close={() => setSelection(undefined)} />)}
+    {selection && <QualityDialog {...selection} filter={filter} close={() => setSelection(undefined)} />}
   </>;
 }

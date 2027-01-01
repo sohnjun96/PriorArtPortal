@@ -259,6 +259,8 @@ async function checkNoticeStats(admin, items, db) {
   const sheet = report.performanceTable(stats,false,'division');
   assert.equal(sheet.rows.length,4);
   const divisionTables = report.detailTables(stats,true,'division');
+  assert.equal(divisionTables.usage.name,'심사과별 통지서 활용률');
+  assert.equal(report.detailTables(stats,true,'model').usage.name,'AI 모델별 통지서 활용률');
   for (const table of Object.values(divisionTables)) {
     assert.equal(table.modelGroups.has(table.total),false);
     for (const row of sortRows(table.rows,{index:1,direction:'descending'})) {
@@ -382,6 +384,7 @@ async function checkNoticeStats(admin, items, db) {
     const cpc=report.performanceTable(changed,false,'cpc');
     assert.deepEqual(cpc.total,sheet.total);
     const [scoresTable,citations,usage]=report.cpcMetrics(changed).map(metric=>metric.table);
+    assert.equal(usage.name,'CPC 서브클래스별 통지서 활용률');
     for (const table of [scoresTable,citations,usage]) {
       for (const row of sortRows(table.rows,{index:0,direction:'descending'})) {
         assert.deepEqual(table.modelGroups.get(row),{kind:'cpc',cpc4:row[0]});
@@ -429,6 +432,8 @@ async function checkNoticeStats(admin, items, db) {
   assert.equal((await admin(path+'?cpc=H05B')).noticeStats.total.delivered,2);
   assert.equal((await admin(path+'?examiner='+encodeURIComponent('가상04'))).noticeStats.total.delivered,2);
   const screen = report.reportTables(stats,false,'screen').notices;
+  assert.equal(screen.name,'통지서 활용률');
+  assert.equal(report.reportTables(stats,false).notices.name,screen.name);
   assert.deepEqual(screen.columns.slice(-3),['신규성 부정','주인용발명','미판정']);
   assert.deepEqual(screen.total,['AI 전체',7,'60.0% (3건)','40.0% (2건)','20.0% (1건)','0.0% (0건)',
     '20.0% (1건)','20.0% (1건)','14.3% (1건)','14.3% (1건)',2]);
