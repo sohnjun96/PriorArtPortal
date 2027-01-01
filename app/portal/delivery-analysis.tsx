@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
+import { currentOperationMonth } from '@/app/lib/evaluation';
 import type { DeliveryAnalysisData } from '@/app/lib/portal/delivery-analysis';
 import { problem, useData, usePortal } from './common';
 import { Grid, type OpenModels } from './statistics-grid';
@@ -59,17 +60,20 @@ export function deliveryAnalysisTables(data: DeliveryAnalysisData, stats: Stats)
 }
 
 function Distribution({ stats }: { stats: Stats }) {
-  const [month, setMonth] = useState('');
+  const [selected, setMonth] = useState('');
   const months = stats.participation ?? [];
+  const current = currentOperationMonth();
+  const available = months.filter(row => row.month <= current);
+  const month = available.some(row => row.month === selected) ? selected : '';
   const distribution = distributionTable(stats, month);
   const combined = !month && months.length > 1;
   return <section className="pp-stat-panel pp-loads">
     <header>
       <h2>{distribution.name}</h2>
-      {months.length > 1 && <span className="pp-stat-picker">
+      {months.length > 1 && available.length > 0 && <span className="pp-stat-picker">
         <select aria-label="심사관 분포 의뢰월" value={month} onChange={event => setMonth(event.target.value)}>
           <option value="">월별 인원 합계</option>
-          {months.map(row => <option key={row.month}>{row.month}</option>)}
+          {available.map(row => <option key={row.month}>{row.month}</option>)}
         </select>
         <AppIcon name="arrow-down2" size={16} />
       </span>}

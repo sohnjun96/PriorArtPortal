@@ -1,6 +1,5 @@
 .pp .pp-stat-toolbar:has(.pp-span-picker) { flex-wrap:wrap; gap:8px; }
 .pp .pp-span-picker { width:106px; flex:none; }
-.pp .pp-stat-period[data-project=true] .pp-stat-picker { width:248px; }
 .pp .pp-stat-fields [role=status] { align-self:center; color:var(--stat-text); font-size:13px; }
 .pp .pp-stat-fields label:has(+ label input[type=search]), .pp .pp-stat-fields [role=status] { grid-column:1 / -1; }
 .pp .pp-participation > header { border-bottom:1px solid var(--stat-line); }
@@ -77,10 +76,6 @@
 .pp .pp-trend .pp-stat-grid tr > :not(:first-child) { text-align:right; }
 .pp .pp-trend .pp-stat-grid tbody td:last-child { font-weight:700; }
 @container (max-width: 800px) {
-  .pp .pp-stat-toolbar:has(.pp-stat-period[data-project=true]) { flex-wrap:wrap; }
-  .pp .pp-stat-period[data-project=true] { flex:1; min-width:210px; }
-  .pp .pp-stat-period[data-project=true] label > span:first-child { display:none; }
-  .pp .pp-stat-period[data-project=true] .pp-stat-picker { width:auto; }
   .pp .pp-participation-bars button { font-size:13px; }
   .pp .pp-stat-toolbar:has(.pp-span-picker) { display:flex; flex-wrap:wrap; }
   .pp .pp-stat-toolbar:has(.pp-span-picker) .pp-stat-period { flex:1; min-width:180px; }
@@ -92,9 +87,6 @@
   .pp .pp-stat-detail > header .pp-stat-tabs { flex-wrap:wrap; }
 }
 @container (max-width: 620px) {
-  .pp .pp-stat-toolbar .pp-stat-period[data-project=true] { min-width:0; }
-  .pp .pp-stat .pp-stat-period[data-project=true] label > span:first-child { display:none; }
-  .pp .pp-stat-period[data-project=true] select { font-size:14px; }
   .pp .pp-participation-bars:has(> :nth-child(7)) {
     grid-auto-flow:row; grid-template-columns:repeat(6,minmax(0,1fr)); gap:3px 0;
   }
@@ -138,15 +130,6 @@
   .pp .pp-stat-detail > header .pp-stat-tabs button { padding-inline:0; }
   .pp .pp-stat .pp-stat-toolbar:has(.pp-span-picker) .pp-stat-reset { padding-inline:0; justify-content:center; }
   .pp .pp-trend-chart { height:166px; }
-}
-@container (max-width: 340px) {
-  .pp .pp-stat .pp-stat-toolbar:has(.pp-stat-period[data-project=true]) {
-    display:grid; grid-template-columns:minmax(0,1fr) auto;
-  }
-  .pp .pp-stat-toolbar .pp-stat-period[data-project=true] { grid-area:1 / 1 / 2 / -1; }
-  .pp .pp-stat-toolbar:has(.pp-stat-period[data-project=true]) .pp-stat-bureau-picker { grid-area:2 / 1; }
-  .pp .pp-stat-toolbar:has(.pp-stat-period[data-project=true]) .pp-stat-filter-button { grid-area:2 / 2; }
-  .pp .pp-stat-toolbar:has(.pp-stat-period[data-project=true]) .pp-stat-reset { grid-area:3 / 1 / 4 / -1; }
 }
 @media print {
   .pp .pp-participation, .pp .pp-participation-bars { break-inside:avoid; print-color-adjust:exact; }

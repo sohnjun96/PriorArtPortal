@@ -19,10 +19,17 @@ for (const file of ['common','store','quota','notice-checks','notice-stats','ana
   modules['./' + file] = exports;
 }
 const { trendRange } = modules['./trend-analysis'];
-const { projectMonths, projectPeriod } = modules['./analysis-period'];
-assert.equal(projectMonths.length,12);
-assert.equal(projectMonths[0],'2027-02');
-assert.deepEqual(projectPeriod,{month:'2028-01',span:'12'});
+const { monthOptions, periodLabel } = modules['./analysis-period'];
+const january = currentOperationMonth(new Date('2027-01-31T14:59:59.999Z'));
+const february = currentOperationMonth(new Date('2027-01-31T15:00:00Z'));
+assert.deepEqual(monthOptions(january,'',[]), ['2027-01']);
+assert.deepEqual(monthOptions(january,'2027-01',['2028-01','2026-11','2027-02','2026-12','2027-01']),
+  ['2027-01','2026-12','2026-11']);
+assert.deepEqual(monthOptions(february,'2027-01',[]), ['2027-02','2027-01']);
+assert.deepEqual(monthOptions(february,'2027-04',['2027-03']), ['2027-02']);
+assert.equal(periodLabel('',1),'전체 기간');
+assert.equal(periodLabel(january,1),'2027-01');
+assert.equal(trendRange('2028-01',12,null).label,'2027-02 ~ 2028-01');
 assert.equal(trendRange('2027-02',1,null).baseline,'');
 assert.equal(trendRange('2027-03',1,null).baseline,'2027-02');
 assert.equal(trendRange('2027-04',3,null).baseline,'');
@@ -199,7 +206,7 @@ assert.ok(sheets.every(t=>t.rows.every(r=>r.length===t.columns.length)));
 assert.equal(new Set(sheets.map(s=>s.name)).size,sheets.length);
 assert.doesNotMatch(JSON.stringify(sheets),/고정|비중|보정|기여도|전년 동기/);
 const {participationReport,distributionTable}=modules['./participation-report'];
-const stats={month:projectPeriod.month,asOf:'2027-04-30T15:00:00Z',requests:16,participants:3,participation:[
+const stats={month:'2028-01',asOf:'2027-04-30T15:00:00Z',requests:16,participants:3,participation:[
   {month:'2027-02',participants:2,newcomers:2,requests:6,distribution:{1:1,5:1}},
   {month:'2027-04',participants:2,newcomers:1,requests:10,distribution:{5:2}},
 ]};

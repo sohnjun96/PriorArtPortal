@@ -149,13 +149,13 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
 }) {
   const { bureau, bureaus, busy, revision, refresh, run } = usePortal();
   const admin = actor.role === 'admin';
-  const defaults = (analysis = false) => initialFilters(admin && bureaus.length > 1, analysis);
+  const defaults = () => initialFilters(admin && bureaus.length > 1);
   const [overview, setOverview] = useState<{ filters: Filters; chart: ChartView }>(() => ({
     filters: defaults(), chart: { section: 'delivery', graph: false },
   }));
   const [divisions, setDivisions] = useState(overview);
   const [models, setModels] = useState(overview);
-  const [analysis, setAnalysis] = useState(() => ({ ...overview, filters: defaults(true) }));
+  const [analysis, setAnalysis] = useState(overview);
   const { filters, chart } = detailed ? analysis : drill?.division ? models : drill ? divisions : overview;
   const setDisplay = detailed ? setAnalysis : drill?.division ? setModels : drill ? setDivisions : setOverview;
   const setFilters = (filters: Filters) => setDisplay(current => ({ ...current, filters }));
@@ -253,7 +253,7 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
       setActive(detail.from);
       setDrilled(undefined);
     }
-    setFilters(defaults(detailed));
+    setFilters(defaults());
   }
 
   const only = drill?.division ? 'model' : drill && 'division';

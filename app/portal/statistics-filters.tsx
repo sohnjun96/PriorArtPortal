@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import AppIcon from '@/app/components/app-icon';
 import { currentOperationMonth } from '@/app/lib/evaluation';
-import { inProject, isProjectPeriod, project, projectEnd, projectMonths, projectPeriod } from '@/app/lib/portal/analysis-period';
+import { inFirstYear, monthOptions } from '@/app/lib/portal/analysis-period';
 import { RecordDialog } from './admin-dialog';
 import { BureauPicker, modelText, problem, useData, usePortal } from './common';
 
@@ -15,8 +15,8 @@ type Field = keyof Details;
 const labels: Record<Field, string> = {
   division: '심사과', examiner: '심사관 ID', model: 'AI 모델', subclass: 'CPC 서브클래스', cpc: 'CPC', modelVersion: '모델 버전', promptVersion: '프롬프트 버전',
 };
-export const initialFilters = (allBureaus: boolean, detailed = false) => ({
-  all: allBureaus ? '1' : '', ...(detailed ? projectPeriod : { month: currentOperationMonth(), span: '' }), ...empty,
+export const initialFilters = (allBureaus: boolean) => ({
+  all: allBureaus ? '1' : '', month: currentOperationMonth(), span: '', ...empty,
 });
 export type Filters = ReturnType<typeof initialFilters>;
 type Drill = { drillBureau?: string; cpc4?: string; primary?: string };
@@ -152,21 +152,18 @@ export function StatisticsFilters({ admin, detailed, filters, drillBureau, pinne
   const choices = statsQuery({ ...range, division: pinnedDivision });
   const options = useData<FilterOptions>(bureau, '/stats/monthly?detail=filters' + (choices && '&' + choices), revision);
   const lists = options.data;
-  const annual = detailed && isProjectPeriod(month, Number(span));
-  const months = [...new Set([currentOperationMonth(), month, ...(detailed ? projectMonths : []),
-    ...((lists ?? options.previous)?.months ?? [])].filter(Boolean))].sort().reverse();
+  const defaults = initialFilters(admin && bureaus.length > 1);
+  const months = monthOptions(defaults.month, month, (lists ?? options.previous)?.months ?? []);
   const index = months.indexOf(month);
   const earlier = index >= 0 ? months[index + 1] : undefined;
   const later = index > 0 ? months[index - 1] : undefined;
   const showBureau = (admin || bureaus.length > 1) && !drillBureau && !pinnedDivision;
   const active = (Object.keys(labels) as Field[]).filter(name => details[name] && !(name === 'division' && pinnedDivision));
-  const defaults = initialFilters(admin && bureaus.length > 1, detailed);
   const changed = resetGroup || span !== defaults.span || month !== defaults.month || (showBureau && all !== defaults.all) || active.length > 0;
-  const allowed = (month: string, size: number) => !projectMonths.includes(month) || inProject(month, size);
+  const allowed = (month: string, size: number) => !inFirstYear(month) || inFirstYear(month, size);
   const changeMonth = (month: string) => {
-    const period = month === 'project' ? projectPeriod
-      : { month, span: !annual && month && allowed(month, Number(span || 1)) ? span : '' };
-    setFilters({ all, ...period, ...(detailed ? details : empty) });
+    const nextSpan = month && allowed(month, Number(span || 1)) ? span : '';
+    setFilters({ all, month, span: nextSpan, ...(detailed ? details : empty) });
   };
   const resetButton = changed && <button type="button" className="pp-stat-reset" disabled={busy}
     onClick={() => { trigger.current?.focus(); reset(); }}>
@@ -175,25 +172,24 @@ export function StatisticsFilters({ admin, detailed, filters, drillBureau, pinne
 
   return <div className="pp-stat-filters" role="group" aria-label="통계 조회 조건">
     <div className="pp-stat-toolbar">
-      <div className="pp-stat-period" data-project={annual}>
-        <label><span>{annual ? '조회 기간' : span ? '종료월' : '의뢰월'}</span>
+      <div className="pp-stat-period">
+        <label><span>{span ? '종료월' : '의뢰월'}</span>
           <span className="pp-stat-picker">
-            <select name="month" aria-label="의뢰월" value={annual ? 'project' : month} disabled={busy} onChange={e => changeMonth(e.target.value)}>
-              {detailed && <option value="project">사업 기간 ({project.start.replace('-','.')} ~ {projectEnd.replace('-','.')})</option>}
+            <select name="month" aria-label="의뢰월" value={month} disabled={busy} onChange={e => changeMonth(e.target.value)}>
               <option value="">전체 기간</option>
               {months.map(value => <option key={value} value={value}>{monthText(value)}</option>)}
             </select>
             <AppIcon name="arrow-down2" size={17} />
           </span>
         </label>
-        {!annual && months.length > 1 && <>
+        {months.length > 1 && <>
           <button type="button" aria-label="이전 의뢰월" title={earlier && monthText(earlier)} disabled={busy || !earlier}
             onClick={() => earlier && changeMonth(earlier)}><AppIcon name="arrow-left2" /></button>
           <button type="button" aria-label="다음 의뢰월" title={later && monthText(later)} disabled={busy || !later}
             onClick={() => later && changeMonth(later)}><AppIcon name="arrow-right2" /></button>
         </>}
       </div>
-      {detailed && month && !annual && <span className="pp-stat-picker pp-span-picker">
+      {detailed && month && <span className="pp-stat-picker pp-span-picker">
         <select aria-label="조회 기간" value={span} disabled={busy} onChange={e => setFilters({ ...filters, span: e.target.value })}>
           {[1,3,6,12].map(size => <option key={size} value={size === 1 ? '' : size} disabled={!allowed(month,size)}>{size}개월</option>)}
         </select><AppIcon name="arrow-down2" size={17} />

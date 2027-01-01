@@ -4,21 +4,19 @@ export function shiftMonth(month: string, offset: number) {
   return date.toISOString().slice(0, 7);
 }
 
-export const project = { start: '2027-02', months: 12 } as const;
-export const projectMonths = Array.from({ length: project.months }, (_, i) => shiftMonth(project.start, i));
-export const projectEnd = projectMonths[project.months - 1];
-export const projectPeriod = { month: projectEnd, span: String(project.months) };
+export const launchMonth = '2027-02';
+const firstYearEnd = shiftMonth(launchMonth, 11);
 
-export function inProject(month: string, span: number) {
-  return span > 0 && projectMonths.indexOf(month) >= span - 1;
+export function inFirstYear(month: string, span = 1) {
+  return month >= launchMonth && month <= firstYearEnd && shiftMonth(month, 1 - span) >= launchMonth;
 }
 
-export function isProjectPeriod(month: string, span: number) {
-  return month === projectEnd && span === project.months;
+export function monthOptions(current: string, selected: string, available: string[]) {
+  const months = [current, selected, ...available].filter(month => month && month <= current);
+  return [...new Set(months)].sort().reverse();
 }
 
 export function periodLabel(month: string, span: number) {
   if (!month) return '전체 기간';
-  const label = span > 1 ? shiftMonth(month, 1 - span) + ' ~ ' + month : month;
-  return isProjectPeriod(month, span) ? '사업 기간 ' + label : label;
+  return span > 1 ? shiftMonth(month, 1 - span) + ' ~ ' + month : month;
 }
