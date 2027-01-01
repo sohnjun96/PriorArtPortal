@@ -285,6 +285,44 @@
   color: var(--pp-blue); background: white; font-weight: 700; box-shadow: 0 1px 4px #152f6221;
 }
 .pp .pp-stat-switch button:focus-visible { z-index: 1; outline-offset: 0; }
+.pp .pp-chart-total b { color: #00766e; }
+.pp .pp-delivery-kpis {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-block: 15px; margin: 0;
+}
+.pp .pp-delivery-kpis > div { padding-inline: var(--stat-pad); }
+.pp .pp-delivery-kpis > div + div { border-left: 1px solid var(--stat-line); }
+.pp .pp-delivery-kpis dt { font-size: 15px; font-weight: 600; }
+.pp .pp-delivery-kpis dd { margin: 0; line-height: 1.45; }
+.pp .pp-delivery-kpis dd:first-of-type {
+  font-size: 25px; letter-spacing: -.035em; font-weight: 700; color: var(--stat-ink);
+}
+.pp .pp-delivery-kpis > div:first-child dd:first-of-type { color: var(--stat-blue); }
+.pp .pp-delivery-kpis dd:last-of-type, .pp .pp-delivery-basis {
+  font-size: 13px; color: var(--stat-text); word-break: keep-all;
+}
+.pp .pp-delivery-panel header .pp-small { gap: 6px; min-height: 36px; font-size: 14px; }
+.pp .pp-delivery-panel header .pp-small[aria-expanded=true] { color: var(--stat-blue); background: var(--pp-light); }
+.pp .pp-delivery-panel header .pp-small[aria-expanded=true] svg { transform: rotate(180deg); }
+.pp .pp-delivery-panel .pp-delivery-basis { padding: 10px var(--stat-pad); line-height: 1.55; }
+.pp .pp-delivery-panel .pp-stat-grid table tr > :is(td,th):not(:first-child) { padding-inline: 9px; }
+.pp .pp-delivery-panel .pp-stat-grid table tr > :is(td,th):last-child { padding-right: var(--stat-pad); }
+@container (max-width: 800px) {
+  .pp .pp-delivery-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); row-gap: 14px; }
+  .pp .pp-delivery-kpis > div:nth-child(3) { border: 0; }
+}
+@container (max-width: 520px) {
+  .pp .pp-delivery-kpis dt { font-size: 14px; }
+  .pp .pp-delivery-kpis dd:first-of-type { font-size: 21px; }
+  .pp .pp-delivery-kpis dd:last-of-type { font-size: 12px; }
+  .pp .pp-chart-controls .pp-stat-switch button { padding-inline: 4px; }
+  .pp .pp-chart-controls .pp-chart-total { font-size: 13px; white-space: normal; padding-block: 6px; }
+}
+@media print {
+  .pp .pp-delivery-panel header button { display: none; }
+  .pp .pp-delivery-kpis { break-inside: avoid; }
+  .pp .pp-delivery-panel .pp-stat-grid table tr > :is(td,th):not(:first-child) { padding-inline: 3px; }
+}
+
 /* Keep the active breakdown visible above the tables. */
 .pp .pp-stat-detail > header { padding: 0 var(--stat-pad); border-bottom: 1px solid var(--stat-line); }
 .pp .pp-stat-tabs { display: flex; gap: clamp(12px,2cqw,32px); align-items: stretch; min-width: 0; }

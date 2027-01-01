@@ -27,7 +27,7 @@ export function Overview({ stats }: { stats?: Stats }) {
 }
 
 const DistributionChart = lazy(() => import('./distribution-chart'));
-export const chartSections: Record<PerformanceSection, string> = { evaluation: '품질평가', usage: '통지서 활용률' };
+export const chartSections = { evaluation: '품질평가', usage: '통지서 활용률', delivery: '납품 현황' };
 
 function PerformanceGrid({ section, group, rows, total, graph, renderRow, nameLabel = breakdownLabels[group] }: {
   section: PerformanceSection; group: Breakdown; rows: PerformanceRow[]; total: PerformanceRow; graph: boolean;
@@ -115,12 +115,13 @@ function Rating({ row, metric, busy, open }: QualitySelection & {
   </td>;
 }
 
-export type ChartView = { section: PerformanceSection; graph: boolean };
+export type ChartView = { section: keyof typeof chartSections; graph: boolean };
 export type ChartControls = {
   view: ChartView; changeView: (next: ChartView) => void; openGroup: (bureau: string, division?: string) => void;
 };
 
-export function Charts({ stats: s, all, controls, busy, filter, only }: {
+export function Charts({ stats: s, all, controls, busy, filter, only, delivery, empty }: {
+  delivery: ReactNode; empty?: ReactNode;
   stats: Stats; all: boolean; controls: ChartControls; busy: boolean; filter: string; only?: 'division' | 'model';
 }) {
   const [selection, setSelection] = useState<UsageSelection | QualitySelection>();
@@ -128,6 +129,7 @@ export function Charts({ stats: s, all, controls, busy, filter, only }: {
   const panels = useMemo(() => breakdowns(s, only).map(group => ({ group, ...performanceRows(s, all, group) })), [s, all, only]);
   const nameLabel = only === 'model' ? 'AI 모델' : only && breakdownLabels[only];
   const total = panels[0].total;
+  const section = view.section;
 
   function action(row: PerformanceRow, reason: NoticeReason, denominator?: number) {
     const n = noticeCount(row.notice, reason);
@@ -214,22 +216,25 @@ export function Charts({ stats: s, all, controls, busy, filter, only }: {
       <div className="pp-chart-group">
         <strong>조회 지표</strong>
         <div className="pp-stat-switch" role="group" aria-label="조회 지표">
-          {(Object.keys(chartSections) as PerformanceSection[]).map(section =>
+          {(Object.keys(chartSections) as ChartView['section'][]).map(section =>
             <button type="button" key={section} aria-pressed={view.section === section} onClick={() => changeView({ ...view, section })}>
               {chartSections[section]}
             </button>)}
         </div>
       </div>
       <span className="pp-chart-total">
-        {view.section === 'evaluation' ? <>평가 문헌 {count(total.ratings)}</> : <>판정 {metric(total, 'classified')}</>}
+        {view.section === 'delivery'
+          ? <>의뢰 {count(s.applications)} · 납품 {count(s.deliveredApplications)} · 납품률 <b>{percent(s.deliveredApplications, s.applications)}</b></>
+          : view.section === 'evaluation' ? <>평가 문헌 {count(total.ratings)}</> : <>판정 {metric(total, 'classified')}</>}
       </span>
-      <button type="button" role="switch" aria-checked={view.graph} className="pp-stat-graph-toggle"
+      {view.section !== 'delivery' && <button type="button" role="switch" aria-checked={view.graph} className="pp-stat-graph-toggle"
         onClick={() => changeView({ ...view, graph: !view.graph })}>
         그래프 보기<span aria-hidden="true" />
-      </button>
+      </button>}
     </div>
-    {panels.map(panel => <PerformanceGrid key={view.section + '-' + panel.group} {...panel} nameLabel={nameLabel}
-      section={view.section} graph={view.graph} renderRow={row} />)}
+    {section === 'delivery' ? delivery : !empty && panels.map(panel => <PerformanceGrid key={section + '-' + panel.group} {...panel} nameLabel={nameLabel}
+      section={section} graph={view.graph} renderRow={row} />)}
+    {empty}
     {selection && ('metric' in selection
       ? <QualityDialog {...selection} filter={filter} close={() => setSelection(undefined)} />
       : <UsageDialog {...selection} filter={filter} close={() => setSelection(undefined)} />)}

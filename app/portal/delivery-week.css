@@ -1,0 +1,61 @@
+.pp .pp-delivery-week > header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  border-bottom: 1px solid var(--stat-line);
+}
+.pp .pp-week-period {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  gap: 5px;
+}
+.pp .pp-week-period button {
+  flex: 0 0 42px;
+  min-height: 42px;
+  padding: 0;
+  color: var(--stat-blue);
+}
+.pp .pp-week-period .pp-stat-picker { width: 212px; }
+.pp .pp-stat .pp-week-period .pp-stat-picker select {
+  min-height: 42px;
+  padding: 6px 25px 6px 8px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pp .pp-delivery-week .pp-dist-legend {
+  justify-self: end;
+  font-size: 14px;
+  color: var(--stat-text);
+  white-space: nowrap;
+}
+.pp .pp-delivery-week .pp-dist-legend strong { font-size: 16px; color: var(--outcome); }
+.pp .pp-week-plot { width: 100%; min-width: 0; height: 280px; }
+
+@container (max-width: 900px) {
+  .pp .pp-delivery-week > header { grid-template-columns: auto auto; justify-content: space-between; }
+  .pp .pp-delivery-week .pp-dist-legend { grid-column: 1 / -1; justify-self: center; }
+  .pp .pp-week-plot { height: 248px; }
+}
+@container (max-width: 530px) {
+  .pp .pp-delivery-week > header { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 6px; padding-block: 10px; }
+  .pp .pp-week-period { width: 100%; }
+  .pp .pp-week-plot { height: 222px; }
+  .pp .pp-delivery-week .pp-dist-legend { gap: 4px 14px; font-size: 13px; }
+}
+@container (max-width: 356px) {
+  .pp .pp-week-period { gap: 3px; }
+  .pp .pp-week-period button { flex-basis: 36px; }
+  .pp .pp-stat .pp-week-period .pp-stat-picker select { font-size: 13px; padding-inline: 4px 20px; }
+  .pp .pp-week-period .pp-stat-picker > .app-icon { right: 4px; }
+}
+@media print {
+  .pp .pp-delivery-week { break-inside: avoid; print-color-adjust: exact; }
+  .pp .pp-delivery-week > header { display: flex; padding-inline: 0; }
+  .pp .pp-week-period :is(button, .pp-stat-picker) { display: none; }
+  .pp .pp-delivery-week .pp-dist-legend, .pp .pp-delivery-week .pp-dist-legend strong { font-size: 12px; }
+  .pp .pp-week-plot { height: auto; }
+  .pp .pp-week-plot > div, .pp .pp-week-plot svg { width: 100% !important; height: auto !important; }
+}

@@ -1,3 +1,4 @@
+import type { DeliveryDay, DeliveryMetrics } from '@/app/lib/portal/delivery-stats';
 import { compareValues, sortFeatures } from './table-sorting';
 import { modelText } from './common';
 import type { NoticeCounts, NoticeReason } from '@/app/lib/portal/notice-stats';
@@ -18,7 +19,8 @@ export const scoreBands = [
 export type ScoreBand = typeof scoreBands[number];
 type Scores = Record<ScoreBand['key'], number> & { points: number; ratings: number };
 export type Stats = Progress & {
-  asOf: string;
+  asOf: string; month: string | null;
+  delivery: DeliveryMetrics & { daily: DeliveryDay[] };
   noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; targets:number; familyTargets:number; waiting:number; retryable:number; awaiting:number };
   divisions?: Division[];
   divisionPerformance?: (Performance & Pick<Division, 'bureau' | 'division'>)[];
@@ -26,7 +28,7 @@ export type Stats = Progress & {
   bureauPerformance?: (Performance & { bureau: string })[];
   accounts?: (Division & { examiner: string })[];
   versions: (Count & { model: string; modelVersion: string; methodVersion: string; requests: number; utilized: number })[];
-  models: (ApplicationCounts & Count & Scores & { model: string; jobs: number; documents: number; delivered: number; evaluated: number; utilized: number; avgHours: number | null })[];
+  models: (ApplicationCounts & Count & Scores & { delivery: DeliveryMetrics; model: string; jobs: number; documents: number; delivered: number; evaluated: number; utilized: number; avgHours: number | null })[];
   ranks: (Count & { rank: number })[];
   paired: (Count & { model: string; peer: string; matched: number; eligible: number; utilized: number })[];
 };
@@ -34,6 +36,8 @@ export type Row = (string | number)[];
 export type ModelGroup = { kind: 'division'; bureau: string; division: string } | { kind: 'cpc'; cpc4: string };
 export type Table = {
   name: string; columns: string[]; rows: Row[]; total?: Row; modelGroups?: Map<Row, ModelGroup>;
+  drillRows?: Map<Row, { bureau: string; division?: string }>;
+  sortValues?: Map<Row, (number | undefined)[]>;
   usage?: { reasons: readonly NoticeReason[]; subjects: Map<Row, UsageRow> };
 };
 
@@ -120,7 +124,7 @@ export function scoreTotals(models: Stats['models']) {
   }), { higher: 0, equal: 0, lower: 0, points: 0, ratings: 0, cited: 0, confirmed: 0 });
 }
 
-type Performance = ApplicationCounts & Count & Scores & { notice?: NoticeCounts };
+type Performance = ApplicationCounts & Count & Scores & { delivery: DeliveryMetrics; notice?: NoticeCounts };
 export type PerformanceRow = Performance & { name: string; model?: string; bureau?: string; modelGroup?: ModelGroup };
 export type UsageRow = Pick<PerformanceRow, 'name' | 'notice' | 'model' | 'bureau' | 'modelGroup'>;
 export const bureauLabel = (bureau: string) => bureau.endsWith('납품 데모') ? '데모' : bureau;
@@ -161,7 +165,7 @@ export function breakdowns(s: Stats, only?: 'division' | 'model'): Breakdown[] {
 export function performanceRows(s: Stats, all: boolean, group: Breakdown) {
   const scores = scoreTotals(s.models);
   const total: PerformanceRow = {
-    name: '전체', applications: s.applications, deliveredApplications: s.deliveredApplications, evaluatedApplications: s.evaluatedApplications,
+    name: '전체', delivery: s.delivery, applications: s.applications, deliveredApplications: s.deliveredApplications, evaluatedApplications: s.evaluatedApplications,
     ...scores, avgScore: scores.ratings ? scores.points / scores.ratings : null, notice: s.noticeStats.total,
   };
   let rows: PerformanceRow[];
@@ -214,16 +218,59 @@ function groupedTable(label: string, title: string, columns: string[], entries: 
   return { name: label + '별 ' + title, columns: [label, ...columns], rows, total, modelGroups, usage };
 }
 
+export function durationText(hours: number | null) {
+  if (hours == null) return '—';
+  if (hours < 1/60) return '1분 미만';
+  if (hours < 1) return Math.round(hours * 60) + '분';
+  if (hours < 24) return Number(hours.toFixed(1)) + '시간';
+  return Number((hours / 24).toFixed(1)) + '일';
+}
+
+export function perExaminer(row: ApplicationCounts & { delivery: DeliveryMetrics }) {
+  return row.delivery?.participants ? (row.applications / row.delivery.participants).toFixed(1) + '건' : '—';
+}
+
+export function deliveryTable(s: Stats, all: boolean, group: Breakdown, mode: 'overview' | 'detail' | 'export', nameLabel?: string): Table {
+  const { rows, total } = performanceRows(s, all, group);
+  const label = nameLabel ?? (group === 'model' && mode !== 'overview' ? 'AI 모델' : breakdownLabels[group]);
+  const detail = mode !== 'overview';
+  const headings = ['조사 의뢰', '납품 완료', '납품 대기', '납품률', '예상 기간', '평균 기간', '1인당 의뢰'];
+  if (detail) headings.push('평가 완료', '평가율');
+  if (mode === 'export') headings.push('참여 심사관', '기간 집계 건수');
+  function cells(row: PerformanceRow): Row {
+    const { applications: requests, deliveredApplications: delivered, evaluatedApplications: evaluated, delivery } = row;
+    const result = [requests, delivered, requests - delivered, percent(delivered, requests),
+      durationText(delivery?.expectedHours), durationText(delivery?.averageHours), perExaminer(row)];
+    if (detail) result.push(evaluated, percent(evaluated, delivered));
+    if (mode === 'export') result.push(delivery.participants, delivery.timed);
+    return result;
+  }
+  const table = groupedTable(label, '납품 현황', headings, rows.map(row => ({ row, cells: cells(row) })),
+    [total.name, ...cells(total)]);
+  // Retain the underlying durations through unit changes, rounding and sorting.
+  table.sortValues = new Map();
+  table.drillRows = new Map();
+  table.rows.forEach((cells, index) => {
+    const r = rows[index];
+    const d = r.delivery;
+    table.sortValues!.set(cells, [undefined, r.applications, r.deliveredApplications,
+      r.applications - r.deliveredApplications, r.deliveredApplications / r.applications,
+      d?.expectedHours ?? undefined, d?.averageHours ?? undefined,
+      d?.participants ? r.applications / d.participants : undefined]);
+    if (mode === 'overview' && r.bureau && (group === 'bureau' || r.modelGroup?.kind === 'division')) {
+      table.drillRows!.set(cells, { bureau: r.bureau, division: r.modelGroup?.kind === 'division' ? r.modelGroup.division : undefined });
+    }
+  });
+  return table;
+}
+
 export function detailTables(s: Stats, all: boolean, group: 'model' | 'division') {
   const { rows, total } = performanceRows(s, all, group);
   const label = group === 'model' ? 'AI 모델' : breakdownLabels[group];
   const table = (title: string, columns: string[], cells: (row: PerformanceRow) => Row, reasons?: readonly NoticeReason[]) =>
     groupedTable(label, title, columns, rows.map(row => ({ row, cells: cells(row) })), [total.name, ...cells(total)],
       reasons && { reasons, total });
-  const evaluation = table('의뢰 현황',
-    ['조사 의뢰', '납품 완료', '납품률', '평가 완료', '평가율'],
-    r => [r.applications, r.deliveredApplications, percent(r.deliveredApplications, r.applications),
-      r.evaluatedApplications, percent(r.evaluatedApplications, r.deliveredApplications)]);
+  const evaluation = deliveryTable(s, all, group, 'detail');
   const distribution = table('문헌 점수 분포',
     ['평가 문헌', '인용률', '인용 / 확정 문헌', ...bandColumns, '품질점수 평균'],
     r => [r.ratings, percent(r.cited, r.confirmed), ratio(r.cited, r.confirmed),
@@ -326,12 +373,14 @@ export function performanceGridOptions(rows: PerformanceRow[], group: Breakdown,
   };
 }
 
-export function gridOptions({ rows, columns }: Pick<Table, 'rows' | 'columns'>) {
+export function gridOptions({ rows, columns, sortValues }: Pick<Table, 'rows' | 'columns' | 'sortValues'>) {
   return {
     features: sortFeatures, data: rows, enableSortingRemoval: false, enableMultiSort: false,
     columns: columns.map((header, index) => ({
       id: String(index), header,
       accessorFn: (row: Row) => {
+        const numeric = sortValues?.get(row)?.[index];
+        if (numeric != null) return numeric;
         const value = row[index];
         if (value === '—') return undefined;
         // Sort the percentage independently of the parenthesized sample size.
@@ -428,7 +477,12 @@ export function exportTables(s: Stats, all: boolean): Table[] {
   if (s.bureauPerformance) groups.push('bureau');
   if (s.divisionPerformance) groups.push('division');
   if (s.cpcPerformance) groups.push('cpc');
-  return [...groups.map(group => performanceTable(s, all, group)), ...Object.values(reportTables(s, all))];
+  const days: Table = {
+    name: '일별 의뢰·납품', columns: ['날짜 (한국 시간)', '조사 의뢰', '납품 완료'],
+    rows: s.delivery.daily.map(day => [day.date, day.requested, day.delivered]),
+  };
+  return [...groups.map(group => performanceTable(s, all, group)),
+    ...groups.map(group => deliveryTable(s, all, group, 'export')), days, ...Object.values(reportTables(s, all))];
 }
 
 export const tableRows = (table: Table) => [table.columns, ...table.rows, ...(table.total ? [table.total] : [])];

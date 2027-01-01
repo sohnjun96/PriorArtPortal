@@ -133,8 +133,8 @@ function sortRows(rows, { index, direction }) {
   assert.deepEqual(table.total.slice(9,12), ['5 (55.6%)','1 (11.1%)','3 (33.3%)']);
   assert.deepEqual(table.rows[0].slice(17,20), ['—','—','—']);
   const {evaluation, distribution, usage} = report.detailTables({models,noticeStats:{models:[]}},false,'model');
-  assert.equal(evaluation.name, 'AI 모델별 의뢰 현황');
-  assert.deepEqual(evaluation.columns, ['AI 모델','조사 의뢰','납품 완료','납품률','평가 완료','평가율']);
+  assert.equal(evaluation.name, 'AI 모델별 납품 현황');
+  assert.deepEqual(evaluation.columns, ['AI 모델','조사 의뢰','납품 완료','납품 대기','납품률','예상 기간','평균 기간','1인당 의뢰','평가 완료','평가율']);
   assert.deepEqual(distribution.columns.slice(1,4), ['평가 문헌','인용률','인용 / 확정 문헌']);
   assert.deepEqual(distribution.rows[0], ['A',0,'—','—','—','—','—','—']);
   assert.deepEqual(distribution.rows[1], ['B',4,'0.0%','0 / 2','0.0% (0건)','25.0% (1건)','75.0% (3건)','2.00점']);
@@ -198,7 +198,7 @@ function checkReport(stats) {
   assert.equal(full.distribution.total[1], '10 (47.6%)');
   assert.deepEqual(full.accounts.total.slice(2),[10,10,3,7,'70.0%',10,10,7]);
   const exported = report.exportTables(stats, false);
-  for (const name of ['AI 종류별 성과','심사과별 성과','CPC 서브클래스별 성과','심사국별 성과']) {
+  for (const name of ['일별 의뢰·납품','AI 모델별 납품 현황','심사과별 납품 현황','CPC 서브클래스별 납품 현황','심사국별 납품 현황','AI 종류별 성과','심사과별 성과','CPC 서브클래스별 성과','심사국별 성과']) {
     assert.ok(exported.some(table => table.name===name));
   }
   assert.ok(exported.every(table => !table.columns.includes('출원번호')));
@@ -742,6 +742,102 @@ async function checkRequestOrder(admin, chronological, searching) {
   assert.deepEqual([...first.items, ...rest.items], overview.items);
   assert.deepEqual(ids((await admin(path + '&status=evaluated')).items), ids(completed));
   console.log('Passed personal request status priority, newest-first ties, numbered pages and cursors.');
+}
+
+async function checkDeliveryMetrics(admin, db) {
+  const stats = query => admin('/stats/monthly?month=2024-' + query);
+  const metrics = (participants, timed, averageHours, expectedHours) => ({participants, timed, averageHours, expectedHours});
+  const lighting = '조명심사과', optics = '광학심사과';
+  const both = ['H05B 47/10', 'H05B 47/115', 'G06F 1/00'];
+  // Fixed KST cohorts in this disposable sample D1. Each model supplies hours
+  // after request for version 1, then any revisions. Null means still waiting.
+  function request(id, owner, number, kst, models, {division=lighting, cpc=[both[0]], createdBasis, cancelled=false}={}) {
+    const requestId = 'delivery-metric-' + id;
+    const at = hours => new Date(Date.parse('2024-' + kst + '+09:00') + hours * 3600000).toISOString();
+    const rows = [db.prepare(`INSERT INTO portal_requests
+      (id,owner,bureau,division,number,title,cpc,claim_id,claims,reference_date,notes,targets,policy,created,cancelled)
+      VALUES (?,?,'샘플',?,?,'납품 시간 검증',?,?,'{}','2023-12-01','','[]',?,?,?)`)
+      .bind(requestId,owner,division,number,JSON.stringify(cpc),requestId,
+        JSON.stringify({models:Object.keys(models),createdBasis}),at(0),cancelled ? at(1) : null)];
+    for (const [model, hours] of Object.entries(models)) {
+      const job = requestId + '-' + model;
+      const versions = hours === null ? [] : [hours].flat();
+      const current = versions.length ? job + '-v' + versions.length : null;
+      rows.push(db.prepare(`INSERT INTO portal_jobs(id,request_id,model,state,result_id,version)
+        VALUES (?,?,?,?,?,?)`).bind(job,requestId,model,current ? 'delivered' : cancelled ? 'cancelled' : 'queued',current,versions.length));
+      versions.forEach((delay,i) => rows.push(db.prepare(`INSERT INTO portal_results
+        (id,job_id,version,author,delivered,searched,model_version,method_version,overall_md,shortfall)
+        VALUES (?,?,?,'sample',?,?,'v1','v1','','')`).bind(job+'-v'+(i+1),job,i+1,at(delay),at(delay))));
+    }
+    return rows;
+  }
+  await db.batch([
+    ...request('first','a','10-2024-8100001','02-01T00:00',{chatgpt:1,claude:2},{cpc:both}),
+    ...request('again','b','1020248100001','02-02T00:00',{chatgpt:[5,240],claude:6},{cpc:both}),
+    ...request('boundary','a','10-2024-8100002','02-29T23:00',{chatgpt:0.25,claude:2}),
+    ...request('partial','a','10-2024-8100003','02-29T23:00',{chatgpt:0.5,claude:null}),
+    ...request('single','c','10-2024-8100004','02-02T16:00',{chatgpt:4},{division:optics,cpc:[both[2]]}),
+    ...request('zero','c','10-2024-8100005','02-05T10:00',{chatgpt:0},{division:optics,cpc:[]}),
+    ...request('cancel','d','10-2024-8100006','02-03T00:00',{chatgpt:null},{cancelled:true}),
+  ]);
+  const february = await stats('02');
+  // Four complete applications took 30, 2, 4 and 0 hours. The February 12
+  // redelivery changes neither completion nor duration for the first number.
+  const total = metrics(3,4,9,3);
+  assert.deepEqual([february.requests,february.applications,february.deliveredApplications],[6,5,4]);
+  assert.deepEqual(february.delivery, {...total,daily:[
+    {date:'2024-02-01',requested:1,delivered:0},
+    {date:'2024-02-02',requested:1,delivered:2},
+    {date:'2024-02-05',requested:1,delivered:1},
+    {date:'2024-02-29',requested:2,delivered:0},
+    {date:'2024-03-01',requested:0,delivered:1},
+  ]});
+  assert.deepEqual((await stats('03')).delivery,{...metrics(0,0,null,null),daily:[]});
+  const table = report.deliveryTable(february, false, 'division', 'detail');
+  assert.deepEqual(table.total.slice(0,8), ['전체',5,4,1,'80.0%','3시간','9시간','1.7건']);
+  const sorted = sortedGrid(report.gridOptions(table), '5', false).map(row => row.original[0]);
+  assert.deepEqual(sorted, [optics,lighting]);
+  assert.equal(report.durationText(null),'—');
+  assert.equal(report.durationText(0),'1분 미만');
+  assert.equal(report.durationText(48),'2일');
+  const by = (rows,key) => Object.fromEntries(rows.map(row => [row[key],row.delivery]));
+  const shared = metrics(2,2,16,16);
+  assert.deepEqual(by(february.bureauPerformance,'bureau'),{'샘플':total});
+  assert.deepEqual(by(february.models,'model'),{chatgpt:total,claude:shared});
+  assert.deepEqual(by(february.divisionPerformance,'division'),{[lighting]:shared,[optics]:metrics(1,2,2,2)});
+  assert.deepEqual(by(february.cpcPerformance,'cpc4'),{H05B:shared,G06F:metrics(3,2,17,17),'미분류':metrics(1,1,0,0)});
+  const filtered = await stats('02&cpc4=H05B&model=chatgpt');
+  assert.deepEqual([filtered.applications,filtered.deliveredApplications],[3,2]);
+  assert.deepEqual(filtered.delivery,{...shared,daily:[
+    {date:'2024-02-01',requested:1,delivered:0},
+    {date:'2024-02-02',requested:0,delivered:1},
+    {date:'2024-02-29',requested:2,delivered:0},
+    {date:'2024-03-01',requested:0,delivered:1},
+  ]});
+
+  // A single unknown request instant or negative job duration excludes the
+  // entire application from timing, even if another model delivered later.
+  await db.batch([
+    ...request('known','a','10-2024-8200001','04-01T01:00',{chatgpt:1}),
+    ...request('unknown','b','10-2024-8200001','04-02T01:00',{chatgpt:3},{createdBasis:'selectionDeadline'}),
+    ...request('negative','a','10-2024-8200002','04-03T02:00',{chatgpt:4,claude:-1}),
+  ]);
+  const invalid = await stats('04&model=chatgpt');
+  assert.deepEqual([invalid.applications,invalid.deliveredApplications],[2,2]);
+  assert.deepEqual(invalid.models[0].delivery,metrics(2,0,null,null));
+  assert.deepEqual([invalid.delivery.timed,invalid.delivery.averageHours,invalid.delivery.expectedHours],[0,null,null]);
+
+  // Durations 1..31 average 16. The earliest request finishes last, so the
+  // latest 30 completions are 2..31, with median (16 + 17) / 2.
+  await db.batch(Array.from({length:31},(_,i) => request('series'+i,'a','10-2024-'+(8300000+i),
+    i===30 ? '06-01T00:00' : '06-01T00:30',{chatgpt:i+1})).flat());
+  const series = await stats('06');
+  assert.deepEqual(series.models[0].delivery,metrics(1,31,16,16.5));
+  assert.deepEqual(series.delivery,{...metrics(1,31,16,16.5),daily:[
+    {date:'2024-06-01',requested:31,delivered:23},
+    {date:'2024-06-02',requested:0,delivered:8},
+  ]});
+  console.log('Passed application-level delivery counts, KST dates, revisions, group timing and latest 30 completions.');
 }
 
 async function checkMonthlyQuotas(admin, db) {
@@ -1562,7 +1658,9 @@ try {
   assert.deepEqual(updated.ratings, ratings);
   assert.deepEqual(await admin('/requests'), before);
   assert.equal((await admin('/jobs')).items.length, 0);
-  assert.equal((await admin('/stats/monthly?all=1')).requests, 0);
+  const official = await admin('/stats/monthly?all=1');
+  assert.equal(official.requests, 0);
+  assert.deepEqual(official.delivery,{participants:0,timed:0,averageHours:null,expectedHours:null,daily:[]});
   assert.equal((await admin('/stats/monthly?detail=filters')).examiners.length, 0);
   console.log('Passed administrator-only deliveries, independent evaluation and report visibility, isolation and repeat import.');
   // A policy saved before bureau quotas keeps its personal and delivery limits.
@@ -1580,6 +1678,7 @@ try {
   assert.equal(new Set(pages.flatMap(p=>p.items.map(item=>item.requestId))).size,30);
   console.log('Passed utilization filters, evaluation visibility, saved grades and pagination.');
   await checkMonthlyQuotas(admin,db);
+  await checkDeliveryMetrics(admin,db);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM portal_events WHERE detail LIKE '%샘플 검색 지시문%'").first()).n,0);
 } finally {
   await sandbox.dispose();

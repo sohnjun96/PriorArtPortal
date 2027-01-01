@@ -3,6 +3,7 @@ import { PUBLIC_BUREAUS } from '@/app/lib/bureaus';
 import { versionSql, type Ctx } from './store';
 import { noticeTargets } from './notice-checks';
 import { noticeCases, noticeStatsSql } from './notice-stats';
+import { deliveryReport, deliveryStatsSql } from './delivery-stats';
 import { ratingDetails } from './rating-stats';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
@@ -182,7 +183,7 @@ export async function monthlyStats(c:Ctx) {
     FROM tracked j JOIN request_groups g ON g.request_id=j.request_id
     LEFT JOIN portal_ratings t ON j.evaluated=1 AND t.result_id=j.result_id
     GROUP BY g.bureau,g.division,g.cpc4 ORDER BY g.bureau,g.division,g.cpc4`;
-  const [summary,models,ranks,versions,paired,notices,performance,divisions,accounts] = await c.db.batch<Record<string, unknown>>([
+  const [summary,models,ranks,versions,paired,notices,deliveryRows,performance,divisions,accounts] = await c.db.batch<Record<string, unknown>>([
     c.sql(summarySql,...args),
     c.sql(tracked + `, by_model AS (
       SELECT model,${applications},COUNT(*) AS jobs,COUNT(result_id) AS delivered,SUM(evaluated) AS evaluated,
@@ -211,6 +212,7 @@ export async function monthlyStats(c:Ctx) {
     FROM compared p LEFT JOIN portal_ratings t ON p.matched AND t.result_id=p.result_id
     GROUP BY p.model,p.peer ORDER BY min(p.model,p.peer),max(p.model,p.peer),p.model`,...args),
     c.sql(base + groups + noticeStatsSql(!!model,!!groups),...args),
+    c.sql(base + deliveryStatsSql(groups),...args),
     ...(groups ? [c.sql(tracked + groups + performanceSql,...args)] : []),
     ...(c.admin ? [
       c.sql(totals + `SELECT bureau,division,${progress} FROM totals GROUP BY bureau,division ORDER BY bureau,division`,...args),
@@ -240,16 +242,20 @@ export async function monthlyStats(c:Ctx) {
       noticeStats.awaiting=Number(awaiting);
     }
   }
+  const delivery = deliveryReport(deliveryRows.results);
   const divisionPerformance = [];
   const bureauPerformance = [];
   const cpcPerformance = [];
   for (const {bureau,division,cpc4,...counts} of performance?.results ?? []) {
+    counts.delivery = delivery.get(bureau,division,cpc4);
     const notice = groupNotices.get(JSON.stringify([bureau,division,cpc4]));
     if (cpc4 !== null) cpcPerformance.push({ cpc4,...counts,notice });
     else if (division === null) bureauPerformance.push({ bureau,...counts,notice });
     else divisionPerformance.push({ bureau,division,...counts,notice });
   }
-  return {...summary.results[0],month:month||null,asOf,models:models.results,ranks:ranks.results,versions:versions.results,paired:paired.results,
+  return {...summary.results[0],month:month||null,asOf,delivery:delivery.total,
+    models:models.results.map(row => ({...row,delivery:delivery.get(row.model)})),
+    ranks:ranks.results,versions:versions.results,paired:paired.results,
     noticeStats,
     ...(groups ? { divisionPerformance, cpcPerformance } : {}),
     ...(byBureau ? { bureauPerformance } : {}),

@@ -5,7 +5,7 @@ import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook'
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
-import { breakdownLabels, bureauLabel, cpcChartGroups, cpcMetrics, detailTables, exportTables, gridOptions, noticeCount, noticeLabels,
+import { breakdownLabels, breakdowns, bureauLabel, countText, deliveryTable, durationText, perExaminer, cpcChartGroups, cpcMetrics, detailTables, exportTables, gridOptions, noticeCount, noticeLabels,
   percent, rateParts, reportTables, tableRows, type ModelGroup, type Row, type Stats, type Table } from './statistics-report';
 import { OperationControls } from './intake';
 import type { Actor, Go, View } from './types';
@@ -15,8 +15,11 @@ import { UsageDialog, type OpenUsage, type UsageSelection } from './usage-dialog
 import { chartSections, Charts, Overview, StatValue, type ChartView } from './statistics-charts';
 
 type OpenModels = (group: ModelGroup) => void;
+type OpenGroup = (bureau: string, division?: string) => void;
 
-function Grid({ table, openModels, openUsage }: { table: Table; openModels?: OpenModels; openUsage?: OpenUsage }) {
+function Grid({ table, openModels, openUsage, openGroup }: {
+  table: Table; openModels?: OpenModels; openUsage?: OpenUsage; openGroup?: OpenGroup;
+}) {
   const options = useMemo(() => gridOptions(table), [table]);
   const grid = useTable(options);
   const { busy } = usePortal();
@@ -27,11 +30,14 @@ function Grid({ table, openModels, openUsage }: { table: Table; openModels?: Ope
       : ['평가율', '납품률', '인용률', '인용 의뢰 비율', '확정분 인용률', '완료율'].includes(name) ? 'pp-stat-rate' : undefined);
   function renderRow(row: Row, id: string) {
     const group = table.modelGroups?.get(row);
-    const open = group && openModels ? () => openModels(group) : undefined;
+    const drill = table.drillRows?.get(row);
+    const open = drill && openGroup ? () => openGroup(drill.bureau, drill.division)
+      : group && openModels ? () => openModels(group) : undefined;
     const subject = table.usage?.subjects.get(row);
     return <tr key={id} className={open ? 'pp-stat-group' : undefined} data-drill-row={open && !subject}
       onClick={busy || subject ? undefined : open}>
-      <th scope="row">{open ? <button type="button" disabled={busy} aria-label={row[0] + ' AI 모델별 통계 보기'}
+      <th scope="row">{open ? <button type="button" disabled={busy} data-bureau={drill?.bureau} data-division={drill?.division}
+        aria-label={row[0] + (drill && !drill.division ? ' 심사과별 통계 보기' : ' AI 모델별 통계 보기')}
         onClick={subject ? open : undefined}>
         {row[0]}<AppIcon name="arrow-right" size={16} />
       </button> : row[0]}</th>
@@ -79,6 +85,11 @@ async function download(s: Stats, scope: string, all: boolean) {
     ['납품 완료', s.deliveredApplications], ['평가 완료', s.evaluatedApplications],
     ['의뢰 완료율', percent(s.evaluatedApplications, s.applications)], ['납품 후 평가율', percent(s.evaluatedApplications, s.deliveredApplications)],
     ['납품 문헌', s.documents], ['AI 작업', s.jobs], ['조사 중인 작업', s.inProgress], ['실패한 작업', s.failed],
+    ['납품 대기', s.applications - s.deliveredApplications], ['납품률', percent(s.deliveredApplications, s.applications)],
+    ['예상 납품 기간', durationText(s.delivery.expectedHours)], ['평균 납품 기간', durationText(s.delivery.averageHours)],
+    ['기간 집계 건수', s.delivery.timed], ['심사관 1인당 의뢰', perExaminer(s)],
+    ['기간 기준', '최초 의뢰부터 모든 AI의 첫 납품까지 · 예상은 최근 완납 최대 30건의 중앙값'],
+    ['일별 집계', '선택한 의뢰의 최초 의뢰일과 납품 완료일 기준 · 한국 시간 · 실적이 있는 날만 수록'],
     ['CPC 집계 기준', '출원별로 서로 다른 CPC 서브클래스에 한 번씩 포함하고 전체 건수에서 중복 제외'],
     ['활용률 기준', '전부활용·일부활용·미활용으로 판정된 건의 합계'],
   ] }];
@@ -118,14 +129,67 @@ function ModelAnalysis({ stats }: { stats: Stats }) {
   </details>;
 }
 
+const DeliveryWeek = lazy(() => import('./delivery-week'));
+
+function Weekly({ stats }: { stats: Stats }) {
+  return <Suspense fallback={<div className="pp-stat-loading" role="status">주간 그래프 불러오는 중</div>}>
+    <DeliveryWeek daily={stats.delivery.daily} month={stats.month} asOf={stats.asOf} />
+  </Suspense>;
+}
+
+function DeliveryOverview({ stats, all, only, openGroup }: {
+  stats: Stats; all: boolean; only?: 'division' | 'model'; openGroup: OpenGroup;
+}) {
+  const { delivery, applications, deliveredApplications } = stats;
+  const panels = useMemo(() => breakdowns(stats, only).map(group => ({
+    group, table: deliveryTable(stats, all, group, 'overview', only === 'model' ? 'AI 모델' : undefined),
+  })), [stats, all, only]);
+  const durationSample = delivery.timed ? countText(delivery.timed) + ' 기준' : '집계 자료 없음';
+  return <>
+    <dl className="pp-stat-panel pp-delivery-kpis" aria-label="납품 현황 요약">
+      <div><dt>납품 대기</dt><dd>{countText(applications - deliveredApplications)}</dd>
+        <dd>부분 납품·조사 중·실패 포함</dd></div>
+      <div><dt>예상 납품 기간</dt><dd>{durationText(delivery.expectedHours)}</dd>
+        <dd>{delivery.timed ? '최근 완납 ' + countText(Math.min(30, delivery.timed)) + ' 중앙값' : durationSample}</dd></div>
+      <div><dt>평균 납품 기간</dt><dd>{durationText(delivery.averageHours)}</dd>
+        <dd>{delivery.timed ? '의뢰부터 완납까지 · ' + countText(delivery.timed) : durationSample}</dd></div>
+      <div><dt>심사관 1인당 의뢰</dt><dd>{perExaminer(stats)}</dd>
+        <dd>의뢰한 심사관 {delivery.participants.toLocaleString('ko-KR')}명 기준</dd></div>
+    </dl>
+    {!!stats.requests && <>
+      <Weekly stats={stats} />
+      {panels.map(({ group, table }) => <section key={group} className="pp-stat-panel pp-delivery-panel">
+        <header><h2>{table.columns[0]}별</h2></header>
+        <Grid table={table} openGroup={openGroup} />
+      </section>)}
+    </>}
+  </>;
+}
+
+function DeliveryDetails({ stats, table, openModels }: { stats: Stats; table: Table; openModels: OpenModels }) {
+  const [weekly, setWeekly] = useState(false);
+  return <>
+    <section className="pp-stat-panel pp-delivery-panel">
+      <header>
+        <h2>납품 현황</h2>
+        <button type="button" className="pp-small" aria-expanded={weekly} onClick={() => setWeekly(!weekly)}>
+          주간 의뢰·납품 그래프<AppIcon name="arrow-down2" size={16} />
+        </button>
+      </header>
+      <Grid table={table} openModels={openModels} />
+      <p className="pp-delivery-basis">모든 AI의 첫 납품 완료 기준 · 예상은 최근 완납 최대 30건의 중앙값 · 1인당 의뢰는 의뢰한 심사관 기준</p>
+    </section>
+    {weekly && <Weekly stats={stats} />}
+  </>;
+}
+
 const CpcChart = lazy(() => import('./cpc-chart'));
 
 function CpcDetails({ stats, openModels, openUsage }: { stats: Stats; openModels: OpenModels; openUsage: OpenUsage }) {
   const metrics = useMemo(() => cpcMetrics(stats).filter(metric => metric.points.length), [stats]);
   const groups = useMemo(() => cpcChartGroups(metrics), [metrics]);
-  if (!metrics.length) return <Empty>표시할 CPC 서브클래스 통계가 없습니다.</Empty>;
   return <>
-    <section className="pp-stat-panel pp-cpc-chart" aria-label="CPC 서브클래스별 비교 그래프">
+    {!!metrics.length && <section className="pp-stat-panel pp-cpc-chart" aria-label="CPC 서브클래스별 비교 그래프">
       <header>
         <h2>CPC 서브클래스별 비교</h2>
         <div className="pp-dist-legend">
@@ -138,7 +202,8 @@ function CpcDetails({ stats, openModels, openUsage }: { stats: Stats; openModels
       <Suspense fallback={<div role="status" className="pp-stat-loading">그래프 불러오는 중</div>}>
         <CpcChart groups={groups} openModels={openModels} />
       </Suspense>
-    </section>
+    </section>}
+    <DeliveryDetails stats={stats} table={deliveryTable(stats, false, 'cpc', 'detail')} openModels={openModels} />
     {metrics.map(({ key, title, table }) =>
       <section key={key} className="pp-stat-panel pp-cpc-table">
         <header><h2>{title}</h2></header>
@@ -163,10 +228,7 @@ function Details({ stats, all, active, batch, filter, openModels }: {
       <NoticeTable stats={notices} table={reportTables(stats, all, 'screen').notices} openUsage={openUsage} />
     </section>}
     {active === 'cpc' && <CpcDetails stats={stats} openModels={openModels} openUsage={openUsage} />}
-    {tables && <section className="pp-stat-panel">
-      <header><h2>의뢰 현황</h2></header>
-      <Grid key={active} table={tables.evaluation} openModels={openModels} />
-    </section>}
+    {tables && <DeliveryDetails key={active} stats={stats} table={tables.evaluation} openModels={openModels} />}
     {tables && <section className="pp-stat-panel">
       <header><h2>문헌 점수 분포</h2></header>
       <Grid key={active} table={tables.distribution} openModels={openModels} />
@@ -258,6 +320,11 @@ export function Statistics({ actor, go, detailed, drill }: {
     setFilters(next);
   }
 
+  const only = drill?.division ? 'model' : drill && 'division';
+  const empty = data && !data.requests ? <div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
+    {month ? <button type="button" className="pp-small" onClick={() => change({ ...defaults(), all, month: '' })}>전체 기간 보기</button>
+      : ((!drill?.division && division) || examiner || model || cpc) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
+  </Empty></div> : null;
   return <div className={drill ? 'pp-stat pp-stat-divisions' : 'pp-stat'} ref={top}>
     {drill && <div className="pp-stat-drill">
       <button ref={returnButton} type="button" className="pp-small" disabled={busy} onClick={backToParent}
@@ -303,13 +370,10 @@ export function Statistics({ actor, go, detailed, drill }: {
     </div>}
     {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
       : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div>
-      : !data.requests ? <div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
-        {month ? <button type="button" className="pp-small" onClick={() => change({ ...defaults(), all, month: '' })}>전체 기간 보기</button>
-          : ((!drill?.division && division) || examiner || model || cpc) && <button type="button" className="pp-small" onClick={reset}>초기화</button>}
-      </Empty></div>
-      : detailed ? <Details stats={data} all={showAll} active={active} filter={filter} batch={batch}
+      : detailed ? empty ?? <Details stats={data} all={showAll} active={active} filter={filter} batch={batch}
           openModels={group => setView({ group, parent: filters })} />
-      : <Charts stats={data} all={showAll} filter={filter} busy={busy} only={drill?.division ? 'model' : drill && 'division'}
+      : <Charts stats={data} all={showAll} filter={filter} busy={busy} only={only} empty={empty}
+          delivery={<DeliveryOverview stats={data} all={showAll} only={only} openGroup={openGroup} />}
           controls={{ view: chart, changeView: setChart, openGroup }} />}
   </div>;
 }
