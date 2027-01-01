@@ -73,14 +73,18 @@ export default function SignIn({ onAuthenticated, clearNotice, resume }: {
 
   const sampleRole = sample && resume && !resume.actor.loginId ? resume.actor.role : undefined;
   const form = <section className="pp-login pp-stack">
-      <div className="pp-head">
-        <h2>{initial ? '새 비밀번호 설정' : resume ? '다시 로그인' : sample ? '샘플 로그인' : '로그인'}</h2>
+      {!resume && <h1 className="pp-service">
+        <span className="pp-brand-mark"><AppIcon name="receipt-search" /></span>
+        AI 선행기술조사 포털
+      </h1>}
+      {(initial || resume) && <div className="pp-head">
+        <h2>{initial ? '새 비밀번호 설정' : '다시 로그인'}</h2>
         {initial && <button type="button" className="pp-text" disabled={busy} onClick={() => {
           setInitial(undefined); setShow(false); clearError();
         }}>로그인으로 돌아가기</button>}
-      </div>
+      </div>}
       {resume && <p>같은 계정으로 다시 로그인하면 작성 중인 내용을 이어갈 수 있습니다.</p>}
-      {sample && !resume && !initial && <p className="pp-sample"><AppIcon name="info-circle" size={18} />실제 업무 자료와 개인정보를 입력하지 마세요.</p>}
+      {sample && !resume && !initial && <p className="pp-sample"><AppIcon name="info-circle" size={18} />샘플 화면에 실제 업무 자료와 개인정보를 입력하지 마세요.</p>}
       {sampleRole ? <>
         {error && <div className="pp-hint pp-alert" role="alert">{error}</div>}
         <button type="button" className="krds-btn large primary" disabled={busy} onClick={() => {
@@ -134,7 +138,7 @@ export default function SignIn({ onAuthenticated, clearNotice, resume }: {
       </form>}
       {!resume && !initial && <small className="pp-login-help">계정 발급·비밀번호 초기화 문의 <strong>AI 프론티어 또는 관리자</strong></small>}
       {sample && !resume && !initial && <div className="pp-shortcuts" role="group" aria-labelledby="pp-trial">
-        <h3 id="pp-trial">역할별 체험</h3>
+        <h2 id="pp-trial">역할별 체험</h2>
         {(Object.keys(roles) as Actor['role'][]).map(role => (
           <button type="button" className="krds-btn medium tertiary pp-role" key={role} disabled={busy}
             onClick={() => run(async () => onAuthenticated(await call<Actor>(bureau, '/auth/login', 'POST', { sampleRole: role })))}>
@@ -146,7 +150,6 @@ export default function SignIn({ onAuthenticated, clearNotice, resume }: {
     </section>;
   if (resume) return form;
   return <div className="pp-welcome">
-    <h1 className="pp-service"><span className="pp-brand-mark"><AppIcon name="receipt-search" size={30} /></span>AI 선행기술조사 포털</h1>
     {form}
     <LoginBackground />
   </div>;
