@@ -24,7 +24,7 @@ export function useTrendView() {
 type TrendView = ReturnType<typeof useTrendView>;
 
 function Summary({ data, all, openModels, compare, setCompare, span, view }: {
-  data: TrendData; all: boolean; openModels: OpenModels; compare: string; setCompare: (key:string) => void; span: number;
+  data: TrendData; all: boolean; openModels: OpenModels; compare: string; setCompare?: (key:string) => void; span: number;
   view: TrendView;
 }) {
   const { chosen, setChosen, axis, setAxis, fixed, setFixed, setWeekly } = view;
@@ -59,7 +59,7 @@ function Summary({ data, all, openModels, compare, setCompare, span, view }: {
       <header>
         <h2>{name} <small>{data.label}</small></h2>
         <div className="pp-row">
-          {data.baseline && span !== 12 && <span className="pp-stat-picker">
+          {data.baseline && span !== 12 && setCompare && <span className="pp-stat-picker">
             <select value={compare} aria-label="비교 기간" onChange={e => setCompare(e.target.value)}>
               <option value="previous">{prior} 대비</option>
               <option value="year">전년 동기 대비</option>
@@ -99,7 +99,7 @@ function Summary({ data, all, openModels, compare, setCompare, span, view }: {
 }
 
 export function TrendAnalysis({ filter, all, compare, setCompare, openModels, view }: {
-  filter:string; all:boolean; compare:string; setCompare:(value:string)=>void; openModels:OpenModels; view:TrendView;
+  filter:string; all:boolean; compare:string; setCompare?:(value:string)=>void; openModels:OpenModels; view:TrendView;
 }) {
   const { bureau, revision, refresh } = usePortal();
   const { data, error } = useData<TrendData>(bureau, '/stats/monthly?detail=trend-analysis&compare=' + compare + '&' + filter, revision);

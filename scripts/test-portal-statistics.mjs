@@ -58,6 +58,7 @@ async function run(db, options = {}, role = 'admin') {
     admin: role === 'admin', manager: role !== 'staff', staff: true, bureau, query, allow: allowed => assert.ok(allowed),
     sql: (source, ...args) => ({ source, args }),
     first: (source, ...args) => db.prepare(source).bind(...args).first(),
+    all: async (source, ...args) => (await db.prepare(source).bind(...args).all()).results,
     db: { batch: async items => {
       statements.push(...items);
       const results = await db.batch(items.map(({ source, args }) => db.prepare(source).bind(...args)));
@@ -81,6 +82,7 @@ async function checkSections(db, options, role) {
     assert.equal(report.section, section);
     assert.equal('delivery' in report, withDelivery);
     assert.equal('noticeStats' in report, withNotices);
+    assert.equal('participation' in report, role !== 'staff' && ['summary','progress'].includes(section));
     for (const key of ['ranks','versions','paired','accounts','divisions']) assert.ok(!(key in report));
     for (const key of ['requests','documents','applications','evaluatedApplications','utilized','jobs','delivery','noticeStats']) {
       if (key in report) assert.deepEqual(report[key], baseline[key], section + ' ' + key);
@@ -109,6 +111,66 @@ async function checkAggregates(db) {
   const diff = await db.batch(['portal_result_stats', 'portal_result_counts'].map((name, i, tables) =>
     db.prepare('SELECT * FROM ' + name + ' EXCEPT SELECT * FROM ' + tables[1-i] + ' LIMIT 1')));
   for (const side of diff) assert.deepEqual(side.results, []);
+}
+
+async function checkProject(db) {
+  const period = { month:'2028-01', span:'12' };
+  const read = async (options = {}) => (await run(db, { section:'summary', ...period, ...options })).report;
+  assert.deepEqual((await read()).participation, []);
+  assert.deepEqual(requestPeriod(period.month, '2027-02').args,
+    ['2027-01-31T15:00:00.000Z','2028-01-31T15:00:00.000Z']);
+  // Each request uses a different claim version of the same application.
+  // Two AI assignments must never double a person's monthly load.
+  const records = [
+    ['before',1,'2027-01-31T14:59:59.999Z'], ['a',5,'2027-01-31T15:00:00.000Z'],
+    ['b',2,'2027-02-28T14:59:59.999Z'], ['a',5,'2027-02-28T15:00:00.000Z'],
+    ['c',6,'2027-03-04T00:00:00.000Z'], ['b',3,'2028-01-31T14:59:59.999Z'],
+    ['after',1,'2028-01-31T15:00:00.000Z'], ['cancelled',4,'2027-02-10T00:00:00.000Z'],
+  ];
+  const insert = db.prepare(`INSERT INTO portal_requests
+    VALUES (?,?,?,'샘플참여과',?,'샘플','[]',?,'{}','','','[]','{}',?,?)`);
+  await db.batch([
+    ...records.flatMap(([owner,n,date],i) => Array.from({length:n}, (_,j) => {
+      const id = 'test-' + i + '-' + j;
+      return insert.bind(id,owner,bureau,owner,id,date,owner==='cancelled' ? date : null);
+    })),
+    db.prepare(`INSERT INTO portal_jobs(id,request_id,model,state)
+      SELECT r.id||m.value,r.id,m.value,'queued' FROM portal_requests r,json_each('["A","B"]') m
+      WHERE r.bureau=? AND r.division='샘플참여과'`).bind(bureau),
+  ]);
+  const report = await read();
+  assert.deepEqual([report.requests,report.applications,report.participants,report.jobs], [21,3,3,42]);
+  assert.deepEqual(report.participation, [
+    {month:'2027-02',participants:2,newcomers:2,requests:7,reached:1,firstReached:1,distribution:{2:1,5:1}},
+    {month:'2027-03',participants:2,newcomers:1,requests:11,reached:2,firstReached:1,distribution:{5:1,6:1}},
+    {month:'2028-01',participants:1,newcomers:0,requests:3,reached:0,firstReached:0,distribution:{3:1}},
+  ]);
+  assert.deepEqual((await read({section:'progress',model:'A'})).participation, report.participation);
+  assert.deepEqual((await read({examiner:'a'})).participation.map(r => r.firstReached), [1,0]);
+  assert.equal((await read({month:'2027-03',span:'1'})).participation[0].firstReached, 2);
+  const trend = await read({ detail:'trend-analysis' });
+  assert.equal(trend.baseline, '');
+  assert.deepEqual(trend.months.map(row => row.date), ['2027-02','2027-03','2028-01']);
+
+  // The benchmark fills every month up to 1,000 × 5.
+  const length = process.argv.includes('--benchmark') ? 12 : 1;
+  for (let offset = 0; offset < length; offset++) {
+    const date = new Date(Date.UTC(2027,1+offset,2)).toISOString();
+    await db.batch([
+      db.prepare(`WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM seq WHERE i<4999),
+        ids AS (SELECT 'sample-'||?||'-'||i AS id,'u'||(i%1000) AS owner FROM seq)
+        INSERT INTO portal_requests SELECT id,owner,?,'샘플규모과',id,'샘플','[]',id,'{}','','','[]','{}',?,NULL FROM ids`)
+        .bind(offset,bureau,date),
+      db.prepare(`INSERT INTO portal_jobs(id,request_id,model,state)
+        SELECT r.id,r.id,'A','queued' FROM portal_requests r WHERE r.bureau=? AND r.created=? AND r.division='샘플규모과'`)
+        .bind(bureau,date),
+    ]);
+  }
+  const scale = await read({division:'샘플규모과'});
+  assert.deepEqual([scale.requests,scale.participants,scale.participation.length], [length * 5000,1000,length]);
+  assert.equal(scale.participation.reduce((n,r) => n + r.firstReached,0), 1000);
+  assert.ok(scale.participation.every(r => r.requests===5000 && r.participants===1000 && r.distribution[5]===1000));
+  console.log('Passed project participation and monthly loads for', scale.requests, 'sample requests.');
 }
 
 try {
@@ -174,6 +236,7 @@ try {
   await checkAggregates(db);
   const rerun = (await run(db)).report;
   assert.deepEqual({ ...rerun, asOf:report.asOf }, report);
+  await checkProject(db);
   console.log('Passed D1 backfill, triggers, plan, role filters, sections and KST month boundaries for', n, 'sample requests.');
 } finally {
   await sandbox.dispose();

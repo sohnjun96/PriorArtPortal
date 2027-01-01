@@ -1,4 +1,5 @@
 import type { DeliveryDay, DeliveryMetrics } from '@/app/lib/portal/delivery-stats';
+import type { ParticipationMonth } from '@/app/lib/portal/stats';
 import { compareValues, sortFeatures } from './table-sorting';
 import { modelText } from './common';
 import type { NoticeCounts, NoticeReason } from '@/app/lib/portal/notice-stats';
@@ -21,6 +22,7 @@ export type ScoreBand = typeof scoreBands[number];
 type Scores = Record<ScoreBand['key'], number> & { points: number; ratings: number };
 export type Stats = Progress & {
   asOf: string; month: string | null;
+  participation?: ParticipationMonth[];
   delivery: DeliveryMetrics & { daily: DeliveryDay[] };
   noticeStats: { total: NoticeCounts; models: (NoticeCounts & { model: string })[]; targets:number; familyTargets:number; waiting:number; retryable:number; awaiting:number };
   divisions?: Division[];

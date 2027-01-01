@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
+import AppIcon from '@/app/components/app-icon';
 import type { DeliveryAnalysisData } from '@/app/lib/portal/delivery-analysis';
 import { problem, useData, usePortal } from './common';
 import { Grid, type OpenModels } from './statistics-grid';
+import { distributionTable } from './participation-report';
 import { countText, deliveryTable, durationText, percent, rateText, reportTables, type Row, type Stats, type Table } from './statistics-report';
 import './delivery-analysis.css';
 
 export type { DeliveryAnalysisData };
 
 const stages = { delivery: '의뢰 → 완납', evaluation: '완납 → 평가', overall: '의뢰 → 평가' };
-const buckets = { one: '1건', twoToFour: '2~4건', fiveToNine: '5~9건', tenPlus: '10건 이상' };
 const groups = { model: 'AI 모델별', division: '심사과별', cpc: 'CPC 서브클래스별', jobs: 'AI 작업 현황' };
 type Group = keyof typeof groups;
 
@@ -44,23 +45,49 @@ function analysisTables(data: DeliveryAnalysisData, screen: boolean) {
       return row;
     }),
   };
-  const people = Object.values(data.examiners).reduce((sum,n) => sum + n, 0);
-  const distribution: Table = {
-    name: '심사관 의뢰 건수 분포', columns: ['1인당 의뢰', '심사관 수', '비율'],
-    rows: (Object.keys(buckets) as (keyof typeof buckets)[]).map(key =>
-      [buckets[key],data.examiners[key],percent(data.examiners[key],people)]),
-    total: ['전체',people,percent(people,people)],
+  return { deadlines, durations, waiting };
+}
+
+export function deliveryAnalysisTables(data: DeliveryAnalysisData, stats: Stats): Table[] {
+  const { deadlines, durations, waiting } = analysisTables(data, false);
+  const distribution = distributionTable(stats);
+  const byMonth: Table = {
+    name: '월별 의뢰 건수별 인원', columns: ['의뢰월', ...distribution.rows.map(row => String(row[0])), '참여 인원'],
+    rows: (stats.participation ?? []).map(row => [row.month, ...distribution.rows.map((_, i) => row.distribution[i+1] ?? 0), row.participants]),
   };
-  return { deadlines, durations, waiting, distribution, people };
+  return [deadlines,durations,waiting,distribution,byMonth];
 }
 
-export function deliveryAnalysisTables(data: DeliveryAnalysisData): Table[] {
-  const { deadlines, durations, waiting, distribution } = analysisTables(data, false);
-  return [deadlines,durations,waiting,distribution];
+function Distribution({ stats }: { stats: Stats }) {
+  const [month, setMonth] = useState('');
+  const months = stats.participation ?? [];
+  const distribution = distributionTable(stats, month);
+  const combined = !month && months.length > 1;
+  return <section className="pp-stat-panel pp-loads">
+    <header>
+      <h2>{distribution.name}</h2>
+      {months.length > 1 && <span className="pp-stat-picker">
+        <select aria-label="심사관 분포 의뢰월" value={month} onChange={event => setMonth(event.target.value)}>
+          <option value="">월별 인원 합계</option>
+          {months.map(row => <option key={row.month}>{row.month}</option>)}
+        </select>
+        <AppIcon name="arrow-down2" size={16} />
+      </span>}
+    </header>
+    <p>{month && month + ' · '}{combined ? '참여한 달마다 한 번씩 집계 · 연인원 ' : '참여 심사관 '}
+      {distribution.total?.[1].toLocaleString('ko-KR')}명</p>
+    <ul className="pp-examiner-distribution">
+      {distribution.rows.map(([label,count,share]) => <li key={label}>
+        <span>{label}</span>
+        <span aria-hidden="true"><i style={{ width: count ? String(share) : '0%' }} /></span>
+        <strong>{count.toLocaleString('ko-KR')}명</strong><span>{share}</span>
+      </li>)}
+    </ul>
+  </section>;
 }
 
-function Analysis({ data }: { data: DeliveryAnalysisData }) {
-  const { deadlines, durations, waiting, distribution, people } = useMemo(() => analysisTables(data, true), [data]);
+function Analysis({ data, stats }: { data: DeliveryAnalysisData; stats: Stats }) {
+  const { deadlines, durations, waiting } = useMemo(() => analysisTables(data, true), [data]);
   const unknown = data.waiting.reduce((sum,row) => sum + row.unknown, 0);
   return <div className="pp-delivery-analysis">
     <section className="pp-stat-panel pp-delivery-panel">
@@ -83,16 +110,7 @@ function Analysis({ data }: { data: DeliveryAnalysisData }) {
       </header>
       <Grid table={waiting} />
     </section>
-    <section className="pp-stat-panel">
-      <header><h2>{distribution.name}</h2><span>참여 심사관 {people.toLocaleString('ko-KR')}명</span></header>
-      <ul className="pp-examiner-distribution">
-        {distribution.rows.map(([label,count,share]) => <li key={label}>
-          <span>{label}</span>
-          <span aria-hidden="true"><i style={{ width: people ? String(share) : '0%' }} /></span>
-          <strong>{count.toLocaleString('ko-KR')}명</strong><span>{share}</span>
-        </li>)}
-      </ul>
-    </section>
+    <Distribution stats={stats} />
   </div>;
 }
 
@@ -109,7 +127,7 @@ export function DeliveryAnalysis({ stats, filter, all, openModels }: {
     : deliveryTable(stats, all, group, 'detail'), [stats, all, group]);
   return <>
     {error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button type="button" onClick={refresh}>다시 시도</button></div>
-      : data ? <Analysis data={data} /> : <div role="status" className="pp-stat-loading"><span className="ui-sr-only">납품·평가 기간 집계 중</span></div>}
+      : data ? <Analysis data={data} stats={stats} /> : <div role="status" className="pp-stat-loading"><span className="ui-sr-only">납품·평가 기간 집계 중</span></div>}
     <section className="pp-stat-panel pp-delivery-panel pp-delivery-breakdown">
       <header>
         <h2 className="pp-stat-print">{table.name}</h2>

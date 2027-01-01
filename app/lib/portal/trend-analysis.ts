@@ -1,11 +1,16 @@
-import { periodLabel, shiftMonth } from './analysis-period';
+import { inProject, periodLabel, project, shiftMonth } from './analysis-period';
 import { scoredRequests } from './notice-stats';
 import type { Ctx } from './store';
 
 export function trendRange(month: string, span: number, compare: string | null) {
-  const end = month && shiftMonth(month, compare === 'year' ? -12 : -span);
-  const previous = end && shiftMonth(end, 1 - span);
-  const history = month && shiftMonth(month, -11);
+  const business = inProject(month, span);
+  const priorEnd = month && shiftMonth(month, compare === 'year' ? -12 : -span);
+  const priorStart = priorEnd && shiftMonth(priorEnd, 1 - span);
+  // Only compare complete periods within the project. Pilot data stays available
+  // through explicit historical queries, never as the first year's baseline.
+  const previous = business && priorStart < project.start ? '' : priorStart;
+  const end = previous && priorEnd;
+  const history = business ? project.start : month && shiftMonth(month, -11);
   return {
     month, end, history, start: previous && previous < history ? previous : history,
     current: month && shiftMonth(month, 1 - span), previous,

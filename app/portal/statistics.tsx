@@ -3,7 +3,7 @@ import AppIcon from '@/app/components/app-icon';
 import { createWorkbookBlob, type ExportSheet } from '@/app/lib/export-workbook';
 import { chooseSaveFile, writeChosenFile } from '@/app/lib/save-file';
 import { call, Empty, Heading, modelText, problem, timeText, useData, usePortal } from './common';
-import { periodLabel } from '@/app/lib/portal/analysis-period';
+import { inProject, periodLabel } from '@/app/lib/portal/analysis-period';
 import type { TrendData } from '@/app/lib/portal/trend-analysis';
 import type { UsageAnalysisData } from '@/app/lib/portal/usage-analysis';
 import { initialFilters, StatisticsFilters, statsQuery, type Filters } from './statistics-filters';
@@ -20,6 +20,8 @@ import { Grid, type OpenGroup } from './statistics-grid';
 import { DeliveryAnalysis, deliveryAnalysisTables, type DeliveryAnalysisData } from './delivery-analysis';
 import { FieldAnalysis, fieldAnalysisTables, type FieldAnalysisData, type FieldView } from './field-analysis';
 import { ModelAnalysis, modelAnalysisTables, type ModelAnalysisData } from './model-analysis';
+import { Participation } from './participation';
+import { participationReport } from './participation-report';
 import { TrendAnalysis, trendTables, useTrendView } from './trend-analysis';
 import { UsageAnalysis, usageAnalysisTable } from './usage-analysis';
 import './analysis.css';
@@ -31,15 +33,18 @@ type AnalysisScope = { active: Section; bureau: string; filter: string; compare:
 async function analysisTables(s: Stats, all: boolean, { active, bureau, filter, compare }: AnalysisScope): Promise<Table[]> {
   const path = (name: string) => '/stats/monthly?detail=' + name + '-analysis&' + filter;
   switch (active) {
-    case 'summary':
-      return trendTables(await call<TrendData>(bureau, path('trend') + '&compare=' + compare), all);
+    case 'summary': {
+      const { summary, monthly } = participationReport(s, filter, bureau);
+      const trends = s.requests ? trendTables(await call<TrendData>(bureau, path('trend') + '&compare=' + compare), all) : [];
+      return [summary, monthly, ...trends];
+    }
     case 'model':
       return [...modelAnalysisTables(await call<ModelAnalysisData>(bureau, path('model'))), reportTables(s,all).distribution];
     case 'fields':
       return [...fieldAnalysisTables(await call<FieldAnalysisData>(bureau, path('field')), all),
         performanceTable(s,all,'division'),performanceTable(s,all,'cpc')];
     case 'delivery':
-      return [...deliveryAnalysisTables(await call<DeliveryAnalysisData>(bureau, path('delivery'))),
+      return [...deliveryAnalysisTables(await call<DeliveryAnalysisData>(bureau, path('delivery')), s),
         deliveryTable(s,all,'model','export'),deliveryTable(s,all,'division','export'),deliveryTable(s,all,'cpc','export'),
         reportTables(s,all,'screen').models,reportTables(s,all).accounts];
     case 'notices':
@@ -144,13 +149,13 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
 }) {
   const { bureau, bureaus, busy, revision, refresh, run } = usePortal();
   const admin = actor.role === 'admin';
-  const defaults = () => initialFilters(admin && bureaus.length > 1);
+  const defaults = (analysis = false) => initialFilters(admin && bureaus.length > 1, analysis);
   const [overview, setOverview] = useState<{ filters: Filters; chart: ChartView }>(() => ({
     filters: defaults(), chart: { section: 'delivery', graph: false },
   }));
   const [divisions, setDivisions] = useState(overview);
   const [models, setModels] = useState(overview);
-  const [analysis, setAnalysis] = useState(overview);
+  const [analysis, setAnalysis] = useState(() => ({ ...overview, filters: defaults(true) }));
   const { filters, chart } = detailed ? analysis : drill?.division ? models : drill ? divisions : overview;
   const setDisplay = detailed ? setAnalysis : drill?.division ? setModels : drill ? setDivisions : setOverview;
   const setFilters = (filters: Filters) => setDisplay(current => ({ ...current, filters }));
@@ -158,7 +163,7 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
   const [active, setActive] = useState<Section>('summary');
   const trendView = useTrendView();
   const [fieldView, setFieldView] = useState<FieldView>({ metric: 'score', view: 'map' });
-  const [compare, setCompare] = useState('previous');
+  const [comparison, setCompare] = useState('previous');
   const [drilled, setDrilled] = useState<{ group: ModelGroup; parent: Filters; from: Section }>();
   const detail = detailed ? drilled : undefined;
   const group = detail?.group;
@@ -188,6 +193,8 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
   }, [reportView, drill, detailed]);
   const restoreRow = useRef<typeof drill>(undefined);
   const { all, month, model, modelVersion, examiner, cpc } = filters;
+  const projectRange = inProject(month, Number(filters.span || 1));
+  const compare = projectRange ? 'previous' : comparison;
   const pinnedDivision = organization?.division;
   const division = pinnedDivision ?? filters.division;
   const cpc4 = group?.kind === 'cpc' ? group.cpc4 : undefined;
@@ -249,10 +256,12 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
       setDrilled(undefined);
     }
     if (detailed) setCompare('previous');
-    setFilters(defaults());
+    setFilters(defaults(detailed));
   }
 
   const only = drill?.division ? 'model' : drill && 'division';
+  const participation = detailed && active === 'summary' && !!data?.participation && !!(data.requests || month);
+  const canExport = !busy && !!(data?.jobs || participation);
   const status = error ? <div role="alert" className="pp-hint pp-alert">{problem(error)} <button onClick={refresh}>다시 시도</button></div>
     : !data ? <div role="status" className="pp-stat-loading"><span className="ui-sr-only">통계 집계 중</span></div> : null;
   const empty = data && !data.requests ? <div className="pp-stat-panel"><Empty>조건에 맞는 의뢰가 없습니다.
@@ -272,10 +281,10 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
         <button type="button" className="pp-small" aria-label="새로고침" title="새로고침" disabled={busy} onClick={refresh}>
           <AppIcon name="refresh" />
         </button>
-        <button className="pp-small" aria-label="조회 결과 인쇄" title="인쇄" disabled={!data?.jobs || busy} onClick={() => window.print()}>
+        <button className="pp-small" aria-label="조회 결과 인쇄" title="인쇄" disabled={!canExport} onClick={() => window.print()}>
           <AppIcon name="printer" />
         </button>
-        <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" title={detailed ? sections[active] + ' 엑셀 저장' : undefined} disabled={!data?.jobs || busy}
+        <button className="pp-primary pp-small" aria-label="조회 결과 엑셀 저장" title={detailed ? sections[active] + ' 엑셀 저장' : undefined} disabled={!canExport}
           onClick={() => data && run(() => download(data, scope, showAll, { detailed, active, bureau, filter, compare }))}>
           <AppIcon name="download3" size={19} />엑셀 저장
         </button>
@@ -303,11 +312,12 @@ export function Statistics({ actor, go, detailed, drill, reportView }: {
       </button>
       <strong>{group.kind === 'division' ? bureauLabel(group.bureau) + ' · ' + group.division : (primary ? '대표 CPC ' : 'CPC ') + group.cpc4}</strong>
     </div>}
+    {participation && <Participation stats={data} filter={filter} selectMonth={month => setFilters({ ...filters, month, span: '' })} />}
     {!detailed ? <Charts stats={data} all={showAll} busy={busy} only={only} empty={status ?? empty}
           delivery={data && <DeliveryOverview stats={data} all={showAll} only={only} openGroup={openGroup} />}
           controls={{ view: chart, changeView: setChart, openGroup, openReport }} />
-      : !data ? status : empty ?? <>
-          {active === 'summary' && <TrendAnalysis filter={filter} all={showAll} compare={compare} setCompare={setCompare}
+      : !data ? status : !data.requests ? !participation && empty : <>
+          {active === 'summary' && <TrendAnalysis filter={filter} all={showAll} compare={compare} setCompare={projectRange ? undefined : setCompare}
             view={trendView} openModels={openModels} />}
           {active === 'model' && <ModelAnalysis stats={data} all={showAll} filter={filter} />}
           {active === 'fields' && <FieldAnalysis stats={data} all={showAll} filter={filter} openModels={openModels} openUsage={openReport}

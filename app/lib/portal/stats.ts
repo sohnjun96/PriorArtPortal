@@ -6,7 +6,7 @@ import { noticeTargets } from './notice-checks';
 import { noticeCases, noticeStatsSql } from './notice-stats';
 import { deliveryReport, deliveryStatsSql } from './delivery-stats';
 import { ratingDetails } from './rating-stats';
-import { shiftMonth } from './analysis-period';
+import { project, shiftMonth } from './analysis-period';
 import { trendAnalysis, trendRange } from './trend-analysis';
 import { usageAnalysis } from './usage-analysis';
 import { deliveryAnalysis } from './delivery-analysis';
@@ -14,6 +14,31 @@ import { modelAnalysis } from './model-analysis';
 import { fieldAnalysis } from './field-analysis';
 
 export const requestMonth = "strftime('%Y-%m',r.created,'+9 hours')";
+
+export type ParticipationMonth = {
+  month: string; participants: number; newcomers: number; requests: number; reached: number; firstReached: number;
+  distribution: Record<number, number>;
+};
+
+// The summary's totals already contain one row per active request, regardless
+// of AI assignments or repeat applications. Never send owner IDs to the chart.
+const participationSql = `, loads AS (
+    SELECT owner,strftime('%Y-%m',created,'+9 hours') AS month,COUNT(*) AS n
+    FROM totals GROUP BY owner,month
+  ), firsts AS (
+    SELECT month,n,MIN(month) OVER by_owner AS first_month,
+      MIN(month) FILTER (WHERE n>=${project.monthlyLimit}) OVER by_owner AS first_reached
+    FROM loads WINDOW by_owner AS (PARTITION BY owner)
+  ), buckets AS (
+    SELECT month,MIN(n,${project.monthlyLimit + 1}) AS bucket,COUNT(*) AS people,
+      SUM(month=first_month) AS newcomers,SUM(n) AS requests,
+      SUM(n>=${project.monthlyLimit}) AS reached,COUNT(*) FILTER (WHERE month=first_reached) AS firstReached
+    FROM firsts GROUP BY month,bucket
+  ), months AS (
+    SELECT month,SUM(people) AS participants,SUM(newcomers) AS newcomers,SUM(requests) AS requests,
+      SUM(reached) AS reached,SUM(firstReached) AS firstReached,json_group_object(bucket,people) AS distribution
+    FROM buckets GROUP BY month ORDER BY month
+  )`;
 
 // Month labels still use KST. Compare the stored UTC ISO strings directly so
 // (bureau,created) can bound the scan, including multi-month comparisons.
@@ -206,7 +231,7 @@ export async function monthlyStats(c:Ctx) {
     COUNT(DISTINCT application)-COUNT(DISTINCT CASE WHEN NOT all_delivered THEN application END) AS deliveredApplications,
     COUNT(DISTINCT application)-COUNT(DISTINCT CASE WHEN NOT all_evaluated THEN application END) AS evaluatedApplications`;
   const totals = tracked + `, totals AS (
-    SELECT request_id,owner,bureau,division,application,all_delivered,all_evaluated,
+    SELECT request_id,owner,bureau,division,application,created,all_delivered,all_evaluated,
       COUNT(*) AS n,COUNT(j.result_id) AS done,SUM(evaluated) AS rated,
       SUM(state='in_progress') AS active,SUM(state='failed') AS failed,
       coalesce(SUM(t.documents),0) AS documents,MAX(coalesce(t.cited,0)>0) AS used
@@ -221,6 +246,7 @@ export async function monthlyStats(c:Ctx) {
   if (c.query.get('summary') === '1') return c.first(summarySql,...args);
   // Without a section the public report and workbook retain the entire snapshot.
   const section = c.query.get('section') || '';
+  const participation = (section === 'summary' || section === 'progress') && (c.admin || c.manager);
   const full = !section;
   const overview = ['delivery','evaluation','usage'].includes(section);
   required(full || overview || ['summary','model','fields','progress','notices'].includes(section), '통계 항목을 확인해 주세요.');
@@ -237,7 +263,11 @@ export async function monthlyStats(c:Ctx) {
     GROUP BY g.bureau,g.division,g.cpc4 ORDER BY g.bureau,g.division,g.cpc4`;
   // Name the statements so optional sections can't shift positional results.
   const sql = {
-    summary: summarySql,
+    summary: participation ? totals + participationSql + `
+      SELECT ${progress},(SELECT json_group_array(json_object(
+        'month',month,'participants',participants,'newcomers',newcomers,'requests',requests,
+        'reached',reached,'firstReached',firstReached,'distribution',json(distribution))) FROM months) AS participation
+      FROM totals` : summarySql,
     models: (organization || section === 'model') && tracked + `SELECT j.model,${applications},COUNT(*) AS jobs,COUNT(j.result_id) AS delivered,
       SUM(evaluated) AS evaluated,coalesce(SUM(t.documents),0) AS documents,SUM(state='failed') AS failed,
       ROUND(AVG(hours),2) AS avgHours,${scoreCounts},${utilization('j')}
@@ -303,7 +333,9 @@ export async function monthlyStats(c:Ctx) {
     else if (division === null) bureauPerformance.push({ bureau,...counts });
     else divisionPerformance.push({ bureau,division,...counts });
   }
-  return {...rows('summary')[0],month:month||null,asOf,
+  const summary = rows('summary')[0];
+  return {...summary,month:month||null,asOf,
+    ...(participation && { participation: JSON.parse(String(summary.participation)) as ParticipationMonth[] }),
     ...(section && { section }),
     ...(delivery && { delivery:delivery.total }),
     ...(sql.models && { models:rows('models').map(row => delivery ? {...row,delivery:delivery.get(row.model)} : row) }),

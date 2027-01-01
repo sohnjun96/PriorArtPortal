@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { runInThisContext } from 'node:vm';
 import ts from 'typescript';
+import { currentOperationMonth } from '../app/lib/evaluation.ts';
+import { SAMPLE_BUREAU } from '../app/lib/bureaus.ts';
 import { PORTAL_SCHEMA, UTILIZATION_SCHEMA, MANUAL_UTILIZATION, RESULT_STATS } from '../app/lib/portal/schema.ts';
 
 // Use the real report entry point, request filters, score bands and notice predicates.
@@ -18,6 +20,17 @@ for (const file of ['common','store','quota','notice-checks','notice-stats','ana
   modules['./' + file] = exports;
 }
 const { trendRange } = modules['./trend-analysis'];
+const { projectMonths, projectPeriod } = modules['./analysis-period'];
+assert.equal(projectMonths.length,12);
+assert.equal(projectMonths[0],'2027-02');
+assert.deepEqual(projectPeriod,{month:'2028-01',span:'12'});
+assert.equal(trendRange('2027-02',1,null).baseline,'');
+assert.equal(trendRange('2027-03',1,null).baseline,'2027-02');
+assert.equal(trendRange('2027-04',3,null).baseline,'');
+assert.equal(trendRange('2027-07',3,null).baseline,'2027-02 ~ 2027-04');
+assert.equal(trendRange('2027-07',3,'year').baseline,'');
+assert.equal(trendRange('2028-01',12,null).start,'2027-02');
+assert.equal(trendRange('2028-01',12,null).baseline,'');
 assert.deepEqual(trendRange('2026-02',3,null), {
   month:'2026-02',current:'2025-12',previous:'2025-09',end:'2025-11',history:'2025-03',start:'2025-03',
   label:'2025-12 ~ 2026-02',baseline:'2025-09 ~ 2025-11',
@@ -156,7 +169,10 @@ await assert.rejects(read('notice-cases',{scoreBand:'other'}),/구간/);
 db.close();
 
 // Mix changed from 50/30/20 to 25/25/50. Every division gained two points.
-for (const file of ['statistics-report','trend-report']) {
+modules['@/app/lib/portal/analysis-period'] = modules['./analysis-period'];
+modules['@/app/lib/bureaus'] = { SAMPLE_BUREAU };
+modules['@/app/lib/evaluation'] = { currentOperationMonth };
+for (const file of ['statistics-report','trend-report','participation-report']) {
   const source=readFileSync('app/portal/'+file+'.ts','utf8');
   const output=ts.transpileModule(source,{ compilerOptions:{ module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022 } }).outputText;
   const exports={};
@@ -183,4 +199,25 @@ assert.equal(comparison({...mix,divisions:mix.divisions.map((g,i)=>i?g:{...g,cur
 const sheets=trendTables(trend,true);
 assert.ok(sheets.every(t=>t.rows.every(r=>r.length===t.columns.length)));
 assert.equal(new Set(sheets.map(s=>s.name)).size,sheets.length);
+const {participationReport,distributionTable}=modules['./participation-report'];
+const filter=new URLSearchParams(projectPeriod).toString();
+const stats={month:projectPeriod.month,asOf:'2027-04-30T15:00:00Z',requests:16,participants:3,participation:[
+  {month:'2027-02',participants:2,newcomers:2,requests:6,reached:1,firstReached:1,distribution:{1:1,5:1}},
+  {month:'2027-04',participants:2,newcomers:1,requests:10,reached:2,firstReached:1,distribution:{5:2}},
+]};
+const projectReport=participationReport(stats,filter,bureau);
+assert.equal(projectReport.plan,60000);
+assert.equal(projectReport.perPerson,4);
+assert.equal(projectReport.reached,2);
+assert.deepEqual(projectReport.monthly.rows[1],['2027-03',0,0,2,0,6,'—',0]);
+assert.deepEqual(projectReport.monthly.rows[2],['2027-04',2,1,3,10,16,5,2]);
+assert.equal(projectReport.monthly.rows[3][1],0);
+assert.equal(projectReport.monthly.rows[4][1],'예정');
+assert.equal(participationReport(stats,filter+'&division=샘플과',bureau).plan,null);
+assert.equal(participationReport({...stats,month:''},'',bureau).plan,null);
+const distribution=distributionTable(stats);
+assert.deepEqual(distribution.rows[4],['5건',3,'75.0%']);
+assert.deepEqual(distributionTable(stats,'2027-02').rows[0],['1건',1,'50.0%']);
+assert.equal(distribution.total[1],4);
+assert.ok([distribution,projectReport.summary,projectReport.monthly].every(t=>t.rows.every(r=>r.length===t.columns.length)));
 console.log('Passed sample trend periods, KST boundaries, document and request totals, usage bands and notice lists.');
